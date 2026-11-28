@@ -224,7 +224,7 @@ class LatheEngineRenameTest extends LatheEngineTestBase {
 
     final LatheRename rename = renameAt(fx.callee(), fx.calleeSource(), "greet", "welcome");
 
-    assertThat(rename.outside())
+    assertThat(rename.outside().listed())
         .extracting(mention -> mention.uri())
         .containsExactly(leftOutModuleTarget.toUri().toString());
     assertThat(Files.readString(movedOutput)).contains("greet()");
@@ -265,7 +265,7 @@ class LatheEngineRenameTest extends LatheEngineTestBase {
         .singleElement()
         .satisfies(mention -> assertThat(mention.uri()).endsWith("Labels.java"));
     assertThat(Files.readString(labels)).contains("\"greet\"");
-    assertThat(rename.outside())
+    assertThat(rename.outside().listed())
         .as("a module the build left out is listed, never edited; hidden dirs are not")
         .singleElement()
         .satisfies(
@@ -273,7 +273,7 @@ class LatheEngineRenameTest extends LatheEngineTestBase {
               assertThat(mention.uri()).isEqualTo(profileTest.toUri().toString());
               assertThat(mention.line()).isEqualTo(2);
             });
-    assertThat(rename.outsideCount()).isEqualTo(1);
+    assertThat(rename.outside().count()).isEqualTo(1);
     assertThat(Files.readString(profileTest)).contains("greet()");
   }
 

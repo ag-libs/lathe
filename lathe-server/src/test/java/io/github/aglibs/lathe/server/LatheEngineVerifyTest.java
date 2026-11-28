@@ -14,8 +14,10 @@ import io.github.aglibs.lathe.server.LatheEngine.SymbolScope;
 import io.github.aglibs.lathe.server.engine.LatheChangeImpact;
 import io.github.aglibs.lathe.server.engine.LatheChangeImpact.Family;
 import io.github.aglibs.lathe.server.engine.LatheDiagnostic;
+import io.github.aglibs.lathe.server.engine.LatheLocation;
 import io.github.aglibs.lathe.server.engine.LatheModuleDiagnostics;
 import io.github.aglibs.lathe.server.engine.LatheModuleSummary;
+import io.github.aglibs.lathe.server.engine.LatheOutside;
 import io.github.aglibs.lathe.server.engine.LatheVerifyChange;
 import io.github.aglibs.lathe.server.engine.Noted;
 import java.io.ByteArrayOutputStream;
@@ -205,6 +207,91 @@ class LatheEngineVerifyTest extends LatheEngineTestBase {
     }
 
     assertThat(engine.verifyChange(List.of()).deferral()).as("once it ends").isNull();
+  }
+
+  // A Java file no synced module compiles (here a project another build compiles) is read by no
+  // search: references and the impact list it, and only the file that names the symbol.
+  @Test
+  void referencesAndImpact_fileOutsideEverySourceRoot_listOnlyTheFileThatNamesIt()
+      throws Exception {
+    final GreetFixture fx = greetFixture();
+    final Path plugin = tmp.resolve("plugin/src/main/java/com/example/Task.java");
+    Files.createDirectories(plugin.getParent());
+    Files.writeString(
+        plugin,
+        """
+        package com.example;
+        class Task {
+          { new Callee().greet(); }
+        }
+        """);
+    Files.writeString(plugin.resolveSibling("Other.java"), "class Other { int greeting; }\n");
+    engine = new LatheEngine(tmp);
+    final var pos = positionOf(fx.calleeSource(), "greet");
+
+    assertThat(
+            engine
+                .references(fx.callee(), pos.getLine(), pos.getCharacter(), 50, ANY_ACCESS)
+                .value()
+                .outside()
+                .listed())
+        .extracting(LatheLocation::uri, LatheLocation::line)
+        .containsExactly(tuple(plugin.toUri().toString(), 2));
+    assertThat(
+            engine
+                .analyzeChange(fx.callee(), pos.getLine(), pos.getCharacter(), 50)
+                .value()
+                .outside()
+                .count())
+        .isEqualTo(1);
+  }
+
+  // No other file can use a local or a private member, so an outside file with the same word is
+  // none of its uses; nor is there one to find where no outside file names it.
+  @Test
+  void references_fileScopedSymbolOrNoOutsideFile_listsNone() throws Exception {
+    final String source =
+        """
+        package com.example;
+        class Holder {
+          private int count;
+          int next() { final int step = 1; return count + step; }
+        }
+        """;
+    final Path holder = TestCompiler.writeModuleSource(tmp, "com/example/Holder.java", source);
+    compileIntoMirror(holder);
+    final Path plugin = tmp.resolve("plugin/src/main/java/com/example/Task.java");
+    Files.createDirectories(plugin.getParent());
+    Files.writeString(plugin, "class Task { int count; int step; int next; }\n");
+    engine = new LatheEngine(tmp);
+
+    for (final String word : List.of("count;", "step =")) {
+      final var pos = positionOf(source, word);
+      assertThat(
+              engine
+                  .references(holder, pos.getLine(), pos.getCharacter(), 50, ANY_ACCESS)
+                  .value()
+                  .outside())
+          .as(word)
+          .isEqualTo(LatheOutside.NONE);
+    }
+
+    final var next = positionOf(source, "next");
+    assertThat(
+            engine
+                .references(holder, next.getLine(), next.getCharacter(), 50, ANY_ACCESS)
+                .value()
+                .outside()
+                .count())
+        .as("a package-private method is searched")
+        .isEqualTo(1);
+    Files.delete(plugin);
+    assertThat(
+            engine
+                .references(holder, next.getLine(), next.getCharacter(), 50, ANY_ACCESS)
+                .value()
+                .outside())
+        .isEqualTo(LatheOutside.NONE);
   }
 
   @Test

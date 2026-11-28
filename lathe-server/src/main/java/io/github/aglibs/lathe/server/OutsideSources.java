@@ -25,8 +25,8 @@ import org.eclipse.lsp4j.Position;
 import org.eclipse.lsp4j.Range;
 
 // The Java files in the workspace that no synced module compiles: those of a module the build's
-// profiles leave out, examples, templates. A rename neither edits nor checks them, so where they
-// name the symbol is where a full build may still break.
+// profiles leave out, another build's project, examples, templates. No search or rename reads
+// them, so where they name the symbol is where a full build may still break.
 final class OutsideSources {
 
   private static final Logger LOG = Logger.getLogger(OutsideSources.class.getName());
@@ -60,18 +60,24 @@ final class OutsideSources {
                   @Override
                   public FileVisitResult visitFile(
                       final Path file, final BasicFileAttributes attrs) {
-                    if (FileUtil.isJavaFile(file) && Files.isReadable(file)) {
+                    if (!FileUtil.isJavaFile(file) || !Files.isReadable(file)) {
+                      return FileVisitResult.CONTINUE;
+                    }
+
+                    try {
                       firstMention(file, name).ifPresent(found::add);
+                    } catch (final IOException e) {
+                      return visitFileFailed(file, e);
                     }
 
                     return FileVisitResult.CONTINUE;
                   }
 
                   // The list is advice: a directory it cannot read (a container's volume
-                  // owned by root) must not fail the rename.
+                  // owned by root), or a file a build deletes meanwhile, must not fail the answer.
                   @Override
                   public FileVisitResult visitFileFailed(final Path file, final IOException e) {
-                    LOG.log(Level.WARNING, e, () -> "[rename] %s not searched".formatted(file));
+                    LOG.log(Level.WARNING, e, () -> "[outside] %s not searched".formatted(file));
                     return FileVisitResult.CONTINUE;
                   }
                 }));
@@ -83,9 +89,9 @@ final class OutsideSources {
     return synced.contains(dir) || dirName.startsWith(".");
   }
 
-  private static Optional<Location> firstMention(final Path file, final String name) {
-    final String text =
-        new String(IOUtil.unchecked(() -> Files.readAllBytes(file)), StandardCharsets.UTF_8);
+  private static Optional<Location> firstMention(final Path file, final String name)
+      throws IOException {
+    final String text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
     if (!text.contains(name)) {
       return Optional.empty();
     }

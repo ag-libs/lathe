@@ -10,7 +10,7 @@ import java.util.List;
  * many production vs test references it has, the reactor modules that use or implement it, and the
  * relevant test classes. Answers "what will change if I touch this?" before an edit, javac-accurate
  * and cross-module. The family lists are capped; their counts, like the reference counts, are of
- * all.
+ * all. Last the Java files no synced module compiles that name the symbol, which no count includes.
  */
 public record LatheChangeImpact(
     String signature,
@@ -23,7 +23,8 @@ public record LatheChangeImpact(
     int productionRefs,
     int testRefs,
     List<String> affectedModules,
-    List<String> relevantTests) {
+    List<String> relevantTests,
+    LatheOutside outside) {
 
   public LatheChangeImpact {
     ValidCheck.check()
@@ -33,6 +34,7 @@ public record LatheChangeImpact(
         .notNull(redeclaredBy, "redeclaredBy")
         .assertTrue(overriddenByCount >= overriddenBy.size(), "overriddenByCount")
         .assertTrue(redeclaredByCount >= redeclaredBy.size(), "redeclaredByCount")
+        .notNull(outside, "outside")
         .validate();
     overrides = List.copyOf(overrides);
     overriddenBy = List.copyOf(overriddenBy);

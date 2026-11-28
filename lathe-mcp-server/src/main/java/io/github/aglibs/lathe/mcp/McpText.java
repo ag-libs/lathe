@@ -18,6 +18,7 @@ import io.github.aglibs.lathe.server.engine.LatheModuleDiagnostics;
 import io.github.aglibs.lathe.server.engine.LatheModuleSummary;
 import io.github.aglibs.lathe.server.engine.LatheNotes;
 import io.github.aglibs.lathe.server.engine.LatheOutlineItem;
+import io.github.aglibs.lathe.server.engine.LatheOutside;
 import io.github.aglibs.lathe.server.engine.LatheReference;
 import io.github.aglibs.lathe.server.engine.LatheReferences;
 import io.github.aglibs.lathe.server.engine.LatheRename;
@@ -84,10 +85,14 @@ final class McpText {
       return usesResult("No symbol at that position.", notes);
     }
 
+    final String outside = outsideLines(refs.outside());
     if (refs.total() == 0 && refs.filteredOut() == 0) {
       return usesResult(
-          "No uses: the symbol is declared, and no Java code in the project uses it; %s."
-              .formatted(NO_FRAMEWORK_USES),
+          "No uses: the symbol is declared, and no Java code in %s uses it; %s.%s"
+              .formatted(
+                  refs.outside().isEmpty() ? "the project" : "the synced modules",
+                  NO_FRAMEWORK_USES,
+                  outside),
           notes);
     }
 
@@ -96,8 +101,8 @@ final class McpText {
           """
           No references with that access found. %d other use(s) are listed when `access` is \
           omitted: the other kind of a field's or variable's uses, or, for any other symbol, \
-          all of them, as a call or a type use is neither a read nor a write."""
-              .formatted(refs.filteredOut()),
+          all of them, as a call or a type use is neither a read nor a write.%s"""
+              .formatted(refs.filteredOut(), outside),
           notes);
     }
 
@@ -107,7 +112,7 @@ final class McpText {
         refs.truncated(),
         refs.references().stream().map(McpText::referenceLine).toList(),
         notes,
-        vouched(REFERENCES_AUTHORITY, notes));
+        vouched(REFERENCES_AUTHORITY, notes, refs.outside()) + outside);
   }
 
   // The access goes after the position, which the agent copies into the next call as it is.
@@ -130,13 +135,15 @@ final class McpText {
         impls.truncated(),
         impls.implementations().stream().map(McpText::locationLine).toList(),
         notes,
-        vouched(IMPLEMENTATIONS_AUTHORITY, notes));
+        vouched(IMPLEMENTATIONS_AUTHORITY, notes, LatheOutside.NONE));
   }
 
   // A search vouches for the whole reactor only when it read every source and had the module graph:
-  // without the manifest it searched its file's module only.
-  static String vouched(final String authority, final LatheNotes notes) {
-    return notes.unreadSources().isEmpty() && !notes.moduleGraphMissing()
+  // without the manifest it searched its file's module only. A Java file no module compiles that
+  // names the symbol is one it did not read.
+  static String vouched(
+      final String authority, final LatheNotes notes, final LatheOutside outside) {
+    return notes.unreadSources().isEmpty() && !notes.moduleGraphMissing() && outside.isEmpty()
         ? authority + NO_GREP_NEEDED
         : authority + ".";
   }
@@ -196,7 +203,7 @@ final class McpText {
                     .collect(Collectors.joining(System.lineSeparator())),
                 RENAME_AUTHORITY,
                 mentionLines(rename),
-                outsideLines(rename),
+                outsideLines(rename.outside()),
                 generatedLines(rename));
     return usesResult(text, notes);
   }
@@ -215,19 +222,19 @@ final class McpText {
         .formatted(rename.mentionCount(), more, locationLines(rename.mentions()));
   }
 
-  // A module the build's profiles leave out is not synced, nor is a test fixture outside its
-  // module's source roots, so the rename never saw these files.
-  static String outsideLines(final LatheRename rename) {
-    if (rename.outsideCount() == 0) {
+  // A module the build's profiles leave out is not synced, nor is a project another build compiles
+  // or a test fixture outside its module's source roots, so no search saw these files.
+  static String outsideLines(final LatheOutside outside) {
+    if (outside.isEmpty()) {
       return "";
     }
 
     final String more =
-        rename.outsideCount() > rename.outside().size()
-            ? " (showing first %d)".formatted(rename.outside().size())
+        outside.count() > outside.listed().size()
+            ? " (showing first %d)".formatted(outside.listed().size())
             : "";
     return "%n%nNot checked — %d Java file(s) outside every synced source root name it%s:%n%s"
-        .formatted(rename.outsideCount(), more, locationLines(rename.outside()));
+        .formatted(outside.count(), more, locationLines(outside.listed()));
   }
 
   // Annotation-processor output is the processor's to rewrite, on the module's next compile. Until
@@ -722,7 +729,8 @@ final class McpText {
       case NONE -> {}
     }
 
-    return usesResult(String.join(System.lineSeparator(), lines), notes);
+    return usesResult(
+        String.join(System.lineSeparator(), lines) + outsideLines(impact.outside()), notes);
   }
 
   private static String familyLines(final List<LatheLocation> members, final int count) {
