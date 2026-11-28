@@ -244,6 +244,40 @@ class LatheModelInjectorTest {
     assertThat(project.getDependencies()).isEmpty();
   }
 
+  @Test
+  void injectProject_compilingModule_bindsMainLaunchAtPluginVersion() {
+    final MavenProject project = project();
+    addCompiler(project, "3.14.0");
+
+    new LatheModelInjector(VERSION).injectProject(project);
+
+    final Plugin plugin = lathePlugin(project);
+    assertThat(plugin.getVersion()).isEqualTo(VERSION);
+    assertThat(plugin.getExecutions())
+        .extracting(PluginExecution::getId, e -> e.getGoals())
+        .containsExactly(tuple("lathe-main-launch", List.of("main-launch")));
+  }
+
+  @Test
+  void injectProject_mainLaunchAlreadyBound_doesNotDuplicateIt() {
+    final MavenProject project = project();
+    addCompiler(project, "3.14.0");
+    final var plugin = new Plugin();
+    plugin.setGroupId("io.github.ag-libs");
+    plugin.setArtifactId("lathe-maven-plugin");
+    final var userMainLaunch = new PluginExecution();
+    userMainLaunch.setId("my-main-launch");
+    userMainLaunch.addGoal("main-launch");
+    plugin.getExecutions().add(userMainLaunch);
+    project.getBuild().getPlugins().add(plugin);
+
+    new LatheModelInjector(VERSION).injectProject(project);
+
+    assertThat(lathePlugin(project).getExecutions())
+        .extracting(PluginExecution::getId)
+        .containsExactly("my-main-launch");
+  }
+
   // WS-41: Maven builds an extensions plugin's realm before lathe-compiler is added to it, so the
   // flag is turned off and the plugin loads as a plain one, with lathe-compiler.
   @Test
