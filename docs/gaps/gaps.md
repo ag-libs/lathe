@@ -1173,54 +1173,6 @@ None yet; the change removes code and adds no behaviour to test.
 Workspace freshness and lifecycle gaps: reactor mirror / type-index staleness, source watching, sync
 prompting, and reload. Resolved WS entries are in [gaps-archive.md](gaps-archive.md).
 
-## WS-57 — An idle editor server keeps the heap of its last burst of work
-
-**Status: accepted** (filed 2026-11-28)
-
-**Kind: bug**
-
-**Affects: the editor (LSP) server; the MCP server returns its heap when its scan pauses.**
-
-Found by the jdtls comparison's benchmark (2026-11-28, [report](../../dev/reports/lsp-bench-2026-11-28.md)), at `-Xmx2G`: on Dropwizard Lathe's resident set 60 s after the last request was 2349 MB (peak 2485 MB), against jdtls's 1544 MB; on Helidon Lathe's idle (2226 MB) was above its query peak (1842 MB).
-
-### Observed behaviour
-
-Dropwizard, editor server with no JVM flags (maximum heap 15.6 GB on a 62 GB machine), four files open, then references, implementations and incoming calls across the reactor, then 10 minutes without a request.
-Every 30 s the server's RSS and `jcmd GC.heap_info`:
-
-| Run | Point | RSS | Heap committed | Heap used |
-|---|---|---|---|---|
-| As is | after the queries | 1855 MB | 2432 MB | 1139 MB |
-| | 4 minutes idle | 2347 MB | 2432 MB | 1632 MB |
-| | 10 minutes idle, 25 sessions released at 5 | 2494 MB | 2432 MB | 968 MB |
-| Full GC 30 s after the release | before | 1832 MB | 1440 MB | 957 MB |
-| | after | 1682 MB | 1280 MB | 325 MB |
-| The same, free ratios lowered to 10/30 first | before | 2233 MB | 2464 MB | 1505 MB |
-| | after | 1118 MB | 712 MB | 435 MB |
-
-The idle release frees the module sessions, but G1 returns heap to the OS only after a full collection, which an editor server never asks for.
-Committed heap is most of the idle resident set (76–97%); the rest, about 400 MB, is native memory (anonymous; file-backed pages are 35 MB), which no collection returns.
-An idle server still allocates about 0.8 MB/s (the scan ticks), so its resident set climbs toward the committed heap while idle: the Helidon idle above its peak.
-A full collection alone gives back little: G1 shrinks the heap only to `MaxHeapFreeRatio` (70% by default) free, 1440 to 1280 MB with 325 MB live.
-
-The MCP pause's collection runs right after the release round is queued, while each worker closes its session on its own thread after that, so it can run before the sessions are gone.
-
-### Expected
-
-Once an idle release round has freed sessions, the server returns the freed heap to the OS, once per round, without pausing the change scan.
-
-### Fix direction
-
-One mechanism for the editor and the engine: the idle release runs on every tick, and the tick after a round that released sessions, once the workers have closed them, collects once (`System.gc()`).
-The engine's pause stops only the scan; its idle round keeps no module, as its documents are on no one's screen, while an editor's keeps the modules of its open files.
-How much of the freed heap the collection returns is the JVM's to configure: the installation guide recommends lower heap free ratios, measured on the JDKs Lathe supports.
-
-### Regression targets
-
-None yet.
-
----
-
 ## WS-56 — A Spotless Java formatter only a non-Java module runs disables formatting without a word
 
 **Status: deferred** (filed 2026-11-28: low; the answer is right today, only the refusal goes unexplained, and the fix refactors sync code every Maven build runs: after the release)
