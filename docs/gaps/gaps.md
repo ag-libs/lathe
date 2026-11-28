@@ -1137,6 +1137,39 @@ Active completion-quality gaps. Discovered and triaged via the completion append
 [gap workflow](gap-workflow.md); checked against the completion [expectations](../done/lathe-completion-expectations.md)
 contract. Resolved CQ entries are in [gaps-archive.md](gaps-archive.md).
 
+## CQ-0086 — Member completion answers nothing on the line before a `yield` that names the receiver, or in a colon case
+
+**Status: accepted** (filed 2026-11-28)
+
+**Kind: bug**
+
+**Value: medium — Size: S**
+
+**Affects: member completion after a bare `x.` that ends its line in a switch expression's case, when the next line is a `yield`.**
+
+Found by the exploratory round on Spring Petclinic (2026-11-28, `main` at `b4b3d57`).
+
+### Observed behaviour
+
+In a `case "Square", "Rect" -> {` block, `Kind k = Kind.ANGULAR;` / `k.§` / `yield k;` answers 0 items; so does `list.§` before `yield list.size();`.
+In a colon case of a switch expression, `case "a":` / `list.§` / `yield 1;` answers 0 items too.
+The same `k.§` before `yield 1;` in an arrow block, before `Kind z = k;`, `var z = 1;`, `record Z() {}` or a generic declaration, or with a typed prefix (`k.na§`), lists the receiver's members.
+It is not a regression: the 2026-11-26 build (`6dc6245`) answers the same.
+
+javac reads the dangling `x.` and the next line together.
+In the file's text, `k.` / `yield k;` is the declaration `k.yield k` of a new local `k`, of an erroneous type, which hides the receiver `k`, so the member list is empty although the sentinel's own parse is a member access on `k`.
+In a colon case the text scan reads the slot after `case "a":` as an expression, as after a ternary's `:`, so the injection ends no statement, javac reads `list.__LATHE_SENTINEL__` and the next line's `yield` as a declaration, and the slot is a type reference.
+
+### Expected
+
+The receiver's members, as on the same line before any other statement: javac accepts `k.name();` there.
+
+### Regression targets
+
+None yet.
+
+---
+
 ## CQ-0085 — Completion computes and carries state nothing reads
 
 **Status: deferred** (filed 2026-11-28: no answer is wrong today; the deletion spans five completion classes and fifteen test calls, not worth changing just before the release)
