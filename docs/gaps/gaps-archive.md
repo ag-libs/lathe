@@ -12589,10 +12589,11 @@ How much of the freed heap the collection returns is the JVM's to configure: the
 
 ### Resolution
 
-The idle release runs on every scan tick, in the editor and the engine alike, and the tick after a round that released sessions runs one collection (`System.gc()`), by when the workers have closed them; a round spread over several ticks collects once, after its last.
+The idle release runs on every scan tick, in the editor and the engine alike; once a round has released sessions, a later tick, by when the workers have closed them, runs one collection (`System.gc()`), and only after 5 minutes without a request, since a full collection stops every thread and a module unused that long says nothing about the one being typed in.
+A round spread over several ticks collects once, after its last.
 The engine's pause stops only the scan; its idle round keeps no module, while an editor's keeps the modules of its open files.
 How much of the freed heap the collection returns is left to the JVM: the [installation guide](../guide/installation.md#tuning-the-server-jvm-lathe_jvm_opts) recommends `-XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30`.
-The collection follows the existing 5-minute idle release, chosen for users: an editor quiet that long is not being typed in, so the pause (76–177 ms measured) lands unnoticed, and collecting between bursts of work would only see the heap grow back.
+The 5 minutes are the idle release's own, chosen for users: an editor with no request that long is not being typed in, so the pause (76–177 ms measured) lands unnoticed, and collecting between bursts of work would only see the heap grow back.
 
 Dropwizard, the same session as above on the fix, the resident set before the release and once collected:
 
@@ -12610,7 +12611,7 @@ The idle allocation of the scan ticks is short-lived garbage the young collectio
 
 ### Regression targets
 
-- `IdleReleaseTest`: an editor's closed file's session released and one collection on the tick after; an open file's kept and nothing collected; the engine's open file's released and one collection.
+- `IdleReleaseTest`: an editor's closed file's session released and one collection on the tick after; an open file's kept and nothing collected; the engine's open file's released and one collection; a release while the server is busy collects only once it is quiet.
 
 ---
 

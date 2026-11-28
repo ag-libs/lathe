@@ -53,7 +53,8 @@ This example caps each server process at 4 GB.
 export LATHE_JVM_OPTS="-Xmx4g"
 ```
 
-After 5 minutes without a request the server releases the compiler state of modules you are not editing and runs one garbage collection, so the JVM can return the freed heap to the OS.
+The server releases the compiler state of a module unused for 5 minutes, unless one of its files is open in the editor.
+Once it has, and no request has come for 5 minutes, it asks for one garbage collection, so the JVM can return the freed heap to the OS.
 By default the JVM keeps much of it.
 To return more, lower the heap free ratios, alone or next to a heap cap.
 
@@ -62,7 +63,7 @@ export LATHE_JVM_OPTS="-XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30"
 ```
 
 On Dropwizard with the default G1 collector, the server's idle memory after that collection was 0.8–1.1 GB with these ratios (Corretto 17, 21, 25 and 27), against 1.4–1.6 GB without them (17 and 25).
-These are HotSpot options; other collectors and JVMs may ignore them.
+These are HotSpot options; other collectors and JVMs may ignore them, and `-XX:+DisableExplicitGC` turns the collection off.
 
 Each editor or agent session starts its own JVM.
 The same variable can supply additional JVM options, including module grants an annotation processor needs.

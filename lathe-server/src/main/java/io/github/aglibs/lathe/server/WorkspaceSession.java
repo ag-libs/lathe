@@ -91,7 +91,7 @@ final class WorkspaceSession {
   // A pressure round released the sessions of modules without open files; the next tick checks
   // whether that was enough.
   private boolean pressureFollowUp;
-  // The last tick's idle round released sessions, so the next tick may collect.
+  // An idle round released sessions since the last collection.
   private boolean idleReleased;
   private final ScanPace scanPace = new ScanPace();
   // Per open file, the diagnostics of its last write and the content written: merged into its
@@ -305,24 +305,28 @@ final class WorkspaceSession {
   }
 
   // On every tick, in the editor and the engine alike: the sessions unused for idleMs go. G1 gives
-  // heap back to the OS only after a full collection, so the tick after a round that released
-  // some, by when their workers have closed them, collects once; a round spread over ticks
-  // collects once, after its last. Package-private: tests pass the idle time and the collection.
-  void releaseIdleSessions(final long idleMs, final Runnable collect) {
+  // heap back to the OS only after a full collection, which stops every thread, so one runs once
+  // a round has released sessions, on a later tick (by when their workers have closed them) and
+  // only once no request has come for quietMs: a session unused that long says nothing about the
+  // others, which the user may be typing in. Package-private: tests pass the times and the
+  // collection; returns how many sessions it released.
+  int releaseIdleSessions(final long idleMs, final long quietMs, final Runnable collect) {
     final int released =
         state.registry().hasSessionIdleFor(idleMs)
             ? logRelease("idle", state.registry().releaseSessions(idleKept(), idleMs))
             : 0;
-    if (released == 0 && idleReleased) {
+    if (released == 0 && idleReleased && eventLoop.idleMs() >= quietMs) {
+      idleReleased = false;
       final var collecting = Stopwatch.start();
       collect.run();
       LOG.info(
           () ->
-              "[memory] idle collected heap=%s %dms"
+              "[memory] idle requested a collection heap=%s %dms"
                   .formatted(memoryPressure.usage(), collecting.elapsedMs()));
     }
 
-    idleReleased = released > 0;
+    idleReleased = idleReleased || released > 0;
+    return released;
   }
 
   // The engine's documents are copies of the disk that no one is looking at, so its idle round
@@ -763,7 +767,7 @@ final class WorkspaceSession {
   private static final String LATER_ACTION = "Later";
 
   private void onScanTick() {
-    releaseIdleSessions(IDLE_SESSION_MS, System::gc);
+    releaseIdleSessions(IDLE_SESSION_MS, IDLE_SESSION_MS, System::gc);
     switch (scanPace.next(eventLoop.idleMs(), writePass.settling())) {
       case SCAN -> checkForChanges();
       case SKIP, PAUSED -> {}
