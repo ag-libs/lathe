@@ -5326,6 +5326,54 @@ edits across 15 files), EqualsVerifier (31 across 16) and Helidon (77 across 33)
 
 # Completion (CQ) — resolved
 
+## CQ-0086 — Member completion answers nothing on the line before a `yield` that names the receiver, or in a colon case — done
+
+**Status: done** (2026-11-28; filed the same day)
+
+**Kind: bug**
+
+**Value: medium — Size: S**
+
+**Affects: member completion after a bare `x.` that ends its line in a switch expression's case, when the next line is a `yield`.**
+
+Found by the exploratory round on Spring Petclinic (2026-11-28, `main` at `b4b3d57`).
+
+### Observed behaviour
+
+In a `case "Square", "Rect" -> {` block, `Kind k = Kind.ANGULAR;` / `k.§` / `yield k;` answers 0 items; so does `list.§` before `yield list.size();`.
+In a colon case of a switch expression, `case "a":` / `list.§` / `yield 1;` answers 0 items too.
+The same `k.§` before `yield 1;` in an arrow block, before `Kind z = k;`, `var z = 1;`, `record Z() {}` or a generic declaration, or with a typed prefix (`k.na§`), lists the receiver's members.
+It is not a regression: the 2026-11-26 build (`6dc6245`) answers the same.
+
+javac reads the dangling `x.` and the next line together.
+In the file's text, `k.` / `yield k;` is the declaration `k.yield k` of a new local `k`, of an erroneous type, which hides the receiver `k`, so the member list is empty although the sentinel's own parse is a member access on `k`.
+In a colon case the text scan reads the slot after `case "a":` as an expression, as after a ternary's `:`, so the injection ends no statement, javac reads `list.__LATHE_SENTINEL__` and the next line's `yield` as a declaration, and the slot is a type reference.
+
+### Expected
+
+The receiver's members, as on the same line before any other statement: javac accepts `k.name();` there.
+
+### Resolution
+
+`ReceiverResolver.qualifiesADeclaredType` tells, from the file's tree, whether javac read the receiver and the line after its dot as a declaration's type (`k.yield k`).
+Where it did, and the receiver resolved to an erroneous type, `MemberAccessCompleter` resolves it once more in the injected text, which ends the statement after the sentinel; that analysis is not the file's, so it is not cached.
+A receiver of an unresolved type (a missing import) is no such declaration and costs no extra compile.
+`CompletionEngine` re-injects a colon case's `x.`, last on its line, as a statement where the text scan read an expression and the first parse found the sentinel as a type in a case body, through the CQ-0079 relabel and its check of where the class ends.
+A switch expression's arrow body stays the switch's value, offering no void member.
+A colon case of a switch statement before an assignment now lists the receiver's members, void ones among them; it answered nothing before.
+Not covered: text after the cursor on its line (`list.§ // note` before `yield 1;`) still answers nothing, as the relabel needs the cursor last on its line.
+In a switch expression's colon case or arrow block, a member access before a `yield` offers no void member, though `list.clear();` is a statement there; it was so before.
+
+### Regression targets
+
+- `CompletionCaseTest.completion_memberAccessOnTheLineBeforeAStatement_offersTheReceiversMembers` (an arrow block before `yield 1;`, `yield list.size();` and a declaration; a colon case before `yield 1;` and `yield list.size();`)
+- `CompletionCaseTest.completion_enumLocalBeforeAYieldNamingIt_offersItsMembers`
+- `CompletionCaseTest.completion_memberAccessInColonCaseBeforeAnAssignment_offersVoidMembers`
+- `CompletionCaseTest.completion_receiverOfAnUnresolvedTypeBeforeAYield_offersNothing`
+- `CompletionCaseTest.completion_memberAccessEndingAnArrowBodyLine_leavesOutVoidMembers`
+
+---
+
 ## CQ-0041 — Module directives complete, but annotation arguments on a module descriptor do not — done
 
 **Status: done** (2026-11-28; deferred 2026-11-15 under the feature freeze)

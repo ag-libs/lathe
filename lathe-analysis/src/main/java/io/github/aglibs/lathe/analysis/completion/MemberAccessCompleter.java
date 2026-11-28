@@ -99,6 +99,25 @@ final class MemberAccessCompleter {
             ? reattributedAnalysis
             : initialSnapshot;
 
+    // In the file's own text javac reads `list.` and a next line `yield list;` as the declaration
+    // of a local `list`, of an erroneous type, which hides the receiver; the injection ends the
+    // statement after the sentinel (CQ-0086). Only that shape is attributed again, so a receiver of
+    // an unresolved type costs no compile. Its analysis is not the file's, so it is not cached.
+    if (compiler != null
+        && !injectedText
+        && resolved != null
+        && resolved.type().getKind() == TypeKind.ERROR
+        && ReceiverResolver.qualifiesADeclaredType(
+            parsed, reattributedAnalysis != null ? reattributedAnalysis : initialSnapshot)) {
+      final AttributedFileAnalysis statementEnded =
+          compiler.reattribute(req.uri(), injected.injectedContent());
+      final ResolvedReceiver endedResolved =
+          ReceiverResolver.resolveReceiver(parsed, req.pos().getLine(), statementEnded);
+      if (hasMembers(endedResolved)) {
+        return completeResolved(parsed, injected, req, site, statementEnded, endedResolved, null);
+      }
+    }
+
     LOG.fine(
         () ->
             "[completion] resolve receiver=|%s| type=%s static=%s reattributed=%s"

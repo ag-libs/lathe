@@ -40,9 +40,9 @@ final class SentinelInjector {
 
   // switchLabelBody: the parse of a first injection found the sentinel in the body of a switch
   // label, the last thing on its line, in a switch the content leaves open (`case S s -> s.§`, or
-  // `case S s:` then `s.§`). The body is a statement (an arrow's expression body ends with `;`
-  // too),
-  // which the backward scan reads as an expression after `->` or `:`.
+  // `case S s:` then `s.§`), or read it and the next line as a declaration (`case "a":` then
+  // `s.§` before `yield 1;`, CQ-0086). The body is a statement (an arrow's expression body ends
+  // with `;` too), which the backward scan reads as an expression after `->` or `:`.
   SentinelInjectionResult inject(final int cursorOffset, final boolean switchLabelBody) {
     final BackwardResult scanned = backwardScan(cursorOffset);
     final BackwardResult back =
