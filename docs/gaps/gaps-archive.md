@@ -12545,6 +12545,76 @@ Regression:
 
 # Workspace lifecycle (resolved)
 
+## WS-57 — An idle editor server keeps the heap of its last burst of work — done
+
+**Status: done** (2026-11-28)
+
+**Kind: bug**
+
+**Affects: the editor (LSP) server; the MCP server returns its heap when its scan pauses.**
+
+Found by the jdtls comparison's benchmark (2026-11-28, [report](../../dev/reports/lsp-bench-2026-11-28.md)), at `-Xmx2G`: on Dropwizard Lathe's resident set 60 s after the last request was 2349 MB (peak 2485 MB), against jdtls's 1544 MB; on Helidon Lathe's idle (2226 MB) was above its query peak (1842 MB).
+
+### Observed behaviour
+
+Dropwizard, editor server with no JVM flags (maximum heap 15.6 GB on a 62 GB machine), four files open, then references, implementations and incoming calls across the reactor, then 10 minutes without a request.
+Every 30 s the server's RSS and `jcmd GC.heap_info`:
+
+| Run | Point | RSS | Heap committed | Heap used |
+|---|---|---|---|---|
+| As is | after the queries | 1855 MB | 2432 MB | 1139 MB |
+| | 4 minutes idle | 2347 MB | 2432 MB | 1632 MB |
+| | 10 minutes idle, 25 sessions released at 5 | 2494 MB | 2432 MB | 968 MB |
+| Full GC 30 s after the release | before | 1832 MB | 1440 MB | 957 MB |
+| | after | 1682 MB | 1280 MB | 325 MB |
+| The same, free ratios lowered to 10/30 first | before | 2233 MB | 2464 MB | 1505 MB |
+| | after | 1118 MB | 712 MB | 435 MB |
+
+The idle release frees the module sessions, but G1 returns heap to the OS only after a full collection, which an editor server never asks for.
+Committed heap is most of the idle resident set (76–97%); the rest, about 400 MB, is native memory (anonymous; file-backed pages are 35 MB), which no collection returns.
+An idle server still allocates about 0.8 MB/s (the scan ticks), so its resident set climbs toward the committed heap while idle: the Helidon idle above its peak.
+A full collection alone gives back little: G1 shrinks the heap only to `MaxHeapFreeRatio` (70% by default) free, 1440 to 1280 MB with 325 MB live.
+
+The MCP pause's collection runs right after the release round is queued, while each worker closes its session on its own thread after that, so it can run before the sessions are gone.
+
+### Expected
+
+Once an idle release round has freed sessions, the server returns the freed heap to the OS, once per round, without pausing the change scan.
+
+### Fix direction
+
+One mechanism for the editor and the engine: the idle release runs on every tick, and the tick after a round that released sessions, once the workers have closed them, collects once (`System.gc()`).
+The engine's pause stops only the scan; its idle round keeps no module, as its documents are on no one's screen, while an editor's keeps the modules of its open files.
+How much of the freed heap the collection returns is the JVM's to configure: the installation guide recommends lower heap free ratios, measured on the JDKs Lathe supports.
+
+### Resolution
+
+The idle release runs on every scan tick, in the editor and the engine alike; once a round has released sessions, a later tick, by when the workers have closed them, runs one collection (`System.gc()`), and only after 5 minutes without a request, since a full collection stops every thread and a module unused that long says nothing about the one being typed in.
+A round spread over several ticks collects once, after its last.
+The engine's pause stops only the scan; its idle round keeps no module, while an editor's keeps the modules of its open files.
+How much of the freed heap the collection returns is left to the JVM: the [installation guide](../guide/installation.md#tuning-the-server-jvm-lathe_jvm_opts) recommends `-XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30`.
+The 5 minutes are the idle release's own, chosen for users: an editor with no request that long is not being typed in, so the pause (76–177 ms measured) lands unnoticed, and collecting between bursts of work would only see the heap grow back.
+
+Dropwizard, the same session as above on the fix, the resident set before the release and once collected:
+
+| JDK (Corretto) | Ratios | Before | After | Heap committed after |
+|---|---|---|---|---|
+| 25 | default | 2297 MB | 1610 MB | 1632 MB |
+| 17 | default | 2550 MB | 1413–1503 MB | 1200 MB |
+| 25 | 10/30 | about 2000 MB | 983 MB | 560 MB |
+| 17 | 10/30 | 1884 MB | 937 MB | 560 MB |
+| 21 | 10/30 | 1515 MB | 781 MB | 400 MB |
+| 27 | 10/30 | 2141 MB | 1105 MB | 704 MB |
+
+Not covered: the benchmark's idle sample, taken 60 s after the last request, does not see the collection; about 400 MB of native memory, which no collection returns.
+The idle allocation of the scan ticks is short-lived garbage the young collections take, and raises the resident set only up to the committed heap, which the collection now shrinks.
+
+### Regression targets
+
+- `IdleReleaseTest`: an editor's closed file's session released and one collection on the tick after; an open file's kept and nothing collected; the engine's open file's released and one collection; a release while the server is busy collects only once it is quiet.
+
+---
+
 ## WS-54 — A capture-only run takes a `java` root's sibling folders for other-language tests — done
 
 **Status: done** (2026-11-27)

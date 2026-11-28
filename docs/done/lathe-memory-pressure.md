@@ -126,8 +126,11 @@ so a large `verify_change` frees each module's session as soon as that module ha
   the idle sessions of modules with open documents are released too.
   An `INFO` line for each round that released something (`FINE` otherwise): the trigger, how many sessions, and the old generation's use and maximum.
 - **Idle.**
-  On the existing change-scan tick, each session unused for 5 minutes, in a module with no open document, is released.
+  On every change-scan tick, each session unused for 5 minutes, in a module with no open document, is released;
+  the engine's documents are on no one's screen, so its round keeps no module (its scan pause stops only the scan).
   The tick only compares timestamps, so an idle editor wakes no more than today.
+  G1 gives heap back to the OS only after a full collection, so once a round has released sessions, a later tick (by when their workers have closed them) runs one (`System.gc()`, WS-57), and only after 5 minutes without a request, as it stops every thread;
+  how much it returns is the JVM's heap free ratios, which the [installation guide](../guide/installation.md#tuning-the-server-jvm-lathe_jvm_opts) recommends lowering.
 
 ### Threading
 
