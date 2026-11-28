@@ -1206,6 +1206,35 @@ None yet.
 
 ---
 
+## WS-58 — Every editor and agent session starts its own server
+
+**Status: deferred** (filed 2026-11-28: the main feature of the release after the current one; accepted when the feature freeze ends)
+
+**Kind: feature**
+
+**Value: high — Size: L**
+
+**Affects: memory and startup wherever more than one session works on one workspace: the editor beside the MCP server, and agents running several subagents.**
+
+Found by the 2026-11-28 jdtls comparison ([report](../../dev/reports/lsp-bench-2026-11-28.md)) and a search of what users report about jdtls's memory.
+
+### Gap
+
+Each editor and agent session starts its own Lathe JVM, which holds about 1.5 to 2.5 GB on Dropwizard and Helidon, so N sessions on one workspace hold N copies of the same scan, indexes, module workers and caches.
+The memory complaint users raise most about jdtls is one instance per root or per agent session (one report reached more than 50 GB with Claude Code subagents); Lathe already shares one server across a reactor's modules, but repeats the per-session copy.
+
+### Fix direction
+
+One server per canonical workspace, which the editor, the MCP engine and each agent session attach to, each with its own connection and unsaved documents: Option A of [Shared Workspace Server](../potential/lathe-shared-workspace-server.md), extended to MCP sessions.
+Design review first, against the current server components; the review decides how an MCP session attaches and which session owns the server's lifetime.
+It overlaps [MC-87](#mc-87--one-mcp-server-answers-for-one-worktree-only), one MCP server per worktree.
+
+### Regression targets
+
+None yet.
+
+---
+
 ## WS-27 — On Gradle, included builds are not covered
 
 **Status: deferred** (2026-11-15: feature freeze)
@@ -2119,7 +2148,7 @@ An agent working across worktrees needs one Lathe MCP server per worktree, each 
 
 ### Fix direction
 
-Design first; it overlaps [Shared Workspace Server](../potential/lathe-shared-workspace-server.md), which keeps one process per client until measurements show a need.
+Design first; it overlaps [Shared Workspace Server](../potential/lathe-shared-workspace-server.md), which [WS-58](#ws-58--every-editor-and-agent-session-starts-its-own-server) takes up for the release after the current one.
 
 ### Regression targets
 

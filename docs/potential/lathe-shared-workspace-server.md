@@ -1,16 +1,23 @@
 # Lathe — Shared Language Server Options
 
-Status: potential architecture retained for design history.
-No implementation is planned for beta or v1.
+Status: potential; reprioritized on 2026-11-28 as the main feature of the release after the current one ([WS-58](../gaps/gaps.md)).
+The detailed design below predates the MCP server and is reviewed against the current implementation before this document moves to `docs/planned/`.
+
+## Overview
+
+Every editor and agent session starts its own Lathe JVM today, so sessions on one workspace each hold the same workspace scan, type indexes, module workers and caches.
+An agent that runs several subagents on one workspace holds several of these servers at once.
+Sharing makes it one server per workspace: the editor, the MCP engine and each agent session attach to it, each with its own connection and its own unsaved documents.
+Memory then grows with workspaces, not sessions, and a new session gets warm answers instead of a cold start.
+The direction is Option A below (one daemon per canonical workspace, one independent connection per client), with an MCP session as one more kind of client.
 
 ## Current Decision
 
-Keep the current one-language-server-process-per-editor-client model for beta and v1.
-The sharing options below are significantly more complex than the problem currently justifies.
-They should be reconsidered only after measurements demonstrate that duplicate JVM memory, startup latency, or concurrent output writes materially harm real workflows.
+Share one server per workspace in the release after the current one.
+The evidence of 2026-11-28 ([the lsp-bench report](../../dev/reports/lsp-bench-2026-11-28.md)): one Lathe server holds about 1.5 to 2.5 GB on Dropwizard and Helidon, and the most common memory complaint about jdtls is one instance per root or per agent session, which Lathe repeats for its sessions.
+The earlier decision, one process per editor client for beta and v1, is kept under Decision History.
 
-This document is not an implementation plan or roadmap commitment.
-Its detailed design is retained so future evaluation can reuse the analysis rather than repeat it.
+Before implementation, a design review settles what this document does not cover: how an MCP session attaches, which session owns the daemon's lifetime, and how the server's current components (`SessionHost`, `WorkspaceState`, `DocumentRegistry` and the others), which this design predates, divide into shared and per-connection state.
 
 ## Decision History
 
@@ -23,10 +30,11 @@ The discussion progressed through these alternatives:
 3. Run one global Lathe daemon per server version while isolating canonical workspaces inside it.
    This reduces JVM duplication and simplifies endpoint discovery, but increases crash, heap, garbage-collection, javac-plugin, and annotation-processor blast radius.
 4. Keep the existing process model.
-   This is the current decision for beta and v1 because it has the strongest operational isolation and requires no daemon lifecycle or multi-client state machinery.
+   This was the decision for beta and v1 because it has the strongest operational isolation and requires no daemon lifecycle or multi-client state machinery.
+   It held the sharing options more complex than the problem justified until measurements showed duplicate JVM memory, startup latency or concurrent output writes harming real workflows.
+5. Share one server per workspace (2026-11-28), on the evidence under Current Decision: Option A, extended to MCP sessions.
 
-Both daemon options remain potential future changes.
-Neither should be implemented without performance evidence and a fresh design review.
+Neither daemon option is implemented without a fresh design review.
 
 ## Option A — One Daemon per Workspace
 
