@@ -270,8 +270,11 @@ class RunCoordinatorTest extends ServiceTestBase {
         host.onLoopFuture(
             session -> session.runs().debugFuture(new LaunchTarget.Main("app", MAIN), "debug-2"));
 
+    // The JVM's own reason, which the editor otherwise never shows.
     assertThatThrownBy(() -> failed.get(AT_ONCE_S, TimeUnit.SECONDS))
-        .hasMessageContaining("the debuggee ended before the debugger attached");
+        .hasMessageContaining("the debuggee ended before the debugger attached")
+        .hasMessageContaining("(exit 1)")
+        .hasMessageContaining("LatheNoSuchOption");
   }
 
   // The module's main launch runs TestProcess on the test JDK, with the arguments and JVM options

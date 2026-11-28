@@ -75,6 +75,8 @@ final class RunCoordinator {
   private static final Logger LOG = Logger.getLogger(RunCoordinator.class.getName());
 
   private static final long JDWP_READY_TIMEOUT_MS = 15_000;
+  // A JVM that fails to start says why in its last few lines: the option, or the missing module.
+  private static final int EXIT_REASON_LINES = 3;
 
   private static final String NO_RUNNER = "no lathe-test-runner jar recorded";
 
@@ -657,8 +659,8 @@ final class RunCoordinator {
               if (!jdwpReady.isDone() || exited.isDone() || !isLive(token)) {
                 spawned.session().cancel();
                 throw new IllegalStateException(
-                    "the debuggee ended before the debugger attached on port %d"
-                        .formatted(jdwpPort));
+                    "the debuggee ended before the debugger attached on port %d%s"
+                        .formatted(jdwpPort, exitReason(exited)));
               }
 
               try {
@@ -668,6 +670,27 @@ final class RunCoordinator {
                 throw e;
               }
             });
+  }
+
+  // A debuggee that ends before its agent listens never started: a bad JVM option, or a boot layer
+  // that does not resolve. Only the JVM's own last lines say which, and the editor shows only this
+  // error, not the run's output. Both streams: the JVM prints a boot layer's failure on stdout.
+  private static String exitReason(final CompletableFuture<LaunchOutcome> exited) {
+    if (!exited.isDone() || exited.isCompletedExceptionally()) {
+      return "";
+    }
+
+    final LaunchOutcome outcome = exited.getNow(null);
+    final List<String> printed =
+        outcome.output().stream()
+            .filter(line -> line.stream() != TranscriptLine.Stream.COMMAND)
+            .map(TranscriptLine::text)
+            .filter(text -> !text.isBlank())
+            .toList();
+    final List<String> last =
+        printed.subList(Math.max(0, printed.size() - EXIT_REASON_LINES), printed.size());
+    final String exit = " (exit %d)".formatted(outcome.exitCode());
+    return last.isEmpty() ? exit : "%s: %s".formatted(exit, String.join(" | ", last));
   }
 
   private DebugStartResult openDebugHost(
