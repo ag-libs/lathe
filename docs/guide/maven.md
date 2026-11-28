@@ -96,7 +96,7 @@ Modules restored from that cache skip the compilation Lathe needs to observe.
 Both methods add the same three pieces, for the whole reactor:
 
 - the **`lathe-compiler` shim** on `maven-compiler-plugin`, selected by `compilerId=lathe`, for every module that compiles Java (`pom` modules are left alone) — it records the exact `javac` inputs the language server reads;
-- the **`lathe-maven-plugin` goals** `init` (bound to `initialize`) and `sync` (bound to `process-test-classes`), once at the reactor root;
+- the **`lathe-maven-plugin` goals** `init` (bound to `initialize`) and `sync` (bound to `process-test-classes`), once at the reactor root, and `main-launch` (bound to `process-classes`) in every module that compiles Java;
 - the **`lathe-junit` test-scoped dependency**, for every module that compiles Java — it enables run/test capture.
 
 Coordinates: groupId `io.github.ag-libs`; artifacts `lathe-compiler`, `lathe-maven-plugin`, `lathe-junit`; use one Lathe version throughout.
@@ -153,6 +153,34 @@ The goals carry their own default phases (`init` → `initialize`, `sync` → `p
 </plugin>
 ```
 
+**Optional: main launches after a clean build** — `sync` writes each module's main-method launch at the reactor root, before the modules compile.
+After `mvn clean …`, a modular main whose module requires another module of the build then gets that module on the class path, and fails to start, until the next build without `clean`.
+The `main-launch` goal writes each module's launch again once its dependencies have compiled, so it must reach every module: in the plugin of step 2, move `<inherited>false</inherited>` onto the `init` and `sync` executions and add `main-launch` beside them:
+
+```xml
+<plugin>
+    <groupId>io.github.ag-libs</groupId>
+    <artifactId>lathe-maven-plugin</artifactId>
+    <version>${lathe.version}</version>
+    <executions>
+        <execution>
+            <id>lathe-init</id>
+            <inherited>false</inherited>
+            <goals><goal>init</goal></goals>
+        </execution>
+        <execution>
+            <id>lathe-sync</id>
+            <inherited>false</inherited>
+            <goals><goal>sync</goal></goals>
+        </execution>
+        <execution>
+            <id>lathe-main-launch</id>
+            <goals><goal>main-launch</goal></goals>
+        </execution>
+    </executions>
+</plugin>
+```
+
 **3. Capture dependency** — in the parent `<dependencies>` so every module carries it at `test` scope:
 
 ```xml
@@ -171,7 +199,7 @@ If a module declares its own compiler configuration, preserve `<compilerId>lathe
 
 | Build step | What Lathe records |
 | --- | --- |
-| A module compiles | Its compiler arguments, classes, generated sources, and resources. |
+| A module compiles | Its compiler arguments, classes, generated sources, and resources; then, in `process-classes`, its main-method launch settings. |
 | The root project runs `lathe:sync` | The module list, dependency and JDK sources, project launchers, and main-method launch settings. Sync also resolves the project’s formatter. |
 | Surefire starts a supported test JVM | The module’s test launch, including the JVM arguments and classpath needed to rerun it. |
 

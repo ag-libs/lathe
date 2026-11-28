@@ -399,7 +399,26 @@ class MultiModuleTest {
         .hasContent("jpms-test-resource\n");
   }
 
-  // --- main-launch templates (derived by lathe:sync for every module) ---
+  // --- main-launch templates (derived by lathe:sync for every module, and by lathe:main-launch
+  // again in each module once its reactor dependencies have compiled) ---
+
+  // The fixture's first build starts with no target/: the sync at the reactor root runs before
+  // jpms compiles, so only lathe:main-launch, in jpms-app's own build, sees jpms as a module.
+  @Test
+  void mainLaunch_modularMainRequiringASibling_putsTheSiblingOnTheModulePath() throws IOException {
+    final JsonObject launch =
+        JsonParser.parseString(read(lathe("jpms-app/main-launch.json"))).getAsJsonObject();
+
+    assertThat(launch.get("mode").getAsString()).isEqualTo("MODULE");
+    assertThat(launch.get("mainModule").getAsString()).isEqualTo("com.example.jpmsapp");
+    final List<Path> modulePath =
+        launch.getAsJsonArray("modulePath").asList().stream()
+            .map(entry -> Path.of(entry.getAsString()))
+            .toList();
+    assertThat(modulePath).anyMatch(entry -> entry.endsWith(Path.of("jpms-app/target/classes")));
+    assertThat(modulePath).anyMatch(entry -> entry.endsWith(Path.of("jpms/target/classes")));
+    assertThat(launch.getAsJsonArray("classPath").asList()).isEmpty();
+  }
 
   @Test
   void sync_jpmsMainLaunch_recordsModularPlacement() throws IOException {

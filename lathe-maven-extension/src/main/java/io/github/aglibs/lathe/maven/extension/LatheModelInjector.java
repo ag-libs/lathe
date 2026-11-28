@@ -56,6 +56,7 @@ final class LatheModelInjector {
   private static final String INIT_GOAL = "init";
   private static final String INIT_EXECUTION_ID = "lathe-init";
   private static final String SYNC_EXECUTION_ID = "lathe-sync";
+  private static final String MAIN_LAUNCH_EXECUTION_ID = "lathe-main-launch";
   private static final String MAVEN_PLUGINS_GROUP_ID = "org.apache.maven.plugins";
   private static final String CHECKSTYLE_PLUGIN_ARTIFACT_ID = "maven-checkstyle-plugin";
   private static final String NOHTTP_GROUP_ID = "io.spring.nohttp";
@@ -77,10 +78,10 @@ final class LatheModelInjector {
     this.version = version;
   }
 
-  // Per-project injection: the compiler shim, its tree scopes, and the capture dependency. Only
-  // where Maven compiles: it has already put the compiler plugin, at the project's version, in
-  // every module whose packaging compiles. A pom module has none, and one created without a
-  // version would make Maven look up the newest plugin online on every build.
+  // Per-project injection: the compiler shim, its tree scopes, the capture dependency, and the
+  // module's main launch. Only where Maven compiles: it has already put the compiler plugin, at the
+  // project's version, in every module whose packaging compiles. A pom module has none, and one
+  // created without a version would make Maven look up the newest plugin online on every build.
   void injectProject(final MavenProject project) {
     excludeLatheFromNohttp(project);
     compilerPlugin(project)
@@ -89,6 +90,7 @@ final class LatheModelInjector {
               injectCompilerShim(project, compiler);
               injectTreeScopes(project);
               injectCaptureDependency(project);
+              injectMainLaunch(project);
             });
   }
 
@@ -340,6 +342,16 @@ final class LatheModelInjector {
     plugin.setVersion(version);
     bindGoal(plugin, INIT_EXECUTION_ID, INIT_GOAL);
     bindGoal(plugin, SYNC_EXECUTION_ID, LatheLayout.Maven.SYNC_GOAL);
+  }
+
+  // lathe:sync writes every module's main launch at the reactor root, before any module compiles,
+  // which after a clean puts a modular main's reactor dependencies on the class path; this goal
+  // writes the module's own again once those have compiled.
+  private void injectMainLaunch(final MavenProject project) {
+    final Plugin plugin =
+        findOrCreatePlugin(project, LatheLayout.Maven.LATHE_GROUP_ID, PLUGIN_ARTIFACT_ID);
+    plugin.setVersion(version);
+    bindGoal(plugin, MAIN_LAUNCH_EXECUTION_ID, LatheLayout.Maven.MAIN_LAUNCH_GOAL);
   }
 
   private static Optional<Plugin> findPlugin(
