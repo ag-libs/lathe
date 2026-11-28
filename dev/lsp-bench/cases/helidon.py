@@ -158,9 +158,9 @@ CASES = [
 _PROBE_FILE = next(c for c in CASES if c["name"] == PROBE)["at"][0]
 CASES += Q.editing_cases(
     _PROBE_FILE, "public boolean isRunning() {",
-    member=("        WebServerConfig latheBench = null; latheBench.", "port"),
-    unimported=("Htt", "HttpRouting", "io.helidon.webserver.http.HttpRouting"),
-    static=("        Math.", "max"),
-    lambda_line=("        java.util.function.Function<WebServerConfig, Object> latheBench = c -> c.", "port"),
+    member=("        WebServerConfig latheBench = null; latheBench.po", "port"),
+    unimported=("HttpR", "HttpRouting", "io.helidon.webserver.http.HttpRouting"),
+    static=("        Math.ma", "max"),
+    lambda_line=("        java.util.function.Function<WebServerConfig, Object> latheBench = c -> c.po", "port"),
     removed_import="import io.helidon.common.context.Context;",
     rename_at=next(c for c in CASES if c["name"] == "references: widely used method")["at"])

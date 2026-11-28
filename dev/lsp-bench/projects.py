@@ -38,12 +38,6 @@ PROJECTS = {
                          "use": "\tpublic static final Class<?> BENCH_ASSERTJ = org.assertj.core.api.Assertions.class;\n\n"},
         "debug_main": ("src/main/java/org/springframework/samples/petclinic/PetClinicApplication.java",
                        "SpringApplication.run(PetClinicApplication.class, args);"),
-        # WS-40: its nohttp check scans the whole project from the second build on and fails on the SBOM
-        # Lathe's class mirror copies into .lathe/; Lathe's checkout takes the user guide's workaround
-        # (troubleshooting.md), .lathe/ excluded as target/ is (README.md, the 2026-11-19 amendment).
-        "lathe_replacements": {"pom.xml": (
-            "<excludes>**/.git/**/*,**/.idea/**/*,**/target/**/,**/.flattened-pom.xml,**/*.class</excludes>",
-            "<excludes>**/.git/**/*,**/.idea/**/*,**/target/**/,**/.flattened-pom.xml,**/*.class,**/.lathe/**/*</excludes>")},
     },
     "dropwizard": {
         "url": GIT_HOME / "dropwizard",

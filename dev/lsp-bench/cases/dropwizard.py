@@ -174,8 +174,8 @@ CASES += [
 _PROBE_FILE = next(c for c in CASES if c["name"] == PROBE)["at"][0]
 CASES += Q.editing_cases(
     _PROBE_FILE, "public String getName() {",
-    member=("        Bootstrap<HelloWorldConfiguration> latheBench = null; latheBench.", "addBundle"),
-    unimported=("Jer", "JerseyEnvironment", "io.dropwizard.jersey.setup.JerseyEnvironment"),
-    static=("        Math.", "max"),
-    lambda_line=("        java.util.function.Function<Bootstrap<HelloWorldConfiguration>, Object> latheBench = b -> b.",
+    member=("        Bootstrap<HelloWorldConfiguration> latheBench = null; latheBench.ad", "addBundle"),
+    unimported=("Jerse", "JerseyEnvironment", "io.dropwizard.jersey.setup.JerseyEnvironment"),
+    static=("        Math.ma", "max"),
+    lambda_line=("        java.util.function.Consumer<Bootstrap<HelloWorldConfiguration>> latheBench = b -> b.ad",
                  "addBundle"))

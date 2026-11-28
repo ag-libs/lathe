@@ -1,6 +1,6 @@
 # Lathe and jdtls — LSP Benchmark Pre-Registration
 
-**Status: PRE-REGISTRATION, drafted 2026-11-06, revised 2026-11-07; first runs 2026-11-07/08; amended 2026-11-07, 2026-11-08, 2026-11-11, 2026-11-19, 2026-11-20 and 2026-11-21 (see [Amendments](#amendments)).**
+**Status: PRE-REGISTRATION, drafted 2026-11-06, revised 2026-11-07; first runs 2026-11-07/08; amended 2026-11-07, 2026-11-08, 2026-11-11, 2026-11-19, 2026-11-20, 2026-11-21 and 2026-11-28 (see [Amendments](#amendments)).**
 This file fixes the projects, servers, queries, metrics and fairness rules before any result exists, so none of them can be chosen after seeing the numbers.
 It is committed ahead of the first run; results go in `results/` and are reported against it unchanged.
 A change to this file after the first run is listed under [Amendments](#amendments) with its date and reason, and the runs before it are reported as such.
@@ -232,3 +232,17 @@ Then every row with its raw results and the command that reproduces it, the rows
     The trial read the same value as idle and as peak for both servers: 5 seconds after its last answer a JVM still holds its peak, so the value said nothing about what a server keeps while the user reads code.
     Neither server is told it is idle: Lathe gives memory back only when its scan pauses, which only its MCP engine sets (after 5 minutes without a request), and jdtls runs with vscode-java's heap-shrinking collector settings; the 60 seconds measure what each does on its own.
     It adds about 6 minutes per project to the start group (3 memory runs per server).
+- **2026-11-28, after the trial round on `0.3.99-0f9e8bdc` ([its report](../reports/lsp-bench-2026-11-28.md)), before the reported round:**
+  - **Completion types the start of the expected item.**
+    On Dropwizard and Helidon the expected item sorted after the 20th place on both servers, so both read wrong (whether either offered it further down is not recorded, as only the first 20 names are kept): after a bare `.` on a type with many members (Helidon's `port`, twice), after `Math.` (`max`, both projects), and after `Htt`, which more than 20 of Helidon's `Http1` types match before `HttpRouting`.
+    Every project's member, static-member and lambda cases now type the expected item's first two letters (`latheBench.po`, `Math.ma`), and the unimported type's case its first five (`HttpR`, `Jerse`, `Speci`), as a user narrows a long list; the rule of the first 20 stays.
+    Where the item is two letters long (spring-petclinic's `List.of`), the case types it whole, which tests less than the others and is kept so every project follows the one rule.
+    A result that changes from an earlier run because its case changed (jdtls failed spring-petclinic's unimported type after `Spe`) is reported as such.
+    The same change on every project, not only where a check failed, so no case is fitted to one server's order.
+  - **Dropwizard's lambda case is a `Consumer`.**
+    It was `Function<Bootstrap<HelloWorldConfiguration>, Object> latheBench = b -> b.`, expecting `addBundle`, a `void` method; javac rejects that lambda ("void cannot be converted to Object"), so a server that leaves `void` members out there answered right and read wrong.
+    With `Consumer<Bootstrap<HelloWorldConfiguration>>` the expected item compiles.
+  - **The WS-40 workaround goes**, as the 2026-11-19 amendment said it would: WS-40 is fixed, so Lathe's spring-petclinic checkout no longer excludes `.lathe/` from the nohttp check, and the setup step it added is no longer Lathe's.
+  - **The build-file change says whose step is whose.**
+    jdtls showed no update prompt in any run, and the harness runs `:JdtUpdateConfig` for it, so its time holds no step a user takes, while Lathe's holds the sync a user confirms, a build of the project; the report and its headline now say so under their tables.
+  - Runs before this amendment are reported as they ran.
