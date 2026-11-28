@@ -417,6 +417,115 @@ class CompletionCaseTest extends CompletionTestSupport {
     assertThat(labels(items)).contains("isEmpty").doesNotContain("clear");
   }
 
+  // CQ-0086: javac reads `list.` and the next line's `yield` as a declaration of type
+  // `list.yield`, unless the member access ends there.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("memberAccessesBeforeAStatement")
+  void completion_memberAccessOnTheLineBeforeAStatement_offersTheReceiversMembers(
+      final String label, final String body) {
+    final String source =
+        """
+        class Test {
+          int m(String text, java.util.List<String> list) {
+            return switch (text) {
+              %s
+              default -> 0;
+            };
+          }
+        }"""
+            .formatted(body);
+
+    assertThat(labels(fixture.complete(source))).as(label).contains("isEmpty", "size");
+  }
+
+  // The next line of a switch expression's arrow body is a label, not a declaration: the body
+  // stays the switch's value.
+  @Test
+  void completion_memberAccessEndingAnArrowBodyLine_leavesOutVoidMembers() {
+    final List<CompletionItem> items =
+        fixture.complete(
+            """
+            class Test {
+              boolean m(String text, java.util.List<String> list) {
+                return switch (text) {
+                  case "a" -> list.§
+                  default -> false;
+                };
+              }
+            }""");
+
+    assertThat(labels(items)).contains("isEmpty").doesNotContain("clear");
+  }
+
+  // The gap's own shape: an enum local before a `yield` that names it.
+  @Test
+  void completion_enumLocalBeforeAYieldNamingIt_offersItsMembers() {
+    final List<CompletionItem> items =
+        fixture.complete(
+            """
+            enum Kind { ROUND, ANGULAR }
+            class Test {
+              Kind m(String text) {
+                return switch (text) {
+                  case "a" -> {
+                    Kind k = Kind.ANGULAR;
+                    k.§
+                    yield k;
+                  }
+                  default -> Kind.ROUND;
+                };
+              }
+            }""");
+
+    assertThat(labels(items)).contains("name", "ordinal");
+  }
+
+  // A switch statement's colon case before an assignment is a statement: void members too.
+  @Test
+  void completion_memberAccessInColonCaseBeforeAnAssignment_offersVoidMembers() {
+    final List<CompletionItem> items =
+        fixture.complete(
+            closedSwitch("case \"a\":\n        list.§\n        text = \"b\";\n        break;"));
+
+    assertThat(labels(items)).contains("isEmpty", "clear");
+  }
+
+  // A receiver of an unresolved type is no misread declaration: it still completes nothing.
+  @Test
+  void completion_receiverOfAnUnresolvedTypeBeforeAYield_offersNothing() {
+    final List<CompletionItem> items =
+        fixture.complete(
+            """
+            class Test {
+              int m(String text, Missing missing) {
+                return switch (text) {
+                  case "a" -> {
+                    missing.§
+                    yield 1;
+                  }
+                  default -> 0;
+                };
+              }
+            }""");
+
+    assertThat(labels(items)).isEmpty();
+  }
+
+  static Stream<Arguments> memberAccessesBeforeAStatement() {
+    return Stream.of(
+        Arguments.of(
+            "arrowBlockYield", "case \"a\" -> {\n        list.§\n        yield 1;\n      }"),
+        Arguments.of("colonCaseYield", "case \"a\":\n        list.§\n        yield 1;"),
+        Arguments.of(
+            "colonCaseYieldWithValue", "case \"a\":\n        list.§\n        yield list.size();"),
+        Arguments.of(
+            "arrowBlockYieldWithValue",
+            "case \"a\" -> {\n        list.§\n        yield list.size();\n      }"),
+        Arguments.of(
+            "arrowBlockDeclaration",
+            "case \"a\" -> {\n        list.§\n        int n = 1;\n        yield n;\n      }"));
+  }
+
   private static String closedSwitch(final String switchBody) {
     return """
         class Test {

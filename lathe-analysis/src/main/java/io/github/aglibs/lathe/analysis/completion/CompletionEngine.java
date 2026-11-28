@@ -66,14 +66,21 @@ public final class CompletionEngine {
 
     final int version = req.cached() != null ? req.cached().version() : -1;
     final var firstParse = sentinelParser.parse(first, req.pos().getLine(), version, req.uri());
-    // The body of a switch label, last on its line, while the content leaves a block open:
-    // injected again as a statement that closes the open blocks right after it, and parsed again,
+    // The body of a switch label, last on its line, while the content leaves a block open, or where
+    // javac read it into a declaration: injected again as a statement that closes the open blocks
+    // right after it, and parsed again,
     // so javac reads neither the next line nor the members after the method into the switch
     // (CQ-0079). The second parse is kept only where the switch was the open block: the top-level
     // class still ends at the text's last brace; where it was another block, closing it here cuts
-    // the class short, and the first injection stays.
+    // the class short, and the first injection stays. The text scan reads the slot after a colon
+    // case's `:` as an expression and ends no statement there, so javac reads the sentinel and a
+    // next line such as `yield 1;` or `x = 1;` as a declaration (CQ-0086).
+    final boolean nextLineDeclaration =
+        first.hasDot()
+            && first.context() == SentinelInjector.Context.EXPRESSION
+            && firstParse.sentinelContext() == SentinelContext.TYPE_REFERENCE;
     final boolean relabel =
-        first.openBraces() > 0
+        (first.openBraces() > 0 || nextLineDeclaration)
             && firstParse.labelTopLevelEnd() >= 0
             && injector.lastOnItsLine(req.cursorOffset());
     final var relabeled = relabel ? injector.inject(req.cursorOffset(), true) : null;

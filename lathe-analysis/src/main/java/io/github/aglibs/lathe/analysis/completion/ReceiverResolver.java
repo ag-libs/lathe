@@ -11,11 +11,14 @@ import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.Scope;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
+import com.sun.source.util.TreeScanner;
 import io.github.aglibs.lathe.analysis.AttributedFileAnalysis;
 import io.github.aglibs.lathe.analysis.CursorElements;
 import io.github.aglibs.lathe.analysis.internal.SourceTypeNames;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
@@ -237,6 +240,33 @@ final class ReceiverResolver {
 
   private static boolean usableExpressionType(final TypeMirror type) {
     return type != null && type.getKind() != TypeKind.ERROR && type.getKind() != TypeKind.NONE;
+  }
+
+  // Whether javac read the receiver and the line after its dot as the type of a declaration in the
+  // snapshot's tree: `k.` before `yield k;` is the local `k.yield k`, which hides the receiver
+  // `k` (CQ-0086).
+  static boolean qualifiesADeclaredType(
+      final ParsedSentinel sentinel, final AttributedFileAnalysis snapshot) {
+    final int receiverEnd = sentinel.receiverEndOffset();
+    if (receiverEnd < 0 || snapshot == null || snapshot.tree() == null) {
+      return false;
+    }
+
+    final var sourcePositions = snapshot.trees().getSourcePositions();
+    final var cu = snapshot.tree();
+    final var found = new AtomicBoolean();
+    new TreeScanner<Void, Void>() {
+      @Override
+      public Void visitVariable(final VariableTree node, final Void unused) {
+        if (node.getType() instanceof final MemberSelectTree type
+            && sourcePositions.getEndPosition(cu, type.getExpression()) == receiverEnd) {
+          found.set(true);
+        }
+
+        return super.visitVariable(node, unused);
+      }
+    }.scan(cu, null);
+    return found.get();
   }
 
   private static ResolvedReceiver resolveByPosition(
