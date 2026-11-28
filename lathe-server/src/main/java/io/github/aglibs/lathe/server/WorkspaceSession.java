@@ -91,6 +91,8 @@ final class WorkspaceSession {
   // A pressure round released the sessions of modules without open files; the next tick checks
   // whether that was enough.
   private boolean pressureFollowUp;
+  // The last tick's idle round released sessions, so the next tick may collect.
+  private boolean idleReleased;
   private final ScanPace scanPace = new ScanPace();
   // Per open file, the diagnostics of its last write and the content written: merged into its
   // publishes while it still has that content, for what analysis cannot report (annotation
@@ -292,24 +294,41 @@ final class WorkspaceSession {
   }
 
   // On the change-scan tick, which runs anyway. If a pressure round did not bring memory back under
-  // the threshold, the sessions of modules with open files go too; and any session long unused.
-  private int releaseSessionsOnTick() {
-    int released = 0;
+  // the threshold, the sessions of modules with open files go too.
+  private void releaseUnderPressureOnTick() {
     if (pressureFollowUp && memoryPressure.exceeded()) {
-      released +=
-          logRelease(
-              "pressure, files open", state.registry().releaseSessions(Set.of(), PRESSURE_IDLE_MS));
+      logRelease(
+          "pressure, files open", state.registry().releaseSessions(Set.of(), PRESSURE_IDLE_MS));
     }
 
     pressureFollowUp = false;
-    if (state.registry().hasSessionIdleFor(IDLE_SESSION_MS)) {
-      released +=
-          logRelease(
-              "idle",
-              state.registry().releaseSessions(modulesWithOpenDocuments(), IDLE_SESSION_MS));
+  }
+
+  // On every tick, in the editor and the engine alike: the sessions unused for idleMs go. G1 gives
+  // heap back to the OS only after a full collection, so the tick after a round that released
+  // some, by when their workers have closed them, collects once; a round spread over ticks
+  // collects once, after its last. Package-private: tests pass the idle time and the collection.
+  void releaseIdleSessions(final long idleMs, final Runnable collect) {
+    final int released =
+        state.registry().hasSessionIdleFor(idleMs)
+            ? logRelease("idle", state.registry().releaseSessions(idleKept(), idleMs))
+            : 0;
+    if (released == 0 && idleReleased) {
+      final var collecting = Stopwatch.start();
+      collect.run();
+      LOG.info(
+          () ->
+              "[memory] idle collected heap=%s %dms"
+                  .formatted(memoryPressure.usage(), collecting.elapsedMs()));
     }
 
-    return released;
+    idleReleased = released > 0;
+  }
+
+  // The engine's documents are copies of the disk that no one is looking at, so its idle round
+  // keeps no module for them; an editor keeps the modules of the files it shows.
+  private Set<ModuleSourceConfig> idleKept() {
+    return documentsFollowDisk ? Set.of() : modulesWithOpenDocuments();
   }
 
   // INFO only when a round freed something: under pressure the JVM reports many times a second.
@@ -734,7 +753,7 @@ final class WorkspaceSession {
   // A rename none of whose files shows the edit this long after the response was never applied.
   private static final long RENAME_UNAPPLIED_MS = 30_000;
   private static final String RENAME_UNAPPLIED_KEY = "rename-unapplied";
-  // A module session unused this long, in a module with no open file, is released.
+  // A module session unused this long is released, in an editor unless one of its files is open.
   private static final long IDLE_SESSION_MS = 5 * 60 * 1000;
   // Under pressure, a session asked for within this long is left: it would only be rebuilt at once.
   private static final long PRESSURE_IDLE_MS = 10_000;
@@ -744,32 +763,14 @@ final class WorkspaceSession {
   private static final String LATER_ACTION = "Later";
 
   private void onScanTick() {
+    releaseIdleSessions(IDLE_SESSION_MS, System::gc);
     switch (scanPace.next(eventLoop.idleMs(), writePass.settling())) {
       case SCAN -> checkForChanges();
-      case SKIP -> {}
-      case PAUSE -> {
-        LOG.info(() -> "[watcher] paused, no request for %ds".formatted(eventLoop.idleMs() / 1000));
-        releaseWhilePaused();
-        returnFreeHeap();
-      }
-      case PAUSED -> {
-        if (releaseWhilePaused() > 0) {
-          returnFreeHeap();
-        }
-      }
+      case SKIP, PAUSED -> {}
+      case PAUSE ->
+          LOG.info(
+              () -> "[watcher] paused, no request for %ds".formatted(eventLoop.idleMs() / 1000));
     }
-  }
-
-  // The engine keeps every file it has queried as an open document, so a paused server lets the
-  // sessions of their modules go too: no editor shows them, and the next query rebuilds one.
-  private int releaseWhilePaused() {
-    return logRelease("paused", state.registry().releaseSessions(Set.of(), IDLE_SESSION_MS));
-  }
-
-  // G1 hands freed heap back to the OS only after a full collection, so without one an idle server
-  // keeps the peak of its last burst of work.
-  private static void returnFreeHeap() {
-    System.gc();
   }
 
   private void checkForChanges() {
@@ -787,7 +788,7 @@ final class WorkspaceSession {
       return false;
     }
 
-    releaseSessionsOnTick();
+    releaseUnderPressureOnTick();
     // Defer every reactive branch (staleness prompt, build-file/workspace reload) while a build
     // runs, so a mid-build workspace.json rewrite cannot re-arm the prompt. The first poll after
     // the lock clears picks up the settled state in one reload.
