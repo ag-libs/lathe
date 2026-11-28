@@ -242,6 +242,9 @@ Then every row with its raw results and the command that reproduces it, the rows
   - **Dropwizard's lambda case is a `Consumer`.**
     It was `Function<Bootstrap<HelloWorldConfiguration>, Object> latheBench = b -> b.`, expecting `addBundle`, a `void` method; javac rejects that lambda ("void cannot be converted to Object"), so a server that leaves `void` members out there answered right and read wrong.
     With `Consumer<Bootstrap<HelloWorldConfiguration>>` the expected item compiles.
+  - **Helidon debugs its own `Main`** (`helidon/src/main/java/io/helidon/Main.java`, the breakpoint on `LogConfig.configureRuntime();`).
+    `ImperativeMain`, named by the 2026-11-19 amendment, is in a module Helidon builds only in its `tests` profile, which neither Lathe's build nor jdtls's import turns on, so neither server could debug it.
+    The new target is a modular main that requires other modules of the reactor; on Lathe before #562 its launch, written before those modules compiled, failed after every clean build.
   - **The WS-40 workaround goes**, as the 2026-11-19 amendment said it would: WS-40 is fixed, so Lathe's spring-petclinic checkout no longer excludes `.lathe/` from the nohttp check, and the setup step it added is no longer Lathe's.
   - **The build-file change says whose step is whose.**
     jdtls showed no update prompt in any run, and the harness runs `:JdtUpdateConfig` for it, so its time holds no step a user takes, while Lathe's holds the sync a user confirms, a build of the project; the report and its headline now say so under their tables.
