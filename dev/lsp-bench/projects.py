@@ -38,12 +38,6 @@ PROJECTS = {
                          "use": "\tpublic static final Class<?> BENCH_ASSERTJ = org.assertj.core.api.Assertions.class;\n\n"},
         "debug_main": ("src/main/java/org/springframework/samples/petclinic/PetClinicApplication.java",
                        "SpringApplication.run(PetClinicApplication.class, args);"),
-        # WS-40: its nohttp check scans the whole project from the second build on and fails on the SBOM
-        # Lathe's class mirror copies into .lathe/; Lathe's checkout takes the user guide's workaround
-        # (troubleshooting.md), .lathe/ excluded as target/ is (README.md, the 2026-11-19 amendment).
-        "lathe_replacements": {"pom.xml": (
-            "<excludes>**/.git/**/*,**/.idea/**/*,**/target/**/,**/.flattened-pom.xml,**/*.class</excludes>",
-            "<excludes>**/.git/**/*,**/.idea/**/*,**/target/**/,**/.flattened-pom.xml,**/*.class,**/.lathe/**/*</excludes>")},
     },
     "dropwizard": {
         "url": GIT_HOME / "dropwizard",
@@ -85,9 +79,9 @@ PROJECTS = {
         # Its compiler plugin takes those processors from the reactor, so the errors-against-the-build
         # builds (stage2.py) build the whole reactor, not the target modules and what they depend on.
         "errors_whole_reactor": True,
-        # The webserver's own main lives in its tests' application module; its config is generated.
-        "debug_main": ("webserver/tests/imperative/src/main/java/io/helidon/webserver/tests/imperative/ImperativeMain.java",
-                       "Config config = Services.get(Config.class);"),
+        # The webserver has no main of its own, and its tests' application modules build only in the
+        # tests profile; Helidon's own main is in the default reactor (the 2026-11-28 amendment).
+        "debug_main": ("helidon/src/main/java/io/helidon/Main.java", "LogConfig.configureRuntime();"),
     },
     "hibernate-orm": {
         "url": GIT_HOME / "hibernate-orm",

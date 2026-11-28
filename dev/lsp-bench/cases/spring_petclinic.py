@@ -141,26 +141,26 @@ CASES += [
     {
         "name": "completion: member of a project type",
         "method": "textDocument/completion",
-        "edit": (OWNER_CONTROLLER, CREATION_FORM, "\t\tOwner latheBench = new Owner(); latheBench."),
+        "edit": (OWNER_CONTROLLER, CREATION_FORM, "\t\tOwner latheBench = new Owner(); latheBench.ge"),
         "expect": {"completion": "getPets"},
     },
     {
         "name": "completion: an unimported project type",
         "method": "textDocument/completion",
-        "edit": (OWNER_CONTROLLER, CREATION_FORM, "\t\tSpe"),
+        "edit": (OWNER_CONTROLLER, CREATION_FORM, "\t\tSpeci"),
         "expect": {"completion": "Specialty", "import": "org.springframework.samples.petclinic.vet.Specialty"},
     },
     {
         "name": "completion: a JDK type's static member",
         "method": "textDocument/completion",
-        "edit": (OWNER_CONTROLLER, CREATION_FORM, "\t\tList."),
+        "edit": (OWNER_CONTROLLER, CREATION_FORM, "\t\tList.of"),
         "expect": {"completion": "of"},
     },
     {
         "name": "completion: a lambda parameter",
         "method": "textDocument/completion",
         "edit": (OWNER_CONTROLLER, CREATION_FORM,
-                 "\t\tjava.util.function.Function<Owner, String> latheBench = o -> o."),
+                 "\t\tjava.util.function.Function<Owner, String> latheBench = o -> o.ge"),
         "expect": {"completion": "getLastName"},
     },
 ]

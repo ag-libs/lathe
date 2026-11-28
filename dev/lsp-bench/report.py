@@ -66,6 +66,13 @@ def disk_lines(runs):
                 "configuration, Lathe's `.lathe/`). Beside it:", ""] + lines if lines else []
 
 
+# The 2026-11-28 amendment: the two servers' times for a build-file change hold different user steps.
+DEPENDENCY_ROW = "Right again after a dependency is added"
+JDTLS_UPDATE_NOTE = ("jdtls showed no prompt after the build-file change, so the harness ran `:JdtUpdateConfig` for it: "
+                     "its time holds no step a user takes. Lathe's holds the sync a user confirms on its prompt, "
+                     "a build of the project.")
+
+
 def build_change_lines(runs):
     """A build-file change's times, per run, the user's step in them."""
     def took(ms):
@@ -85,9 +92,10 @@ def build_change_lines(runs):
                                                            step, took(c.get("fixed_ms"))))
     if not rows:
         return []
+    note = ["", JDTLS_UPDATE_NOTE] if any(r.get("build_change") for r in runs.get("jdtls", [])) else []
     return ["", "## Build-file change (from the change until the file using the new dependency has no error)", "",
             "A dependency added to `%s` and one of its classes used in `%s`." % (change["build_file"], change["file"]),
-            "", "| Server | Mode | Prompt | User's step | No error |", "|---|---|---|---|---|"] + rows
+            "", "| Server | Mode | Prompt | User's step | No error |", "|---|---|---|---|---|"] + rows + note
 
 
 def branch_lines(runs):
@@ -441,8 +449,8 @@ def headline_rows(project, project_sessions):
         ("Right again after a branch switch", per_server(lambda s: with_never([branch_right_ms(b) for b in branch(s)],
                                                                               " s", 1000, 1) if branch(s) else "-"),
          sources(("branch",))),
-        ("Right again after a dependency is added", per_server(lambda s: with_never([b.get("fixed_ms") for b in build(s)],
-                                                                                    " s", 1000, 1) if build(s) else "-"),
+        (DEPENDENCY_ROW, per_server(lambda s: with_never([b.get("fixed_ms") for b in build(s)],
+                                                         " s", 1000, 1) if build(s) else "-"),
          sources(("build",))),
         ("Features with the same answers", per_server(parity_cell), sources(("parity",))),
     ]
@@ -477,6 +485,8 @@ def headline(dirs):
         rows = headline_rows(project, project_sessions)
         for label, cells, _sources in rows:
             lines.append("| %s | %s | %s |" % (label, cells["lathe"], cells["jdtls"]))
+        if any(label == DEPENDENCY_ROW and cells["jdtls"] != "-" for label, cells, _sources in rows):
+            lines += ["", JDTLS_UPDATE_NOTE]
         lines += parity_lines(project_sessions)
         lines += ["", "Sources:", ""]
         for label, _cells, files in rows:
