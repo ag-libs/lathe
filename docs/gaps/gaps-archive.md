@@ -38,7 +38,7 @@ A plain argument keeps its hint, with the parameter type read from the receiver 
 
 ### Resolution
 
-`CursorElements.argumentParameterAt` (formerly `parameterElementAt`) stops its walk at a declaration (a variable, a class body) and on its way out of a lambda: a name declared in a lambda passed to a call, or in its body, hovers as itself, while the lambda itself, a call inside its body, and a `yield` in a `switch` argument keep their argument hint.
+`CursorElements.argumentParameterAt` (formerly `parameterElementAt`) stops its walk at a statement (a declaration, a class body, a statement of a lambda's or a switch block's body) and on its way out of a lambda: a name declared in a lambda passed to a call, or used in its body, hovers as itself, while the lambda itself, a call inside its body, and a `yield` in a `switch` argument keep their argument hint.
 The hint reads the parameter's type as seen from the call's receiver (`HoverFormatter.asSeenFrom`, as signature help does since EG-131), or from the created type for `new`: `names.add(s)` on a `Bag<String>` shows `String item`.
 An unqualified call has no receiver and keeps the declared type, as signature help's label does; a method's own type variable (`S` in `save(S entity)`) stays, as there.
 

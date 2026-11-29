@@ -1,6 +1,8 @@
 package io.github.aglibs.lathe.analysis;
 
 import com.sun.source.tree.AnnotatedTypeTree;
+import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.CaseTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ExpressionStatementTree;
@@ -13,8 +15,10 @@ import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParameterizedTypeTree;
+import com.sun.source.tree.StatementTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
+import com.sun.source.tree.YieldTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
@@ -276,20 +280,18 @@ public final class CursorElements {
     TreePath parent = path.getParentPath();
     while (parent != null) {
       // Inside a method reference the cursor names its own symbol (the receiver of `x::m`, or m),
-      // not the argument value the callee parameter describes. What is declared in an argument (a
-      // lambda's parameters and body, a class body) is its own symbol too; the lambda itself is
-      // the argument.
+      // not the argument value the callee parameter describes. The lambda itself is the argument,
+      // its body not.
       final Tree inner = argPath.getLeaf();
       if (inner instanceof MemberReferenceTree
-          || inner instanceof VariableTree
-          || inner instanceof ClassTree
+          || ownStatement(inner)
           || inner instanceof LambdaExpressionTree && argPath != path) {
         return null;
       }
 
       final var leaf = parent.getLeaf();
       if (leaf instanceof final MethodInvocationTree inv) {
-        final TypeMirror receiver =
+        final var receiver =
             inv.getMethodSelect() instanceof final MemberSelectTree select
                 ? trees.getTypeMirror(
                     new TreePath(new TreePath(parent, select), select.getExpression()))
@@ -314,6 +316,16 @@ public final class CursorElements {
     }
 
     return null;
+  }
+
+  // A statement in an argument (a declaration, a class body, a statement of a lambda's or a switch
+  // block's) is no argument's value; a switch block's `yield`, and the block and case around it,
+  // give the value. javac's case tree is a statement too.
+  private static boolean ownStatement(final Tree tree) {
+    return tree instanceof StatementTree
+        && !(tree instanceof YieldTree)
+        && !(tree instanceof BlockTree)
+        && !(tree instanceof CaseTree);
   }
 
   private static ArgumentParameter bound(

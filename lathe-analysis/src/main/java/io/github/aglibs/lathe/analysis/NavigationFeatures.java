@@ -121,17 +121,22 @@ public final class NavigationFeatures {
       return new Hover(new MarkupContent("markdown", "```java\n%s\n```".formatted(label)));
     }
 
-    return describe(cur, request, t);
+    return describe(cur, request, "hover", t);
   }
 
   // The element at the cursor itself, with no argument hint: what an agent asking about a named
   // symbol is answered, the symbol definition resolves.
   public Hover describe(final SourceFeatureRequest request) {
     final var t = Stopwatch.start();
-    return session.cursor(request).map(cur -> describe(cur, request, t)).orElse(null);
+    return session.cursor(request).map(cur -> describe(cur, request, "describe", t)).orElse(null);
   }
 
-  private Hover describe(final Cursor cur, final SourceFeatureRequest request, final Stopwatch t) {
+  // operation: the log's tag, so an agent's describe is told from an editor's hover.
+  private Hover describe(
+      final Cursor cur,
+      final SourceFeatureRequest request,
+      final String operation,
+      final Stopwatch t) {
     final Element element = elementForNavigation(cur);
     final TypeMirror type =
         cur.path() != null ? cur.analysis().trees().getTypeMirror(cur.path()) : null;
@@ -162,8 +167,8 @@ public final class NavigationFeatures {
         element instanceof ExecutableElement exe ? parser.resolveParamNames(exe, allRoots) : null;
     LOG.fine(
         () ->
-            "[hover] %dms element=%s type=%s doc=%s origin=%s"
-                .formatted(t.elapsedMs(), element, type, javadoc.isPresent(), origin));
+            "[%s] %dms element=%s type=%s doc=%s origin=%s"
+                .formatted(operation, t.elapsedMs(), element, type, javadoc.isPresent(), origin));
     return HoverFormatter.format(element, type, doc, origin, fmt, sourceParamNames)
         .map(md -> new Hover(new MarkupContent("markdown", md)))
         .orElse(null);

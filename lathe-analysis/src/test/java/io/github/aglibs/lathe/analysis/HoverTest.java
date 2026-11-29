@@ -1032,6 +1032,7 @@ class HoverTest extends SampleFixture {
         class T {
             void use(int k, int a) {
                 check(switch (k) { case 1 -> { yield a; } default -> 0; });
+                check(switch (k) { case 1 -> { k++; yield 0; } default -> 0; });
                 run(x -> {});
             }
             static void check(int value) {}
@@ -1039,6 +1040,7 @@ class HoverTest extends SampleFixture {
         }
         """;
     assertThat(hoverText(source, "yield a", "a")).contains("int value");
+    assertThat(hoverText(source, "{ k++", "k")).contains("int k").doesNotContain("value");
     assertThat(hoverText(source, "run(x ", "->")).contains("IntConsumer action");
   }
 
