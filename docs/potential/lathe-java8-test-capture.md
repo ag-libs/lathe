@@ -91,6 +91,17 @@ From Java 9 up it keeps the argfile.
   Like `JDK_JAVA_OPTIONS`, an environment variable leaves the task's inputs and cache key alone.
 - `capturesOn` takes `MIN_TEST_JAVA_VERSION`, so a capture-only build no longer skips the task.
 
+### `lathe-maven-extension`: the agent, not a dependency
+
+The extension adds `lathe-junit` to every module as a `test`-scope dependency, so the user's tests compile against it.
+The editor then offers its relocated classes: an unresolved `Gson` in a test gets `Import 'io.github.aglibs.lathe.junit.shaded.gson.Gson'`, an import that compiles only while Lathe is on, and breaks on CI.
+Taking Gson off the capture path does not end that, as the shaded `lathe-core` classes stay in the jar.
+Gradle has no such leak: it loads the jar as an agent through `JDK_JAVA_OPTIONS`, on no classpath of the build.
+The extension can do the same through Surefire's and Failsafe's `environmentVariables`, appending to what the build already sets there as Gradle does, and drop the dependency; on Java 8 the variable is `JAVA_TOOL_OPTIONS`, as for Gradle.
+An environment variable leaves `argLine` alone, so JaCoCo's `@{argLine}` and a build's own agents keep working.
+The shading stays, to keep the agent's classes apart from the project's own on the system class path.
+To check first: that the listener is still found when Surefire runs the tests in an isolated class loader (`useSystemClassLoader=false`).
+
 ### What stays as it is
 
 - **Debugging**: `JdwpOptions` passes `address=127.0.0.1:<port>`, Java 8 syntax, and Java 8 prints the `Listening for transport dt_socket at address:` line it waits for.
