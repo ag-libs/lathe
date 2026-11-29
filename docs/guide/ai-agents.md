@@ -5,7 +5,7 @@ Once connected through the Model Context Protocol (MCP), the agent discovers the
 
 ## Connect Claude Code
 
-1. If your project is new to Lathe, start with the [first build](../../README.md#first-build).
+1. If your project is new to Lathe, start with the [first build](../../README.md#set-up-a-project).
    If you already use Lathe in your editor, your project has the MCP launcher in `.lathe/`.
 2. From the project root, register the launcher for your platform.
 

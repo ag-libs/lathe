@@ -8,7 +8,7 @@ Run, test, and debug are available in the Neovim client for now.
 
 ## Getting started
 
-1. Run the first Lathe build in your project, as the [README](https://github.com/ag-libs/lathe#first-build) shows for Maven, Gradle, and OpenJDK.
+1. Run the first Lathe build in your project, as the [README](https://github.com/ag-libs/lathe#set-up-a-project) shows for Maven, Gradle, and OpenJDK.
    It installs the language server and creates the `.lathe/` directory the extension looks for.
 2. Open the project folder in VS Code or Cursor.
    If **Language Support for Java by Red Hat** is installed, disable it for this workspace so only one server handles your Java files.

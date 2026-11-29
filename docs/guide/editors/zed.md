@@ -7,7 +7,7 @@ A project setting tells Zed to start the Lathe launcher for Java files.
 
 ## Setup
 
-Complete the [first build](../../../README.md#first-build) so the project has a `.lathe/` launcher.
+Complete the [first build](../../../README.md#set-up-a-project) so the project has a `.lathe/` launcher.
 
 1. Install the **Java** extension (`zed: extensions` → search "Java").
    It provides the Java grammar and the `jdtls` server slot Lathe runs in.

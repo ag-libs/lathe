@@ -75,7 +75,7 @@ Selection ranges and code lenses are unimplemented.
 
 Maven and Gradle capture how each module compiles and runs tests.
 For OpenJDK, Lathe reads the output of the JDK build.
-[Setup by build tool](../README.md#first-build)
+[Setup by build tool](../README.md#set-up-a-project)
 
 <details>
 <summary>Build and workspace implementation details</summary>

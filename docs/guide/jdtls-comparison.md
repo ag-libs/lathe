@@ -76,7 +76,7 @@ JDT LS's time is after its own "update project configuration" command.
 | | Dropwizard | 2.4 s | 4.4 s |
 | | Helidon | 4.0 s | 6.5 s |
 
-On a fresh checkout Lathe needs your project's [first build](../../README.md#first-build), which compiles it once; after that it starts from what the build recorded.
+On a fresh checkout Lathe needs your project's [first build](../../README.md#set-up-a-project), which compiles it once; after that it starts from what the build recorded.
 JDT LS imports the project itself (Helidon has to be installed with Maven first, about 96 s of its 151 s).
 
 ## Resources
