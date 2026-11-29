@@ -11,7 +11,8 @@ Style: Cap,DejaVu Sans,40,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-Dialogue: 0,0:00:00.30,0:00:03.10,Cap,,0,0,0,,{\fad(400,400)}spring-petclinic — no Lathe in its build
-Dialogue: 0,0:00:03.30,0:00:04.60,Cap,,0,0,0,,{\fad(300,300)}:LatheInit maven — petclinic has both builds
-Dialogue: 0,0:00:04.80,0:00:11.80,Cap,,0,0,0,,{\fad(400,400)}One build, from Neovim — the project's files are not changed
-Dialogue: 0,0:00:12.00,0:00:16.50,Cap,,0,0,0,,{\fad(400,500)}Lathe attached — go to definition
+Dialogue: 0,0:00:00.30,0:00:03.40,Cap,,0,0,0,,{\fad(400,400)}spring-petclinic — Lathe registered in .mvn/extensions.xml
+Dialogue: 0,0:00:03.60,0:00:08.40,Cap,,0,0,0,,{\fad(400,400)}One build: compiles every module, records test launches, skips the tests
+Dialogue: 0,0:00:08.60,0:00:11.80,Cap,,0,0,0,,{\fad(400,400)}It writes the .lathe/ workspace, which git ignores
+Dialogue: 0,0:00:12.00,0:00:15.20,Cap,,0,0,0,,{\fad(400,400)}Open a file — Lathe starts by itself
+Dialogue: 0,0:00:15.40,0:00:19.00,Cap,,0,0,0,,{\fad(400,500)}Go to definition

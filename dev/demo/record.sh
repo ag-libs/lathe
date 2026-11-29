@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
 # Re-record the Lathe demo from committed sources (dev/demo/beats/*.tape + *.ass). Run AFTER
-# ./dev/demo/prepare.sh, which builds and installs Lathe, clones spring-petclinic and sets it up with
-# :LatheInit, and copies the sample config examples/nvim into dev/demo/.nvim. This script only renders,
-# captions and stitches; it does not rebuild Lathe. See dev/demo/demo-script.md.
+# ./dev/demo/prepare.sh, which builds and installs Lathe, clones spring-petclinic, registers Lathe in
+# its build and runs the first build, and copies the sample config examples/nvim into dev/demo/.nvim.
+# This script only renders, captions and stitches; it does not rebuild Lathe. See
+# dev/demo/demo-script.md.
 #
 #   ./dev/demo/prepare.sh
 #   ./dev/demo/record.sh          ->  docs/demo-<hash>.gif (the published, committed artifact)
 #
 # The cut (≈60 s): a title card, five beats, an end card. The beat numbers are the original tour's.
 #
-#   title-card → 0 :LatheInit → 1 everyday editing → 4 run → 5 debug → 6 test → end-card
+#   title-card → 0 build setup → 1 everyday editing → 4 run → 5 debug → 6 test → end-card
 #
 # GIF-first: the per-clip docs/videos/*.mp4 and the stitched docs/demo.mp4 are regenerable
 # intermediates (gitignored); only the content-hashed docs/demo-<hash>.gif is committed and embedded
 # in the README. The hash in the filename busts browser/CDN caches — see the publish step below.
 #
-# The beats run on the spring-petclinic clone prepare.sh sets up with :LatheInit; beat 0 runs
-# :LatheInit on camera, on a fresh clone of it.
+# The beats run on the spring-petclinic clone prepare.sh registers Lathe in and builds; beat 0 runs
+# that first build on camera, on a fresh clone of it.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -89,10 +90,10 @@ ffmpeg -y -f concat -safe 0 -i "$work/list.txt" \
 # flat dark background clean; a two-pass palette (stats_mode=diff) gives good colour on little content.
 echo "[demo] deriving the published GIF"
 ffmpeg -y -i docs/demo.mp4 \
-  -vf "fps=10,scale=1200:-1:flags=lanczos,palettegen=max_colors=256:stats_mode=diff" \
+  -vf "fps=8,scale=1200:-1:flags=lanczos,palettegen=max_colors=256:stats_mode=diff" \
   "$work/palette.png" >/dev/null 2>&1
 ffmpeg -y -i docs/demo.mp4 -i "$work/palette.png" \
-  -lavfi "fps=10,scale=1200:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=none:diff_mode=rectangle" \
+  -lavfi "fps=8,scale=1200:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=none:diff_mode=rectangle" \
   "$work/demo.gif" >/dev/null 2>&1
 
 # Publish under a content-hashed name (docs/demo-<hash>.gif) so browsers never serve a stale cached

@@ -7,9 +7,9 @@ The plan behind each beat, and how the tapes are written, is in [demo-script.md]
 
 ## What it shows (≈60 s)
 
-Every beat runs on [spring-petclinic](https://github.com/spring-projects/spring-petclinic), a public project with no Lathe in its build, at a commit pinned in `env.sh`.
+Every beat runs on [spring-petclinic](https://github.com/spring-projects/spring-petclinic), a public project, at a commit pinned in `env.sh`, with Lathe registered in its build the way the project README shows.
 
-1. **`:LatheInit`**: open `Owner.java` with nothing set up, run `:LatheInit maven`, and go to definition once the server attaches.
+1. **Setup**: show the committed `.mvn/extensions.xml`, run the first build, open `Owner.java`, and go to definition once the server starts by itself.
 2. **Editing**: completion from the build's classpath, a type mismatch flagged as you type, a clean save.
 3. **Run**: `PetClinicApplication` runs from `.lathe/`, its Spring Boot start-up streaming until it has started, then stops.
 4. **Debug**: a breakpoint in `OwnerTests`, two watches on the paused frame, then the test passes.
@@ -49,18 +49,19 @@ vhs --version && ttyd --version && ffmpeg -version | head -1
 ## Generate
 
 ```bash
-./dev/demo/prepare.sh        # build + install Lathe, clone petclinic, set it up with :LatheInit
+./dev/demo/prepare.sh        # build + install Lathe, clone petclinic, register Lathe, run the first build
 ./dev/demo/record.sh         # render, caption and stitch the beats -> docs/demo-<hash>.gif
 ```
 
-`prepare.sh` clones petclinic into `~/lathe-demo/warm/spring-petclinic` (`LATHE_DEMO_WORK` moves it) and runs `:LatheInit` there once, headless.
-That warms everything the on-camera `:LatheInit` would otherwise wait for (the Maven wrapper, petclinic's dependencies, Lathe's bootstrap jars) and leaves the clone set up for beats 1–6.
-Beat 0 clones it again to `~/lathe-demo/spring-petclinic`, so its `:LatheInit` starts from nothing.
+`prepare.sh` clones petclinic into `~/lathe-demo/warm/spring-petclinic` (`LATHE_DEMO_WORK` moves it) commits a `.mvn/extensions.xml` registering Lathe, and runs the first build there once.
+That warms everything the on-camera build would otherwise wait for (the Maven wrapper, petclinic's dependencies, Lathe's jars) and leaves the clone set up for beats 1–6.
+Beat 0 clones it again to `~/lathe-demo/spring-petclinic`, so it has the registration but no `.lathe/`, and its build starts from nothing.
 The clones live outside this repo on purpose: the repo has its own `.lathe/`, which would claim a clone inside it.
 
 The demo runs an isolated copy of the sample config [examples/nvim](../../examples/nvim/init.lua) under `dev/demo/.nvim`, with the Lathe client from this checkout.
 Nothing touches your `~/.config`, `~/.local/share` or `~/.cache/lathe`.
 Re-run `prepare.sh` after changing the server, the client or the sample config.
+`LATHE_VERSION=0.3.99-<commit>` records with a stamped build already in `~/.m2`, which `prepare.sh` then does not build; the setup toast in beat 0 shows that version.
 `LATHE_DEMO_NVIM_CONFIG=/path/to/nvim` records with another config, and `LATHE_DEMO_CLIENT=/path/to/lathe-neovim/runtime` with another checkout's client.
 
 ## Recording well
@@ -74,10 +75,10 @@ Re-run `prepare.sh` after changing the server, the client or the sample config.
 
 - `beats/*.tape`: one VHS tape per beat; `beats/*.ass`: its captions, and the title and end cards.
 - `env.sh`: the environment every tape and `prepare.sh` share (the pinned petclinic commit, the clones, the isolated config).
-- `prepare.sh` and `init-headless.lua`: the one-off setup, including the headless `:LatheInit`.
+- `prepare.sh`: the one-off setup, including the warm clone's first build.
 - `record.sh`: renders, captions, stitches and publishes the GIF.
 
 ## Privacy
 
 Record only public projects (spring-petclinic, the repo's own fixtures), never a private validation workspace.
-The recording shows the clone's absolute path in `:LatheInit`'s prompt and the run's command line.
+The recording shows the clone's absolute path in the run's command line.
