@@ -782,9 +782,9 @@ class DefinitionLocatorTest extends SampleFixture {
       final var typeLocation = definitionAt(parsed, typePath);
       final var constantLocation = definitionAt(parsed, constantPath);
       final var types = parsed.task().getTypes();
-      final var typeParameter = CursorElements.parameterElementAt(parsed.trees(), types, typePath);
+      final var typeParameter = CursorElements.argumentParameterAt(parsed.trees(), types, typePath);
       final var constantParameter =
-          CursorElements.parameterElementAt(parsed.trees(), types, constantPath);
+          CursorElements.argumentParameterAt(parsed.trees(), types, constantPath);
 
       assertThat(typeLocation).isPresent();
       assertThat(typeLocation.get().getUri()).endsWith("EnumArgument.java");

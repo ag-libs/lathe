@@ -212,8 +212,8 @@ class SourceLocatorTest extends SampleFixture {
   }
 
   @Test
-  void staticField_argument_parameterElementAt_returns_null() {
-    // parameterElementAt must not mask static fields or enum constants
+  void staticField_argument_argumentParameterAt_returns_null() {
+    // argumentParameterAt must not mask static fields or enum constants
     final var param = parameterAt(55, 34);
     assertThat(param).isNull();
   }
@@ -298,11 +298,9 @@ class SourceLocatorTest extends SampleFixture {
   }
 
   @Test
-  void lambda_as_argument_parameterAt_returns_enclosing_method_param() {
-    // hovering on lambda param "s" — parameterAt resolves to Stream.map's functional param
-    final var param = parameterAt(59, 30);
-    assertThat(param).isNotNull();
-    assertThat(param.getKind()).isEqualTo(ElementKind.PARAMETER);
+  void lambdaParam_inArgument_parameterAt_returnsNull() {
+    // Lambda param "s" in ".map(s -> ...)" is its own symbol, not Stream.map's parameter (EG-132).
+    assertThat(parameterAt(59, 30)).isNull();
   }
 
   // --- declaration names ---

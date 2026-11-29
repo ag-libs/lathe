@@ -7,6 +7,60 @@ Resolved (`done` / `non-goal`) gap entries, moved out of the active [gaps.md](ga
 
 # Navigation, references, code actions (resolved)
 
+## EG-132 — Hover on a name declared inside a lambda argument shows the callee's parameter — done
+
+**Status: done** (2026-11-29; triaged 2026-11-29: a wrong hover in every lambda passed to a call, hit daily in stream and builder code)
+
+**Kind: bug**
+
+**Value: high — Size: S**
+
+**Affects: hover in every editor, and MCP `describe_symbol`, inside any lambda passed to a call (`forEach`, `map`, `ifPresent`, builder `update(it -> …)`).**
+
+Found by the exploratory round on Helidon (2026-11-29, `0.1.0-SNAPSHOT` labelled `69c3ddc`, Helidon at `27a692eb0d`).
+
+### Observed behaviour
+
+In `webserver/webserver`'s `LoomServer.java`, lines 109–110 (1-based) read `sockets.forEach((name, socketConfig) -> {` and `Router socketRouter = featureContext.router(name);`.
+Hover on the lambda parameter `socketConfig`, and on the local `socketRouter` where it is declared in the lambda's body, both show `BiConsumer<? super K, ? super V> action`: `Map.forEach`'s parameter, which the whole lambda is the argument for.
+Line 90's `update(it -> …)` shows `Consumer<B> consumer` on `it`, and line 432's `l ->` shows `Consumer<? super T> action`.
+Go to definition and find references at the same positions are right.
+
+`CursorElements.parameterElementAt`, the argument param-hint (EG-045, EG-046), walks up from the cursor to the nearest call and returns the callee's parameter for the argument the cursor sits in.
+The walk does not stop at a lambda, so a declaration anywhere in a lambda argument counts as "in the argument".
+The hint also shows the callee's declared type (`K`, `V`, `T`), not as seen from the receiver as signature help does since EG-131: `this.owners.save(owner)` in petclinic's `OwnerController` shows `S entity`.
+
+### Expected
+
+A lambda parameter or a local declared in a lambda's body hovers as itself (`ListenerConfig socketConfig`, `Router socketRouter`), as it does outside a lambda.
+The param-hint is for an expression that is the argument, not for the declarations inside it: the walk stops at a `LambdaExpressionTree`, and at a declaration (`VariableTree`, a class body).
+A plain argument keeps its hint, with the parameter type read from the receiver (`HoverFormatter.asSeenFrom`).
+
+### Resolution
+
+`CursorElements.argumentParameterAt` (formerly `parameterElementAt`) stops its walk at a declaration (a variable, a class body) and on its way out of a lambda: a name declared in a lambda passed to a call, or in its body, hovers as itself, while the lambda itself, a call inside its body, and a `yield` in a `switch` argument keep their argument hint.
+The hint reads the parameter's type as seen from the call's receiver (`HoverFormatter.asSeenFrom`, as signature help does since EG-131), or from the created type for `new`: `names.add(s)` on a `Bag<String>` shows `String item`.
+An unqualified call has no receiver and keeps the declared type, as signature help's label does; a method's own type variable (`S` in `save(S entity)`) stays, as there.
+
+`SourceLocatorTest.lambda_as_argument_parameterAt_returns_enclosing_method_param`, from the first commit, pinned the old answer (a lambda parameter resolved to `Stream.map`'s parameter); it now asserts there is none, which is what IntelliJ shows.
+
+### Probe
+
+```bash
+printf 'hover 108:33\nhover 109:20\n' | python3 dev/explore.py --workspace ~/git/helidon \
+  ~/git/helidon/webserver/webserver/src/main/java/io/helidon/webserver/LoomServer.java
+# Bug: both show `BiConsumer<? super K, ? super V> action`.
+```
+
+### Regression targets
+
+- `HoverTest.hover_nameDeclaredInALambdaArgument_showsItselfNotTheCalleesParameter`
+- `HoverTest.hover_argumentOfACallInALambdaBody_showsThatCallsParameter`
+- `HoverTest.hover_argumentOfAGenericReceiver_showsTheParameterAsSeenFromIt`
+- `HoverTest.hover_argumentInsideASwitchOrOnTheLambda_keepsTheCalleesParameter`
+- `SourceLocatorTest.lambdaParam_inArgument_parameterAt_returnsNull`
+- `HoverTest.hover_insideMethodRefArgument_showsOwnSymbol_plainArgumentShowsParameter` (a plain argument keeps its hint)
+
 ## EG-125 — An unused local is reported twice once the module's compiler plugins have run — done
 
 **Status: done** (2026-11-28; triaged 2026-11-24: low; noise only, both reports are right)
