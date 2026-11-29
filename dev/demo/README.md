@@ -53,7 +53,7 @@ vhs --version && ttyd --version && ffmpeg -version | head -1
 ./dev/demo/record.sh         # render, caption and stitch the beats -> docs/demo-<hash>.gif
 ```
 
-`prepare.sh` clones petclinic into `~/lathe-demo/warm/spring-petclinic` (`LATHE_DEMO_WORK` moves it) commits a `.mvn/extensions.xml` registering Lathe, and runs the first build there once.
+`prepare.sh` clones petclinic into `~/lathe-demo/warm/spring-petclinic` (`LATHE_DEMO_WORK` moves it), commits a `.mvn/extensions.xml` registering Lathe, and runs the first build there once.
 That warms everything the on-camera build would otherwise wait for (the Maven wrapper, petclinic's dependencies, Lathe's jars) and leaves the clone set up for beats 1–6.
 Beat 0 clones it again to `~/lathe-demo/spring-petclinic`, so it has the registration but no `.lathe/`, and its build starts from nothing.
 The clones live outside this repo on purpose: the repo has its own `.lathe/`, which would claim a clone inside it.
@@ -61,7 +61,7 @@ The clones live outside this repo on purpose: the repo has its own `.lathe/`, wh
 The demo runs an isolated copy of the sample config [examples/nvim](../../examples/nvim/init.lua) under `dev/demo/.nvim`, with the Lathe client from this checkout.
 Nothing touches your `~/.config`, `~/.local/share` or `~/.cache/lathe`.
 Re-run `prepare.sh` after changing the server, the client or the sample config.
-`LATHE_VERSION=0.3.99-<commit>` records with a stamped build already in `~/.m2`, which `prepare.sh` then does not build; the setup toast in beat 0 shows that version.
+`LATHE_VERSION=0.3.99-<commit>` records with a stamped build already in `~/.m2`, or a release, which `prepare.sh` then does not build; the `.mvn/extensions.xml` beat 0 prints shows that version.
 `LATHE_DEMO_NVIM_CONFIG=/path/to/nvim` records with another config, and `LATHE_DEMO_CLIENT=/path/to/lathe-neovim/runtime` with another checkout's client.
 
 ## Recording well

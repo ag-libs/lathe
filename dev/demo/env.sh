@@ -7,8 +7,8 @@ export LATHE_DEMO_WORK="${LATHE_DEMO_WORK:-$HOME/lathe-demo}"
 export XDG_CONFIG_HOME="$R/dev/demo/.nvim/config" XDG_DATA_HOME="$R/dev/demo/.nvim/data" XDG_STATE_HOME="$R/dev/demo/.nvim/state" XDG_CACHE_HOME="$R/dev/demo/.nvim/cache"
 # LATHE_DEMO_CLIENT records with another checkout's client (a client fix not merged here yet).
 export LATHE_NVIM_DIR="${LATHE_DEMO_CLIENT:-$R/lathe-neovim/runtime}" LATHE_CACHE="$LATHE_DEMO_WORK/cache"
-# A development client sets up this version, not its own: the one `mvn install` put in ~/.m2, or a
-# stamped build already there (LATHE_VERSION=0.3.99-<commit>).
+# The Lathe version prepare.sh registers in petclinic's .mvn/extensions.xml: the snapshot it builds
+# from this checkout, or a stamped build already in ~/.m2 or a release (LATHE_VERSION=0.3.99-<commit>).
 export LATHE_VERSION="${LATHE_VERSION:-0.1.0-SNAPSHOT}"
 export PETCLINIC_URL="https://github.com/spring-projects/spring-petclinic.git"
 export PETCLINIC_COMMIT="500158f732419217507c7656904b8e6aa1bcc0d6"

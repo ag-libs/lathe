@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prepare everything the demo tapes need, on a Linux laptop. Idempotent.
 #
-#   1. build + install Lathe from this checkout, unless LATHE_VERSION names a build already in ~/.m2;
+#   1. build + install Lathe from this checkout, unless LATHE_VERSION names another version;
 #   2. clone spring-petclinic at a pinned commit into $LATHE_DEMO_WORK (~/lathe-demo, outside this
 #      repo), and commit a .mvn/extensions.xml registering Lathe at LATHE_VERSION, as a project that
 #      uses Lathe would: every clone of it, beat 0's among them, has the registration;
@@ -22,12 +22,13 @@ R="$repo"
 # shellcheck source=env.sh
 source "$here/env.sh"
 
-installed="$HOME/.m2/repository/io/github/ag-libs/lathe-maven-extension/$LATHE_VERSION"
-if [ "$LATHE_VERSION" != "0.1.0-SNAPSHOT" ] && [ -d "$installed" ]; then
-  echo "[demo] using Lathe $LATHE_VERSION from ~/.m2"
-else
+# Only the snapshot comes from this checkout: any other version is the one extensions.xml registers,
+# so the first build resolves it (from ~/.m2, or Central for a release) and building here would not.
+if [ "$LATHE_VERSION" = "0.1.0-SNAPSHOT" ]; then
   echo "[demo] building + installing Lathe…"
   (cd "$repo" && mvn -q install -DskipTests)
+else
+  echo "[demo] using Lathe $LATHE_VERSION, which the first build resolves"
 fi
 
 echo "[demo] cloning spring-petclinic at $PETCLINIC_COMMIT…"
