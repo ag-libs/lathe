@@ -2,7 +2,6 @@ package io.github.aglibs.lathe.server;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.aglibs.lathe.core.LatheLayout;
 import io.github.aglibs.lathe.core.schema.FormatterSpec;
 import java.util.List;
 import java.util.Map;
@@ -16,36 +15,21 @@ class FormatServiceTest {
   private static final String GONE_METHOD =
       "'java.util.Queue com.sun.tools.javac.util.Log$DeferredDiagnosticHandler.getDiagnostics()'";
 
-  // google-java-format 1.24.0 on JDK 25 calls a javac method JDK 25 removed: the reason names the
-  // formatter, the JDK and the way out, not only the missing method.
+  // google-java-format 1.24.0 on JDK 25 calls a javac method JDK 25 removed: the reason is the
+  // loader's, which names the formatter and the JDK, not only the missing method.
   @Test
-  void failureReason_formatterOlderThanTheJdk_namesTheFormatterAndTheWayOut() {
+  void failureReason_errorUnderTheLoadersException_isTheLoadersMessage() {
     final var failure =
         new CompletionException(
             new IllegalStateException(
-                "com.google.googlejavaformat.java.Formatter does not support Java 25",
+                "com.google.googlejavaformat.java.Formatter does not support Java 25: %s"
+                    .formatted(GONE_METHOD),
                 new NoSuchMethodError(GONE_METHOD)));
 
     assertThat(FormatService.failureReason(failure, GOOGLE))
-        .startsWith(
-            "formatter google 1.24.0 does not support Java %d, the server's (java.lang.NoSuchMethodError: %s): declare a release that does in %s"
-                .formatted(
-                    Runtime.version().feature(), GONE_METHOD, LatheLayout.STYLE_SHARED_FILE));
-  }
-
-  // A library the formatter brings, missing a method its other jars call, is a classpath clash
-  // another JDK does not fix: the reason is the loader's, not the JDK advice.
-  @Test
-  void failureReason_libraryMemberMissing_keepsTheWrappersMessage() {
-    final var failure =
-        new CompletionException(
-            new IllegalStateException(
-                "com.google.googlejavaformat.java.Formatter does not support Java 25",
-                new NoSuchMethodError(
-                    "'java.util.stream.Collector com.google.common.collect.ImmutableList.toImmutableList()'")));
-
-    assertThat(FormatService.failureReason(failure, GOOGLE))
-        .isEqualTo("com.google.googlejavaformat.java.Formatter does not support Java 25");
+        .isEqualTo(
+            "com.google.googlejavaformat.java.Formatter does not support Java 25: %s"
+                .formatted(GONE_METHOD));
   }
 
   // Any other Error keeps the message of the exception wrapping it, which says what it means.

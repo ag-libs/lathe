@@ -32,8 +32,6 @@ import org.eclipse.lsp4j.TextEdit;
 // whether a failure was already reported.
 final class FormatService {
 
-  private static final String JAVAC_PACKAGE = "com.sun.tools.javac.";
-
   private static final Logger LOG = Logger.getLogger(FormatService.class.getName());
 
   private final ServerEventLoop eventLoop;
@@ -118,9 +116,8 @@ final class FormatService {
         : "%s %s".formatted(formatter.engine(), formatter.version());
   }
 
-  // A formatter release built for a newer Java than the server's fails to load, and one older than
-  // it fails on a javac internal the JDK no longer has: the JVM's text names class file versions or
-  // a method, not the formatter or what to do about it.
+  // A formatter release built for a newer Java than the server's fails to load: the JVM's text
+  // names class file versions, not the formatter or what to do about it.
   static String failureReason(final Throwable failure, final FormatterSpec spec) {
     final Throwable root = ExceptionUtil.rootCause(failure);
     if (root instanceof UnsupportedClassVersionError && spec != null) {
@@ -128,28 +125,13 @@ final class FormatService {
           .formatted(describe(spec), Runtime.version().feature(), LatheLayout.STYLE_SHARED_FILE);
     }
 
-    if (missesJavacMember(root) && spec != null) {
-      return "formatter %s does not support Java %d, the server's (%s): declare a release that does in %s, or set LATHE_JAVA_HOME to a JDK it supports"
-          .formatted(
-              describe(spec), Runtime.version().feature(), root, LatheLayout.STYLE_SHARED_FILE);
-    }
-
-    // Under an Error, its own message is a bare JVM detail; the exception wrapping it says what it
-    // means (the formatter loader's "run the sync and restart" when javac's internals are closed).
+    // Under an Error, its own message is a bare JVM detail; the engine's exception wrapping it says
+    // what it means (the formatter loader's "does not support Java 25").
     return Stream.iterate(failure, Objects::nonNull, Throwable::getCause)
         .filter(Exception.class::isInstance)
         .reduce((outer, inner) -> inner)
         .orElse(root)
         .getMessage();
-  }
-
-  // A method or field of javac's internals the formatter reads, which this JDK no longer has; a
-  // missing member of a library the formatter brings is a clash on its classpath, which another JDK
-  // does not fix.
-  private static boolean missesJavacMember(final Throwable root) {
-    return (root instanceof NoSuchMethodError || root instanceof NoSuchFieldError)
-        && root.getMessage() != null
-        && root.getMessage().contains(JAVAC_PACKAGE);
   }
 
   void close() {
