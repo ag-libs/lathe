@@ -35,4 +35,25 @@ final class SourceSetScopeTest {
     assertThat(SourceSetScope.treeOf(ws, "app", "com.example.app.Shared")).isEmpty();
     assertThat(SourceSetScope.treeOf(ws, "app", "com.example.app.Missing")).isEmpty();
   }
+
+  // In two source sets' trees: the one with a captured test launch, whichever sorts first; with no
+  // launch in either, the first by name.
+  @Test
+  void treeOf_classInTwoSourceSetTrees_prefersTheCapturedOne(@TempDir final Path ws)
+      throws IOException {
+    mirror(ws, LatheLayout.sourceSetTree("demo"), "com.example.app.BookDemo");
+    mirror(ws, LatheLayout.sourceSetTree("demoTests"), "com.example.app.BookDemo");
+
+    assertThat(SourceSetScope.treeOf(ws, "app", "com.example.app.BookDemo"))
+        .contains("classes-demo");
+
+    Files.writeString(
+        ws.resolve(LatheLayout.LATHE_DIR)
+            .resolve("app")
+            .resolve(LatheLayout.testLaunchFile(LatheLayout.sourceSetTree("demoTests"))),
+        "{}");
+
+    assertThat(SourceSetScope.treeOf(ws, "app", "com.example.app.BookDemo"))
+        .contains("classes-demoTests");
+  }
 }
