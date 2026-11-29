@@ -231,4 +231,27 @@ class WorkspaceModuleGraphTest {
         .containsExactly(List.of(leftMain, rightMain));
     assertThat(WorkspaceModuleGraph.levels(List.of())).isEmpty();
   }
+
+  // A Gradle source set compiled against main (a demo set) is no test tree, so nothing orders it
+  // after main in the list: its level still follows main's, or the two write side by side and the
+  // demo tree compiles against main's old classes.
+  @Test
+  void levels_sourceSetOnItsMainTree_givenInEitherOrder_writesMainFirst() {
+    final var coreMain = config("core", "classes", List.of());
+    final var coreDemo = config("core", "classes-demo", List.of(reactorTarget("core")));
+
+    assertThat(WorkspaceModuleGraph.levels(List.of(coreDemo, coreMain)))
+        .containsExactly(List.of(coreMain), List.of(coreDemo));
+    assertThat(WorkspaceModuleGraph.levels(List.of(coreMain, coreDemo)))
+        .containsExactly(List.of(coreMain), List.of(coreDemo));
+  }
+
+  @Test
+  void levels_treesOnEachOthersPath_placesEachOnce() {
+    final var leftMain = config("left", "classes", List.of(reactorTarget("right")));
+    final var rightMain = config("right", "classes", List.of(reactorTarget("left")));
+
+    assertThat(WorkspaceModuleGraph.levels(List.of(leftMain, rightMain)))
+        .containsExactly(List.of(rightMain), List.of(leftMain));
+  }
 }
