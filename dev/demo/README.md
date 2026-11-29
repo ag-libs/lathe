@@ -68,7 +68,8 @@ Re-run `prepare.sh` after changing the server, the client or the sample config.
 
 - **Record on a quiet machine.** VHS captures fewer frames while the machine is busy, so a busy machine speeds up the heavy stretches (the setup build, the Spring Boot start-up) by an amount you do not control.
 - **Re-time the captions after the final render.** The `.ass` captions use fixed timestamps, and the clips' lengths move a little from render to render.
-  `ffmpeg -i docs/videos/<beat>.mp4 -vf "fps=2,drawtext=text='%{pts\:hms}':…,tile=6x4"` makes a timestamped contact sheet to read them from.
+  `ffmpeg -i docs/videos/<beat>.raw.mp4 -vf "fps=2,drawtext=text='%{pts\:hms}':…,tile=6x4"` makes a timestamped contact sheet to read them from.
+  Then `LATHE_DEMO_RECAPTION=1 ./dev/demo/record.sh` captions and stitches that same render (each beat's `docs/videos/<beat>.raw.mp4`) without recording again, so the new times still fit.
 - **Render one beat** with `vhs dev/demo/beats/<beat>.tape`: it writes `docs/videos/<beat>.mp4`, uncaptioned.
 
 ## Files

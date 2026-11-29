@@ -51,6 +51,12 @@ render_beat() {
   local tape="dev/demo/beats/$base.tape"
   local ass="dev/demo/beats/$base.ass"
   local out="docs/videos/$base.mp4"
+  local raw="docs/videos/$base.raw.mp4"
+  if [ -n "${LATHE_DEMO_RECAPTION:-}" ] && [ -f "$raw" ]; then
+    echo "[demo] re-captioning $base from its last render"
+    ffmpeg -y -i "$raw" -vf "pad=iw:ih+$caption_bar:0:0:color=$card_bg,subtitles=$ass" -c:a copy "$out" >/dev/null 2>&1
+    return 0
+  fi
   local attempt
   for attempt in 1 2 3 4; do
     echo "[demo] rendering $base (attempt $attempt)"
@@ -61,8 +67,8 @@ render_beat() {
       dur="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$out" 2>/dev/null || echo 0)"
       if awk "BEGIN{exit !(${dur:-0} > $min_clip_s)}"; then
         echo "[demo] captioning $base (${dur}s)"
-        ffmpeg -y -i "$out" -vf "pad=iw:ih+$caption_bar:0:0:color=$card_bg,subtitles=$ass" -c:a copy "$work/$base.mp4" >/dev/null 2>&1
-        mv "$work/$base.mp4" "$out"
+        mv "$out" "$raw"
+        ffmpeg -y -i "$raw" -vf "pad=iw:ih+$caption_bar:0:0:color=$card_bg,subtitles=$ass" -c:a copy "$out" >/dev/null 2>&1
         return 0
       fi
       echo "[demo] $base too short (${dur:-0}s <= ${min_clip_s}s) — VHS likely dropped, retrying"

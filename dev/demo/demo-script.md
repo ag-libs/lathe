@@ -32,10 +32,10 @@ No petclinic code is copied into this repo: beat 6 makes its failing assertion w
 ## The beats
 
 ### 0 — Build setup
-In a fresh clone, `cat .mvn/extensions.xml` shows the registration, then the first build the project README gives runs with `-q`, its wait cut, and `ls .lathe` shows the workspace it wrote.
+In a fresh clone, `cat .mvn/extensions.xml` shows the registration, then the first build the project README gives runs with `-q`, its wait cut.
 The build is quiet because Maven's scrolling log would add about 5 MB to the GIF.
 Opening `owner/Owner.java` starts the server with no editor command, and `gd` on `Person` (`Owner extends Person`) proves it is attached.
-Captions: *spring-petclinic — Lathe registered in .mvn/extensions.xml* · *One build: compiles every module, records test launches, skips the tests* · *It writes the .lathe/ workspace, which git ignores* · *Open a file — Lathe starts by itself* · *Go to definition*.
+Captions: *spring-petclinic — Lathe registered in .mvn/extensions.xml* · *One build: compiles every module, records test launches, skips the tests* · *Open a file — Lathe starts by itself* · *Go to definition*.
 
 ### 1 — Everyday editing
 In `Owner.getPet`, retype `pet.getName()`: completion offers `getName()`, which `Pet` inherits from `NamedEntity`, through the classpath the build recorded.
@@ -79,4 +79,4 @@ Wording is deliberate: Lathe does not run Maven to serve the editor (it records 
 ## Publishing
 
 Record on a quiet machine, with a released Lathe version, so `.mvn/extensions.xml` on camera shows it.
-Then re-time each `.ass` to its clip (the README shows how) and run `record.sh`, which writes `docs/demo-<hash>.gif` and updates the README's and the lathe.nvim mirror's links to it.
+Then re-time each `.ass` to its clip (the README shows how) and run `LATHE_DEMO_RECAPTION=1 ./dev/demo/record.sh`, which captions that render again and writes `docs/demo-<hash>.gif` and updates the README's and the lathe.nvim mirror's links to it.

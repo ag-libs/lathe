@@ -3,7 +3,7 @@
 `lathe.nvim` connects Neovim to Lathe, a Java language server for Maven, Gradle, and the OpenJDK build.
 Lathe reads the classpath and compiler options from your build so Neovim can complete Java names, show compiler errors as you edit, and jump to declarations in other modules.
 
-[![Java editing, running, and testing in Neovim](https://raw.githubusercontent.com/ag-libs/lathe/main/docs/demo-19a4f94e.gif)](https://github.com/ag-libs/lathe#readme)
+[![Java editing, running, and testing in Neovim](https://raw.githubusercontent.com/ag-libs/lathe/main/docs/demo-06ba7580.gif)](https://github.com/ag-libs/lathe#readme)
 
 [Use the demo’s Neovim config](https://github.com/ag-libs/lathe/blob/main/examples/nvim/README.md)
 

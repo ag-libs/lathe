@@ -11,8 +11,7 @@ Style: Cap,DejaVu Sans,40,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-Dialogue: 0,0:00:00.30,0:00:03.40,Cap,,0,0,0,,{\fad(400,400)}spring-petclinic — Lathe registered in .mvn/extensions.xml
-Dialogue: 0,0:00:03.60,0:00:08.40,Cap,,0,0,0,,{\fad(400,400)}One build: compiles every module, records test launches, skips the tests
-Dialogue: 0,0:00:08.60,0:00:11.80,Cap,,0,0,0,,{\fad(400,400)}It writes the .lathe/ workspace, which git ignores
-Dialogue: 0,0:00:12.00,0:00:15.20,Cap,,0,0,0,,{\fad(400,400)}Open a file — Lathe starts by itself
-Dialogue: 0,0:00:15.40,0:00:19.00,Cap,,0,0,0,,{\fad(400,500)}Go to definition
+Dialogue: 0,0:00:00.30,0:00:02.60,Cap,,0,0,0,,{\fad(400,400)}spring-petclinic — Lathe registered in .mvn/extensions.xml
+Dialogue: 0,0:00:02.80,0:00:06.80,Cap,,0,0,0,,{\fad(400,400)}One build: compiles every module, records test launches, skips the tests
+Dialogue: 0,0:00:07.00,0:00:10.20,Cap,,0,0,0,,{\fad(400,400)}Open a file — Lathe starts by itself
+Dialogue: 0,0:00:10.40,0:00:14.00,Cap,,0,0,0,,{\fad(400,500)}Go to definition

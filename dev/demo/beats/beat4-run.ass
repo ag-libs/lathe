@@ -11,6 +11,6 @@ Style: Cap,DejaVu Sans,40,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-Dialogue: 0,0:00:00.30,0:00:03.00,Cap,,0,0,0,,{\fad(400,400)}Run the Spring Boot app — no Maven, from the captured classpath
-Dialogue: 0,0:00:03.20,0:00:07.80,Cap,,0,0,0,,{\fad(400,400)}Live output, until Started PetClinicApplication
-Dialogue: 0,0:00:08.40,0:00:11.00,Cap,,0,0,0,,{\fad(400,400)}:LatheRunStop — stopped
+Dialogue: 0,0:00:00.30,0:00:02.80,Cap,,0,0,0,,{\fad(400,400)}Run the Spring Boot app — no Maven, from the captured classpath
+Dialogue: 0,0:00:03.00,0:00:05.90,Cap,,0,0,0,,{\fad(400,400)}Live output, until Started PetClinicApplication
+Dialogue: 0,0:00:06.10,0:00:07.90,Cap,,0,0,0,,{\fad(400,400)}:LatheRunStop — stopped

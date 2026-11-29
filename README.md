@@ -9,7 +9,7 @@ When one module generates a class and another imports it, you can follow that im
 
 [Compared with JDT LS](#compared-with-jdt-ls) · [First build](#first-build) · [Editors](#editors) · [AI agents](#ai-agents)
 
-![Java completion, diagnostics, running, debugging and testing with Lathe in Neovim](docs/demo-19a4f94e.gif)
+![Java completion, diagnostics, running, debugging and testing with Lathe in Neovim](docs/demo-06ba7580.gif)
 
 <!-- dev/demo/record.sh regenerates the GIF and updates its content hash. -->
 

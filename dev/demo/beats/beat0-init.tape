@@ -1,14 +1,13 @@
 # Beat 0 — Set up through the build. Narration captions (burned in post-render), see beat0-init.ass:
 #   (1) "spring-petclinic — Lathe registered in .mvn/extensions.xml"
 #   (2) "One build: compiles every module, records test launches, skips the tests"
-#   (3) "It writes the .lathe/ workspace, which git ignores"
-#   (4) "Open a file — Lathe starts by itself"  (5) "Go to definition"
+#   (3) "Open a file — Lathe starts by itself"  (4) "Go to definition"
 # Part of the Lathe demo; see dev/demo/demo-script.md. Run from the repo root after ./dev/demo/prepare.sh.
 #   vhs dev/demo/beats/beat0-init.tape
 #
 # Story: a fresh clone of a project whose build registers Lathe (prepare.sh commits the
 # .mvn/extensions.xml to the warm clone, so every clone of it has the registration). Show the file,
-# run the first build the README gives (quiet, its wait cut), list .lathe/, open a file: the server
+# run the first build the README gives (quiet, its wait cut), open a file: the server
 # starts with no editor command.
 # The clone is a local clone of prepare.sh's warmed one, so the dependencies are already in ~/.m2.
 Output "docs/videos/beat0-init.mp4"
@@ -44,10 +43,10 @@ Type 'cat .mvn/extensions.xml'
 Sleep 300ms
 Enter
 Wait+Screen@10s /lathe-maven-extension/
-Sleep 3000ms              # read the extension entry
+Sleep 2000ms              # read the extension entry
 
 # --- the first build, as the README gives it, quiet: Maven's scrolling log would cost the GIF
-# megabytes. The wait is cut (hidden), then `ls .lathe` shows what the build wrote. ---
+# megabytes. The wait is cut (hidden). ---
 Type './mvnw -q clean test -Dlathe.capture.only=true'
 Sleep 500ms
 Enter
@@ -56,14 +55,6 @@ Hide
 # The prompt on the last line: Wait+Screen reads the top rows of the buffer, which output can
 # scroll past.
 Wait+Line@240s /^>\s*$/
-Show
-Sleep 500ms
-Type 'ls .lathe'
-Sleep 300ms
-Enter
-Wait+Screen@10s /lathe-launcher/
-Sleep 3000ms              # read the workspace the build wrote
-Hide
 Type 'clear' Enter
 Show
 
