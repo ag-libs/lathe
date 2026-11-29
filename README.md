@@ -22,10 +22,12 @@ Measured against Eclipse JDT LS 1.63.0 (`jdtls`), the Java language server most 
 |                                      | Lathe              | JDT LS                           |
 |--------------------------------------|--------------------|----------------------------------|
 | Error shown after a save             | 0.2 s              | 1.1 s                            |
+| Go to definition / hover             | 12 / 51 ms         | 265 / 489 ms                     |
 | Find references, a common name       | 0.5 s              | 2.6 s                            |
 | Right again after switching branches and back (Dropwizard) | 12–13 s | 5–8 s |
 | Reopening the project                | 4.0 s              | 6.5 s                            |
 | Memory while answering queries       | 1.5 GB             | 1.7 GB                           |
+| CPU time for the same queries        | 64 s               | 160 s                            |
 | Fresh checkout to first answer       | 182 s ¹            | 151 s ²                          |
 | A new dependency usable (Dropwizard) | 47–83 s ³          | 5 s                              |
 
