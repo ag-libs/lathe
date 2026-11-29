@@ -509,12 +509,12 @@ final class RenameService {
     final List<Location> editable = byGenerated.get(false);
     final List<Location> generated = byGenerated.get(true);
     if (editable.isEmpty()) {
-      return new RenameEdit(null, generated);
+      return new RenameEdit(null, generated, target);
     }
 
     final Optional<Path> declaringFile = renameDeclaringFile(target, fromUri);
     if (declaringFile.isEmpty()) {
-      return new RenameEdit(RenameProvider.toWorkspaceEdit(editable, newName), generated);
+      return new RenameEdit(RenameProvider.toWorkspaceEdit(editable, newName), generated, target);
     }
 
     if (!fileRenameSupported) {
@@ -525,7 +525,9 @@ final class RenameService {
     final var oldUri = LatheUri.fromPath(file);
     final var newUri = LatheUri.fromPath(movedFile(file, newName));
     return new RenameEdit(
-        RenameProvider.toWorkspaceEditWithFileRename(editable, newName, oldUri, newUri), generated);
+        RenameProvider.toWorkspaceEditWithFileRename(editable, newName, oldUri, newUri),
+        generated,
+        target);
   }
 
   private boolean isGeneratedSource(final Path file) {

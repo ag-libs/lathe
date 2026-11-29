@@ -8,6 +8,7 @@ import io.github.aglibs.lathe.analysis.MissingImportsResult.MissingImport;
 import io.github.aglibs.lathe.analysis.Positions;
 import io.github.aglibs.lathe.analysis.ReferenceMatch;
 import io.github.aglibs.lathe.analysis.ReferenceRole;
+import io.github.aglibs.lathe.analysis.ReferenceTarget;
 import io.github.aglibs.lathe.analysis.RenameProvider;
 import io.github.aglibs.lathe.analysis.RunTarget;
 import io.github.aglibs.lathe.analysis.RunnableKind;
@@ -69,6 +70,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
@@ -134,6 +137,8 @@ public final class LatheEngine {
   private static final int VERSION = 1;
 
   private final SessionHost host = new SessionHost();
+  private final ExecutorService outsideWalker =
+      Executors.newSingleThreadExecutor(LatheEngine::newOutsideWalkThread);
   private final AtomicLong runToken = new AtomicLong();
   private final Path workspaceRoot;
   // The workspace root with its links resolved, which a file's real path is compared against.
@@ -268,49 +273,97 @@ public final class LatheEngine {
       final int column,
       final int maxResults,
       final Set<LatheReference.Access> kept) {
-    return noted(
-            List.of(file),
-            positionWork(
-                file,
-                line,
-                column,
-                (session, uri, pos, cancel, progress) ->
-                    session.search().referencesFuture(uri, pos, true, cancel, progress)))
-        .map(matches -> keptReferences(matches, kept, maxResults, file, line, column));
+    final CompletableFuture<List<Location>> walk = outsideWalk(file, line, column);
+    try {
+      return noted(
+              List.of(file),
+              positionWork(
+                  file,
+                  line,
+                  column,
+                  (session, uri, pos, cancel, progress) ->
+                      session.search().targetedReferencesFuture(uri, pos, true, cancel, progress)))
+          .map(
+              found ->
+                  keptReferences(
+                      found.matches(),
+                      kept,
+                      maxResults,
+                      file,
+                      line,
+                      column,
+                      found.matches().isEmpty()
+                          ? LatheOutside.NONE
+                          : outsideNaming(found.target(), walk)));
+    } finally {
+      walk.cancel(false);
+    }
   }
 
-  // The Java files no synced module compiles that name the word at the position: none when the
-  // position names no symbol, or one only its own file can use (a local, a private member).
-  private LatheOutside outsideNaming(final Path file, final int line, final int column) {
+  // The Java files no synced module compiles that name the word at the position, searched on the
+  // engine's own thread as the search for the symbol starts: the walk adds nothing to an answer
+  // that waits for the search anyway, and takes no thread the search reads files on. It reads no
+  // session state; the roots and build directories it skips are read together, from one manifest.
+  // The future is the walk's own stop signal: cancelling it once the answer is in, whether the
+  // answer used the walk or not, ends the walk at its next file.
+  private CompletableFuture<List<Location>> outsideWalk(
+      final Path file, final int line, final int column) {
     final Optional<String> word = wordAt(file, line, column);
     if (word.isEmpty()) {
-      return LatheOutside.NONE;
+      return CompletableFuture.completedFuture(List.of());
     }
 
-    final boolean fileScoped =
-        request(
-            positionWork(
-                file,
-                line,
-                column,
-                (session, uri, pos, cancel, progress) ->
-                    session.search().fileScopedFuture(uri, pos)));
-    return fileScoped ? LatheOutside.NONE : outside(word.get());
-  }
-
-  // Searched apart from the analysis: no module reads these files. The roots and build directories
-  // are read together, from one manifest.
-  private LatheOutside outside(final String name) {
-    final var searched = Stopwatch.start();
     final Map.Entry<List<Path>, List<Path>> skipped =
         query(
             session -> Map.entry(session.verifier().sourceRoots(), session.verifier().buildDirs()));
-    final List<Location> found =
-        OutsideSources.mentioning(workspaceRoot, skipped.getKey(), skipped.getValue(), name);
-    LOG.fine(
-        () -> "[outside] %s files=%d %dms".formatted(name, found.size(), searched.elapsedMs()));
+    final var found = new CompletableFuture<List<Location>>();
+    return found.completeAsync(
+        () -> {
+          final var searched = Stopwatch.start();
+          final List<Location> mentions =
+              OutsideSources.mentioning(
+                  workspaceRoot, skipped.getKey(), skipped.getValue(), word.get(), found::isDone);
+          LOG.fine(
+              () ->
+                  "[outside] %s files=%d %dms"
+                      .formatted(word.get(), mentions.size(), searched.elapsedMs()));
+          return mentions;
+        },
+        outsideWalker);
+  }
+
+  // What the walk found that can use the symbol: none for no symbol, or one only its own file
+  // can use (a local, a private member); for a member, the files naming its type or one it
+  // overrides.
+  private LatheOutside outsideNaming(
+      final ReferenceTarget target, final CompletableFuture<List<Location>> walk) {
+    if (target == null || target.scope() == ReferenceTarget.SearchScope.DECLARING_FILE) {
+      return LatheOutside.NONE;
+    }
+
+    final List<Location> found = OutsideSources.namingAny(walk.join(), declaringTypes(target));
     return new LatheOutside(
         found.stream().limit(LISTED_MENTIONS).map(this::toLatheLocation).toList(), found.size());
+  }
+
+  // The simple names a use of a member spells out: its type's and those of the types it overrides;
+  // none for a type, whose word is its own name.
+  private static Set<String> declaringTypes(final ReferenceTarget target) {
+    if (target.kind().isClass() || target.kind().isInterface()) {
+      return Set.of();
+    }
+
+    return Stream.concat(Stream.of(target.qualifiedName()), target.overriddenDeclarers().stream())
+        .map(LatheEngine::simpleTypeName)
+        // A local or anonymous class (Holder$1Local, Holder$1) has no name a source spells.
+        .filter(name -> !name.isEmpty() && Character.isJavaIdentifierStart(name.charAt(0)))
+        .collect(Collectors.toUnmodifiableSet());
+  }
+
+  // a.b.Outer$Inner -> Inner
+  private static String simpleTypeName(final String binaryName) {
+    final String name = binaryName.substring(binaryName.lastIndexOf('.') + 1);
+    return name.substring(name.lastIndexOf('$') + 1);
   }
 
   private LatheReferences keptReferences(
@@ -319,7 +372,8 @@ public final class LatheEngine {
       final int maxResults,
       final Path file,
       final int line,
-      final int column) {
+      final int column,
+      final LatheOutside outside) {
     // The declarations come too: a position naming a symbol is its declaration or one of its uses,
     // so an empty search means no symbol, and an unused symbol finds only its declaration.
     final List<ReferenceMatch> found =
@@ -336,7 +390,7 @@ public final class LatheEngine {
         uses.stream().limit(maxResults).map(this::toLatheReference).toList(),
         (int) filteredOut,
         !matches.isEmpty(),
-        matches.isEmpty() ? LatheOutside.NONE : outsideNaming(file, line, column));
+        outside);
   }
 
   private LatheReference toLatheReference(final ReferenceMatch match) {
@@ -803,6 +857,20 @@ public final class LatheEngine {
    */
   public LatheRename rename(
       final Path file, final int line, final int column, final String newName) {
+    final CompletableFuture<List<Location>> walk = outsideWalk(file, line, column);
+    try {
+      return rename(file, line, column, newName, walk);
+    } finally {
+      walk.cancel(false);
+    }
+  }
+
+  private LatheRename rename(
+      final Path file,
+      final int line,
+      final int column,
+      final String newName,
+      final CompletableFuture<List<Location>> walk) {
     final String original = ChangeVerifier.read(file);
     final Optional<List<Location>> localMentions =
         request(
@@ -847,7 +915,7 @@ public final class LatheEngine {
     }
 
     // Searched before the edits are written, so a failed walk leaves the workspace untouched.
-    final LatheOutside outside = outside(oldName);
+    final LatheOutside outside = outsideNaming(renamed.target(), walk);
 
     final List<LatheFileEdit> files =
         textEdits.entrySet().stream()
@@ -1503,6 +1571,20 @@ public final class LatheEngine {
    */
   public Noted<LatheChangeImpact> analyzeChange(
       final Path file, final int line, final int column, final int maxResults) {
+    final CompletableFuture<List<Location>> walk = outsideWalk(file, line, column);
+    try {
+      return analyzeChange(file, line, column, maxResults, walk);
+    } finally {
+      walk.cancel(false);
+    }
+  }
+
+  private Noted<LatheChangeImpact> analyzeChange(
+      final Path file,
+      final int line,
+      final int column,
+      final int maxResults,
+      final CompletableFuture<List<Location>> walk) {
     final Noted<ChangeFacts> read =
         noted(
             List.of(file),
@@ -1527,8 +1609,8 @@ public final class LatheEngine {
                                             session
                                                 .search()
                                                 // Uses only: the declarations are the family.
-                                                .referencesFuture(uri, pos, false, cancel, progress)
-                                                .thenApply(ReferenceSearch::toLocations)
+                                                .targetedReferencesFuture(
+                                                    uri, pos, false, cancel, progress)
                                                 .thenApply(
                                                     references ->
                                                         new ChangeFacts(
@@ -1536,7 +1618,9 @@ public final class LatheEngine {
                                                             found.getKey().family(),
                                                             found.getKey().overrides(),
                                                             found.getValue(),
-                                                            references))))));
+                                                            ReferenceSearch.toLocations(
+                                                                references.matches()),
+                                                            references.target()))))));
     final ChangeFacts facts = read.value();
     final String signature = hoverText(facts.hover());
     // Read once for both lists, and only where there is something to order.
@@ -1606,7 +1690,7 @@ public final class LatheEngine {
             test,
             List.copyOf(affectedModules),
             List.copyOf(relevantTests),
-            signature.isBlank() ? LatheOutside.NONE : outsideNaming(file, line, column)),
+            signature.isBlank() ? LatheOutside.NONE : outsideNaming(facts.target(), walk)),
         read.notes());
   }
 
@@ -1618,7 +1702,9 @@ public final class LatheEngine {
       Family family,
       List<String> overrides,
       List<ImplementationHit> members,
-      List<? extends Location> references) {
+      List<? extends Location> references,
+      // The symbol the references are of, null when the position names none.
+      ReferenceTarget target) {
 
     ChangeFacts {
       ValidCheck.check()
@@ -1675,7 +1761,14 @@ public final class LatheEngine {
   }
 
   public void close() {
+    outsideWalker.shutdownNow();
     host.close();
+  }
+
+  private static Thread newOutsideWalkThread(final Runnable task) {
+    final var thread = new Thread(task, "lathe-outside-walk");
+    thread.setDaemon(true);
+    return thread;
   }
 
   private LatheLocation toLatheLocation(final Location location) {

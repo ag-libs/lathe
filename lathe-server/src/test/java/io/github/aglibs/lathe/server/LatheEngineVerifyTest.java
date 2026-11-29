@@ -247,7 +247,8 @@ class LatheEngineVerifyTest extends LatheEngineTestBase {
   }
 
   // No other file can use a local or a private member, so an outside file with the same word is
-  // none of its uses; nor is there one to find where no outside file names it.
+  // none of its uses; a member's use names its type, so a file with the word alone is none either;
+  // nor is there one to find where no outside file names it.
   @Test
   void references_fileScopedSymbolOrNoOutsideFile_listsNone() throws Exception {
     final String source =
@@ -262,7 +263,10 @@ class LatheEngineVerifyTest extends LatheEngineTestBase {
     compileIntoMirror(holder);
     final Path plugin = tmp.resolve("plugin/src/main/java/com/example/Task.java");
     Files.createDirectories(plugin.getParent());
-    Files.writeString(plugin, "class Task { int count; int step; int next; }\n");
+    Files.writeString(
+        plugin,
+        "package com.example;\nclass Task { int count; int step; int n = new Holder().next(); }\n");
+    Files.writeString(plugin.resolveSibling("Other.java"), "class Other { int next; }\n");
     engine = new LatheEngine(tmp);
 
     for (final String word : List.of("count;", "step =")) {
@@ -282,16 +286,42 @@ class LatheEngineVerifyTest extends LatheEngineTestBase {
                 .references(holder, next.getLine(), next.getCharacter(), 50, ANY_ACCESS)
                 .value()
                 .outside()
-                .count())
-        .as("a package-private method is searched")
-        .isEqualTo(1);
+                .listed())
+        .as("a package-private method is searched, in the files naming its type")
+        .extracting(LatheLocation::uri)
+        .containsExactly(plugin.toUri().toString());
     Files.delete(plugin);
+    Files.delete(plugin.resolveSibling("Other.java"));
     assertThat(
             engine
                 .references(holder, next.getLine(), next.getCharacter(), 50, ANY_ACCESS)
                 .value()
                 .outside())
         .isEqualTo(LatheOutside.NONE);
+  }
+
+  // An override is used through the type it overrides as often as through its own: a file naming
+  // only the interface counts.
+  @Test
+  void references_overrideUsedThroughItsInterfaceOutside_listsThatFile() throws Exception {
+    final GreeterFixture greeter = greeterFixture();
+    compileIntoMirror(greeter.iface(), greeter.impl());
+    final Path plugin = tmp.resolve("plugin/src/main/java/com/example/Task.java");
+    Files.createDirectories(plugin.getParent());
+    Files.writeString(
+        plugin, "package com.example;\nclass Task {\n  void t(Greeter g) { g.greet(); }\n}\n");
+    engine = new LatheEngine(tmp);
+    final String implSource = Files.readString(greeter.impl());
+    final var pos = positionOf(implSource, "greet");
+
+    assertThat(
+            engine
+                .references(greeter.impl(), pos.getLine(), pos.getCharacter(), 50, ANY_ACCESS)
+                .value()
+                .outside()
+                .listed())
+        .extracting(LatheLocation::uri)
+        .containsExactly(plugin.toUri().toString());
   }
 
   @Test
