@@ -39,6 +39,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.eclipse.lsp4j.Diagnostic;
@@ -281,12 +282,14 @@ final class ChangeVerifier {
   }
 
   // Each changed file's referrers, found once for both the files to check and the modules to sync,
-  // as reading the mirrored classes takes a second on a large reactor. A module or package
-  // declaration has none: no file names it, and its reach is its module's.
-  private Map<Path, List<Path>> referrersOf(final List<Path> changed) {
+  // as reading the mirrored classes takes a second on a large reactor; only the modules scanned
+  // accepts have their classes read. A module or package declaration has none: no file names it,
+  // and its reach is its module's.
+  private Map<Path, List<Path>> referrersOf(
+      final List<Path> changed, final Predicate<Path> scanned) {
     final List<Path> files =
         changed.stream().distinct().filter(file -> !isDeclaration(file)).toList();
-    final Map<Path, Set<Path>> byBytecode = bytecodeReferrers(files);
+    final Map<Path, Set<Path>> byBytecode = bytecodeReferrers(files, scanned);
     return files.stream()
         .collect(
             Collectors.toUnmodifiableMap(
@@ -327,13 +330,19 @@ final class ChangeVerifier {
     return moduleDirOf(file).map(state.moduleGraph()::downstreamModuleDirs).orElse(Set.of());
   }
 
-  // One pass over the mirrored classes of the trees the changed files reach, as the last write left
-  // them, read only when verify_change asks: each changed file's referrers by their sources.
-  private Map<Path, Set<Path>> bytecodeReferrers(final List<Path> files) {
+  // One pass over the mirrored classes, as the last write left them, of the trees the changed files
+  // reach that scanned accepts, read only when verify_change or a run asks: each changed file's
+  // referrers by their sources.
+  private Map<Path, Set<Path>> bytecodeReferrers(
+      final List<Path> files, final Predicate<Path> scanned) {
     final Map<Path, TypeNeedles> needles =
         files.stream().collect(Collectors.toUnmodifiableMap(file -> file, this::typeNeedles));
     final Map<Path, Set<Path>> found = new HashMap<>();
     for (final ModuleSourceConfig config : state.registry().allConfigs()) {
+      if (!scanned.test(config.moduleDir())) {
+        continue;
+      }
+
       final List<Path> seeing =
           files.stream().filter(file -> reach(file).contains(config.moduleDir())).toList();
       if (seeing.isEmpty()) {
@@ -626,7 +635,10 @@ final class ChangeVerifier {
       return CompletableFuture.completedFuture(Optional.empty());
     }
 
-    final Map<Path, List<Path>> referrers = referrersOf(changed);
+    // Only the run's modules are read: a class outside them never loads in the run, and reading
+    // every module downstream of a change, as verify_change must, costs most of a second per run
+    // on a large reactor.
+    final Map<Path, List<Path>> referrers = referrersOf(changed, reach::contains);
     final List<Path> targets =
         Stream.of(
                 changed.stream(),
@@ -784,7 +796,7 @@ final class ChangeVerifier {
       return new VerifyPlan(outcome, List.of(), Map.of(), List.of(), 0, Map.of(), List.of());
     }
 
-    final Map<Path, List<Path>> referrers = referrersOf(changed);
+    final Map<Path, List<Path>> referrers = referrersOf(changed, moduleDir -> true);
     return new VerifyPlan(
         outcome,
         changed,

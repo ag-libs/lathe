@@ -13,6 +13,7 @@ import io.github.aglibs.lathe.server.run.TestResult;
 import io.github.aglibs.lathe.server.run.TranscriptLine;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
@@ -144,6 +145,49 @@ class LatheEngineRunTest extends LatheEngineTestBase {
         .hasMessageStartingWith(
             "EdgeTest.java was not run: code it runs does not compile: "
                 + "module/src/main/java/com/example/EdgeTest.java:2: ")
+        .hasMessageContaining("cannot find symbol");
+  }
+
+  // A change in a module the run depends on still blocks the run where the run's own code reaches
+  // it only through a chain of calls (its compiled class names the type, its source does not), now
+  // that the check reads the classes of the run's modules alone; another module the change breaks,
+  // which the run never loads, is not the run's error.
+  @Test
+  void runTest_changeInAModuleItDependsOn_blockedByItsOwnChainedCaller() throws Exception {
+    final var api = new LinkedHashMap<String, String>();
+    api.put(
+        "com/example/api/Span.java",
+        "package com.example.api;\npublic class Span {\n  public int seconds() { return 1; }\n}\n");
+    api.put(
+        "com/example/api/Holder.java",
+        "package com.example.api;\npublic class Holder {\n  public Span span() { return new Span(); }\n}\n");
+    final Path span = TestCompiler.writeMirroredModule(tmp, "api", api, List.of(), 1_000L).get(0);
+    final String chained = "  int u(com.example.api.Holder h) { return h.span().seconds(); }\n}\n";
+    final Path use =
+        TestCompiler.writeMirroredModule(
+                tmp,
+                "user",
+                Map.of(
+                    "com/example/user/Use.java",
+                    "package com.example.user;\nclass Use {\n" + chained),
+                List.of("api"),
+                1_000L)
+            .get(0);
+    TestCompiler.writeMirroredModule(
+        tmp,
+        "bystander",
+        Map.of("com/example/by/By.java", "package com.example.by;\nclass By {\n" + chained),
+        List.of("api"),
+        1_000L);
+    engine = new LatheEngine(tmp);
+    writeNewer(
+        span,
+        "package com.example.api;\npublic class Span {\n  public int secs() { return 1; }\n}\n");
+
+    assertThatThrownBy(() -> engine.runTest(use, TestScope.CLASS, null).value())
+        .hasMessageStartingWith(
+            "Use.java was not run: code it runs does not compile: "
+                + "user/src/main/java/com/example/user/Use.java:3: ")
         .hasMessageContaining("cannot find symbol");
   }
 
