@@ -7,13 +7,35 @@ Lathe is a Java language server that learns your project from its build.
 It runs `javac` as you edit using compiler settings from Maven, Gradle, or the OpenJDK `make` build.
 When one module generates a class and another imports it, you can follow that import straight to the generated Java source.
 
-[First build](#first-build) · [Editors](#editors) · [AI agents](#ai-agents)
+[Compared with JDT LS](#compared-with-jdt-ls) · [First build](#first-build) · [Editors](#editors) · [AI agents](#ai-agents)
 
 ![Java completion, diagnostics, running, debugging and testing with Lathe in Neovim](docs/demo-038eec79.gif)
 
 <!-- dev/demo/record.sh regenerates the GIF and updates its content hash. -->
 
 *In Neovim, you can run a main method, rerun a single test, or stop at a breakpoint using the classes your build already compiled.*
+
+## Compared with JDT LS
+
+Measured against Eclipse JDT LS 1.63.0 (`jdtls`), the Java language server most editors use, at the same 2 GB heap, on Helidon unless noted:
+
+|                                      | Lathe              | JDT LS                           |
+|--------------------------------------|--------------------|----------------------------------|
+| Error shown after a save             | 0.2 s              | 1.1 s                            |
+| Go to definition / hover             | 12 / 51 ms         | 265 / 489 ms                     |
+| Find references, a common name       | 0.5 s              | 2.6 s                            |
+| Right again after switching branches and back (Dropwizard) | 12–13 s | 5–8 s |
+| Reopening the project                | 4.0 s              | 6.5 s                            |
+| Memory while answering queries       | 1.5 GB             | 1.7 GB                           |
+| CPU time for the same queries        | 64 s               | 160 s                            |
+| Fresh checkout to first answer       | 182 s ¹            | 151 s ²                          |
+| A new dependency usable (Dropwizard) | 47–83 s ³          | 5 s                              |
+
+¹ Lathe's first build of the project, then its start.
+² With the `mvn install` JDT LS needs first.
+³ The sync you confirm, which runs your build.
+
+[How it was measured](docs/guide/jdtls-comparison.md) · [Feature by feature](docs/guide/jdtls-features.md)
 
 ## First build
 
@@ -170,7 +192,7 @@ The initial build installs the MCP launcher.
 
 ## Documentation
 
-[Features](docs/guide/features.md) · [How Lathe works](docs/guide/how-it-works.md) · [Installation](docs/guide/installation.md) · [Troubleshooting](docs/guide/troubleshooting.md) · [Project status](docs/status.md)
+[Features](docs/guide/features.md) · [How Lathe works](docs/guide/how-it-works.md) · [Compared with JDT LS](docs/guide/jdtls-comparison.md) · [Features compared with JDT LS](docs/guide/jdtls-features.md) · [Installation](docs/guide/installation.md) · [Troubleshooting](docs/guide/troubleshooting.md) · [Project status](docs/status.md)
 
 ## Contributing
 

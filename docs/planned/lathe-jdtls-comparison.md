@@ -7,6 +7,8 @@ On 2026-11-19 the published comparison was narrowed to five headline items, reco
 On 2026-11-20 item 5 was widened to the features jdtls has and Lathe lacks, and the page gained a section on what Lathe does not do, so the comparison shows Lathe's gaps as plainly as its strengths (the 2026-11-20 amendment).
 The harness for the five items is built, save the widened rows (below); next, a trial round on the release candidate, then the measured round on the release.
 The measured results stay out of the repository until the comparison page is written.
+On 2026-11-29, for the release, the page was written by hand from that day's round on the release candidate (`dev/reports/lsp-bench-2026-11-29.md`): `docs/guide/jdtls-comparison.md`, with the features of both, and what Lathe does not do yet, on a page of its own, `docs/guide/jdtls-features.md`, without gap IDs, and the README's "Compared with JDT LS" section.
+The widened rows of item 5 and the generated page ("What is left to build") come after the release, and replace it.
 
 ## The rule
 
