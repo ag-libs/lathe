@@ -5,6 +5,7 @@ import io.github.aglibs.lathe.core.IOUtil;
 import io.github.aglibs.lathe.core.LatheLayout;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 
@@ -24,10 +25,18 @@ public final class SourceSetScope {
       return Optional.empty();
     }
 
-    return IOUtil.unchecked(() -> FileUtil.filesIn(moduleDir, LatheLayout::isParamsFile)).stream()
-        .map(LatheLayout::paramsSourceTree)
-        .filter(tree -> tree.startsWith(LatheLayout.SOURCE_SET_TREE_PREFIX))
-        .filter(tree -> Files.exists(moduleDir.resolve(tree).resolve(classFile)))
-        .findFirst();
+    // A folder in two source sets puts its classes in both trees (Gradle's demo and the demoTests
+    // suite that runs them): the tree a test task captured a launch for is the one that runs them.
+    final List<String> trees =
+        IOUtil.unchecked(() -> FileUtil.filesIn(moduleDir, LatheLayout::isParamsFile)).stream()
+            .map(LatheLayout::paramsSourceTree)
+            .filter(tree -> tree.startsWith(LatheLayout.SOURCE_SET_TREE_PREFIX))
+            .filter(tree -> Files.exists(moduleDir.resolve(tree).resolve(classFile)))
+            .sorted()
+            .toList();
+    return trees.stream()
+        .filter(tree -> Files.exists(moduleDir.resolve(LatheLayout.testLaunchFile(tree))))
+        .findFirst()
+        .or(() -> trees.stream().findFirst());
   }
 }
