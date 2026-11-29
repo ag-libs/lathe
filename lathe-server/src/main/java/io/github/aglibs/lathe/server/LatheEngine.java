@@ -1760,6 +1760,11 @@ public final class LatheEngine {
     }
   }
 
+  // For tests only: no tool reports what the session keeps.
+  int engineCompilesKept() {
+    return query(WorkspaceSession::engineCompileCount);
+  }
+
   public void close() {
     outsideWalker.shutdownNow();
     host.close();
