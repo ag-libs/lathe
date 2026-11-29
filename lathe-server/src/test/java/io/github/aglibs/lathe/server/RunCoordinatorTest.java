@@ -185,26 +185,27 @@ class RunCoordinatorTest extends ServiceTestBase {
         null);
   }
 
-  // A package or module run takes the build's class-name filter; a run naming a class or a method,
-  // alone or among packages, runs exactly what it names.
+  // Every run takes the build's class-name filter; the runner decides what it narrows.
   @Test
-  void withClassNameFilter_packageModuleOrNamedRuns_filtersOnlyTheWideOnes() {
+  void withClassNameFilter_anyRun_appendsTheFilter() {
     final var filter = new TestFilterData(List.of(".*Test"), List.of(".*\\$.*"));
     final var pkg = new TestSelection(TestSelectionKind.PACKAGE, "com.x");
-    final var module = new TestSelection(TestSelectionKind.MODULE, "com.x.mod");
     final var cls = new TestSelection(TestSelectionKind.CLASS, "com.x.FooIT");
-    final var method = new TestSelection(TestSelectionKind.METHOD, "com.x.FooIT#a()");
 
-    assertThat(RunCoordinator.withClassNameFilter(List.of(pkg, module), filter))
+    assertThat(RunCoordinator.withClassNameFilter(List.of(pkg, cls), filter))
         .containsExactly(
             pkg,
-            module,
+            cls,
             new TestSelection(TestSelectionKind.CLASS_NAME_INCLUDE, ".*Test"),
             new TestSelection(TestSelectionKind.CLASS_NAME_EXCLUDE, ".*\\$.*"));
-    assertThat(RunCoordinator.withClassNameFilter(List.of(cls), filter)).containsExactly(cls);
-    assertThat(RunCoordinator.withClassNameFilter(List.of(method), filter)).containsExactly(method);
-    assertThat(RunCoordinator.withClassNameFilter(List.of(pkg, cls), filter))
-        .containsExactly(pkg, cls);
+  }
+
+  @Test
+  void withClassNameFilter_emptyFilter_keepsTheSelections() {
+    final var cls = new TestSelection(TestSelectionKind.CLASS, "com.x.FooIT");
+
+    assertThat(RunCoordinator.withClassNameFilter(List.of(cls), new TestFilterData(null, null)))
+        .containsExactly(cls);
   }
 
   // A cancel that comes while the launch is still being prepared, off the loop, is kept: the JVM

@@ -36,6 +36,58 @@ final class TestSelectorParserTest {
             Outer.StaticNested.Deeper.class.getName());
   }
 
+  // A static nested class the build's test filter leaves out is no test of its own: a class run
+  // leaves it out too, and still looks inside it for nested classes the filter takes.
+  @Test
+  void parse_classWithFilteredStaticNested_selectsOnlyWhatTheFilterTakes() {
+    final var request =
+        TestSelectorParser.parse(
+            new String[] {
+              TestSelectionKind.CLASS.runnerFlag(),
+              Outer.class.getName(),
+              TestSelectionKind.CLASS_NAME_EXCLUDE.runnerFlag(),
+              ".*\\$StaticNested"
+            });
+
+    assertThat(request.selectors())
+        .map(selector -> ((ClassSelector) selector).getClassName())
+        .containsExactly(Outer.class.getName(), Outer.StaticNested.Deeper.class.getName());
+    assertThat(request.filters()).isEmpty();
+  }
+
+  // The class a run names runs, whatever the filter says.
+  @Test
+  void parse_namedClassTheFilterLeavesOut_stillSelected() {
+    final var request =
+        TestSelectorParser.parse(
+            new String[] {
+              TestSelectionKind.CLASS.runnerFlag(),
+              Outer.class.getName(),
+              TestSelectionKind.CLASS_NAME_INCLUDE.runnerFlag(),
+              ".*Deeper"
+            });
+
+    assertThat(request.selectors())
+        .map(selector -> ((ClassSelector) selector).getClassName())
+        .containsExactly(Outer.class.getName(), Outer.StaticNested.Deeper.class.getName());
+    assertThat(request.filters()).isEmpty();
+  }
+
+  // A package run among named classes runs what it names: the filter narrows none of it.
+  @Test
+  void parse_packageBesideAClass_noFilters() {
+    final var request =
+        TestSelectorParser.parse(
+            new String[] {
+              TestSelectionKind.PACKAGE.runnerFlag(), "com.example",
+              TestSelectionKind.CLASS.runnerFlag(), "com.example.T",
+              TestSelectionKind.CLASS_NAME_INCLUDE.runnerFlag(), ".*Test"
+            });
+
+    assertThat(request.selectors()).hasSize(2);
+    assertThat(request.filters()).isEmpty();
+  }
+
   // The class-name filters narrow the selection; they select nothing themselves.
   @Test
   void parse_classNameFlags_becomeFiltersBesideTheSelectors() {

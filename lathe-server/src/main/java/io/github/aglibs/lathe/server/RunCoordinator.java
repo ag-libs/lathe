@@ -835,8 +835,8 @@ final class RunCoordinator {
     }
   }
 
-  // A package or module run executes the classes the build's own test run would (the module's
-  // test-filter.json); a run naming classes or methods runs exactly those.
+  // The runner takes the module's test-filter.json, what the build's own test run executes: it
+  // narrows a package or module run to it, and the static nested classes a class run adds.
   private static List<TestSelection> withTestFilter(
       final Path workspaceRoot, final String moduleRel, final List<TestSelection> selections)
       throws IOException {
@@ -848,17 +848,6 @@ final class RunCoordinator {
 
   static List<TestSelection> withClassNameFilter(
       final List<TestSelection> selections, final TestFilterData filter) {
-    final boolean wide =
-        !selections.isEmpty()
-            && selections.stream()
-                .allMatch(
-                    selection ->
-                        selection.kind() == TestSelectionKind.PACKAGE
-                            || selection.kind() == TestSelectionKind.MODULE);
-    if (!wide) {
-      return selections;
-    }
-
     return Stream.of(
             selections.stream(),
             filter.classNameIncludes().stream()
