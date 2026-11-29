@@ -1868,7 +1868,7 @@ connects a generated member to the declaration it was generated from.
 
 Verified against the code (2026-11-16): the refusal (`RenameService`) is still the generic "rename the source it is generated from instead", and the generator link does not exist.
 MC-70's resolution also mentions "MC-39" for ranking generated types after hand-written ones in `search_symbols`; that is the ordering half, not this entry's open half.
-Since MC-113 (2026-11-27), `search_symbols` ranks hand-written and generated reactor types together by how well they match, keeping that order only as the tie-break.
+Since MC-113 (2026-11-27), `search_symbols` ranks hand-written and generated reactor types together by how well they match, and since MC-117 (2026-11-29) an equal match keeps the editor's order, so the hand-written-before-generated order is gone from it.
 
 ### Regression targets
 
@@ -2246,35 +2246,6 @@ The editor's definition at the same place goes to `LoomServer(WebServerConfig se
 
 `this` and `super` followed by `(` are accepted as names: javac models them as identifiers naming the constructor, and `DeclarationNames.onName` already takes them.
 Other keywords stay refused.
-
-### Regression targets
-
-None yet.
-
----
-
-## MC-117 — `search_symbols` lists a type its initials name far below where the editor lists it
-
-**Status: accepted** (triaged 2026-11-29: an agent is handed a different first answer than the editor, which MC-113 set out to end)
-
-**Kind: bug**
-
-**Value: medium — Size: S–M**
-
-**Affects: MCP `search_symbols` for an initials query matching many reactor types.**
-
-Found by the exploratory round on Helidon (2026-11-29, `0.1.0-SNAPSHOT` labelled `69c3ddc`, Helidon at `27a692eb0d`).
-What [MC-113](gaps-archive.md#mc-113--search_symbols-ranks-a-generated-type-below-weaker-matches-when-the-query-is-lowercase-or-camelhumps--done) set out to end: the editor and an agent handed different first answers.
-
-### Observed behaviour
-
-`search_symbols {query: "WSC", scope: "reactor"}` lists the generated `WebServerConfig` 11th, after `WebServerConfigSupport`, `WebSocketClientListenerGenerator`, `WebServerCodegenTypes`, `WebServerConfigBlueprint`, `WebServerConfigTest` and five other `WebSocketClient…` types.
-The editor's `workspace/symbol` lists `WebServerConfig` first for the same query.
-Every one of them matches all three humps at word starts, so `CamelCaseMatcher.degree` ties them and MC-39's hand-written-before-generated tie-break puts the generated type last.
-
-### Expected
-
-The same first answer as the editor: among equal hump matches, a name with fewer words past the query (and the usage ranking the editor's search uses) ranks first, before MC-39's tie-break.
 
 ### Regression targets
 
