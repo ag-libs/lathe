@@ -130,7 +130,8 @@ so a large `verify_change` frees each module's session as soon as that module ha
   the engine's documents are on no one's screen, so its round keeps no module (its scan pause stops only the scan).
   The tick only compares timestamps, so an idle editor wakes no more than today.
   G1 gives heap back to the OS only after a full collection, so once a round has released sessions, a later tick (by when their workers have closed them) runs one (`System.gc()`, WS-57), and only after 5 minutes without a request, as it stops every thread;
-  how much it returns is the JVM's heap free ratios, which the [installation guide](../guide/installation.md#tuning-the-server-jvm-lathe_jvm_opts) recommends lowering.
+  how much it returns is the JVM's heap free ratios, which the [installation guide](../guide/installation.md#keeping-memory-use-low) recommends lowering.
+  From JDK 27 the ratios' defaults (0 and 100) return nothing after a full collection (JDK-8238686), so there only the ratios the user sets give memory back; Lathe sets no heap or GC options itself.
 
 ### Threading
 
