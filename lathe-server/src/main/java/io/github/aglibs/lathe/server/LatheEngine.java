@@ -240,6 +240,7 @@ public final class LatheEngine {
                 file,
                 line,
                 column,
+                true,
                 (session, uri, pos, cancel, progress) ->
                     session.features().explainedDefinitionFuture(uri, pos)))
         .map(
@@ -470,7 +471,19 @@ public final class LatheEngine {
   // compiled once.
   private <T> SessionHost.LoopWork<T> positionWork(
       final Path file, final int line, final int column, final PositionWork<T> work) {
-    requireWord(file, line, column);
+    return positionWork(file, line, column, false, work);
+  }
+
+  // selfKeyword: `this` and `super` count as names, where javac names a symbol though they are
+  // keywords (the constructor `this(…)` invokes, the class `this.x` reads). Only for the tools that
+  // answer with that symbol: a search for its uses outside the synced roots looks for the word.
+  private <T> SessionHost.LoopWork<T> positionWork(
+      final Path file,
+      final int line,
+      final int column,
+      final boolean selfKeyword,
+      final PositionWork<T> work) {
+    requireWord(file, line, column, selfKeyword);
     final var pos = new Position(line, column);
     return fileWork(
         file,
@@ -526,8 +539,16 @@ public final class LatheEngine {
         (session, cancel, progress) -> CompletableFuture.completedFuture(read.apply(session)));
   }
 
-  private void requireWord(final Path file, final int line, final int column) {
-    if (wordAt(file, line, column).isEmpty()) {
+  // The text check before javac's, which decides.
+  private void requireWord(
+      final Path file, final int line, final int column, final boolean selfKeyword) {
+    final boolean named =
+        tokenAt(file, line, column)
+            .filter(
+                word ->
+                    isName(word) || selfKeyword && (word.equals("this") || word.equals("super")))
+            .isPresent();
+    if (!named) {
       throw new NotOnName();
     }
   }
@@ -551,6 +572,15 @@ public final class LatheEngine {
   }
 
   private Optional<String> wordAt(final Path file, final int line, final int column) {
+    return tokenAt(file, line, column).filter(LatheEngine::isName);
+  }
+
+  private static boolean isName(final String word) {
+    return Character.isJavaIdentifierStart(word.charAt(0)) && !SourceVersion.isKeyword(word);
+  }
+
+  // The run of identifier characters at the position, a keyword or a number among them.
+  private Optional<String> tokenAt(final Path file, final int line, final int column) {
     return sourceLine(file, line)
         .filter(text -> column >= 0 && column < text.length())
         .filter(text -> Character.isJavaIdentifierPart(text.charAt(column)))
@@ -558,9 +588,7 @@ public final class LatheEngine {
             text ->
                 text.substring(
                     DeclarationNames.identifierStart(text, column),
-                    DeclarationNames.identifierEnd(text, column)))
-        .filter(word -> Character.isJavaIdentifierStart(word.charAt(0)))
-        .filter(word -> !SourceVersion.isKeyword(word));
+                    DeclarationNames.identifierEnd(text, column)));
   }
 
   public Optional<String> sourceLine(final Path file, final int line) {
@@ -619,6 +647,7 @@ public final class LatheEngine {
                 file,
                 line,
                 column,
+                true,
                 (session, uri, pos, cancel, progress) ->
                     session.features().hoverFuture(uri, pos, cancel)))
         .map(LatheEngine::hoverText);

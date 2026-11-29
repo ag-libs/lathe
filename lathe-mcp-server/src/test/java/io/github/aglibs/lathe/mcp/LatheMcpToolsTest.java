@@ -349,6 +349,25 @@ class LatheMcpToolsTest {
     assertThat(text(describe(file, 2, 15))).doesNotContain("must be on a name");
   }
 
+  // MC-116: an agent names the `this` of a `this(…)` call; describe takes it to javac (which names
+  // the constructor there, LatheEngineNavigationTest), and find_references, which also searches
+  // for the word outside the synced roots, refuses it.
+  @Test
+  void describeSymbol_namedThisOfAConstructorCall_reachesJavac_referencesRefuse() throws Exception {
+    final Path file = tmp.resolve("C.java");
+    Files.writeString(file, "class C {\n  C() { this(1); }\n  C(int port) {}\n}\n");
+
+    final CallToolResult described = named(file, 2, "this", null);
+    assertThat(described.isError()).isNotEqualTo(true);
+    assertThat(text(described)).doesNotContain("has no symbol");
+    assertThat(
+            text(
+                call(
+                    "find_references",
+                    Map.of("file", file.toString(), "line", 2, "symbol", "this"))))
+        .startsWith("Line 2 has no symbol named 'this'.");
+  }
+
   // MC-102: an agent copies a qualified name from an import or a requires; it stands at its last
   // segment, where the line spells the whole name.
   @Test
