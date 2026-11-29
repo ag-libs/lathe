@@ -1445,6 +1445,29 @@ class LatheTextDocumentServiceTest extends ServiceTestBase {
                             .equals("No source for com.lib.Lib: com.lib:lib:1 has no sources.")));
   }
 
+  // An empty jump to a workspace type written in Kotlin names its language and file, once per file.
+  @Test
+  void definition_typeWrittenInKotlin_saysSoOnce() throws Exception {
+    TestCompiler.kotlinClassInMirror(tmp, "com.example.Binder");
+    final String use = "package com.example; class Use { Binder first; Binder second; }";
+    final Path useFile = TestCompiler.writeModuleSource(tmp, "com/example/Use.java", use);
+    host.initialize(tmp);
+    awaitStartup();
+    openDoc(useFile, use);
+    awaitWorkerIdle();
+
+    assertThat(definitionAt(useFile, use, "Binder first")).isEmpty();
+    assertThat(definitionAt(useFile, use, "Binder second")).isEmpty();
+    verify(client, timeout(TIMEOUT_MS).times(1))
+        .showMessage(
+            argThat(
+                m ->
+                    m.getType() == MessageType.Info
+                        && m.getMessage()
+                            .equals(
+                                "com.example.Binder is written in Kotlin (Binder.kt), which Lathe does not read.")));
+  }
+
   private List<? extends Location> definitionAt(
       final Path file, final String content, final String token) throws Exception {
     return service
