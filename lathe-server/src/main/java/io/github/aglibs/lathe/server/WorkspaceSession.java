@@ -236,6 +236,7 @@ final class WorkspaceSession {
     watcher = new WorkspaceWatcher(root);
     watcher.updateBuildFiles(
         state.manifest().buildFiles(), state.manifest().buildFileFingerprints());
+    watcher.updateModuleDirs(loadedModuleDirs());
     eventLoop.scheduleAtFixedRate(WritePass.scanIntervalMs(), this::onScanTick);
     if (configured) {
       showWorkspaceStatus("Lathe: workspace ready.");
@@ -824,7 +825,8 @@ final class WorkspaceSession {
         LOG.fine(() -> "[reload] pending-stale reset");
         yield false;
       }
-      // Every sync touches workspace.json: one that only resolved the formatter changed no more.
+      // Every sync touches workspace.json: one that changed neither it nor a module's params (only
+      // resolved the formatter, say) changed no more.
       case REACTOR_REFRESH -> {
         reactorIndex.refresh();
         writePass.forgetPendingStale();
@@ -887,6 +889,12 @@ final class WorkspaceSession {
     client.sync(new LatheSyncParams(state.root().toString(), captureTests));
   }
 
+  private Set<Path> loadedModuleDirs() {
+    return state.registry().allConfigs().stream()
+        .map(ModuleSourceConfig::moduleDir)
+        .collect(Collectors.toUnmodifiableSet());
+  }
+
   private void reload() {
     LOG.info(() -> "[reload] workspace changed, reloading");
     final var progress = progressReporter.open(null, new CompletableFuture<>());
@@ -904,6 +912,7 @@ final class WorkspaceSession {
     if (watcher != null) {
       final WorkspaceManifest newManifest = state.manifest();
       watcher.updateBuildFiles(newManifest.buildFiles(), newManifest.buildFileFingerprints());
+      watcher.updateModuleDirs(loadedModuleDirs());
       buildFilesChanged = false;
     }
 
