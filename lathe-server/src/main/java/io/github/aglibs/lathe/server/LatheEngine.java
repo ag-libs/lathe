@@ -74,7 +74,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -274,7 +273,7 @@ public final class LatheEngine {
       final int column,
       final int maxResults,
       final Set<LatheReference.Access> kept) {
-    final OutsideWalk walk = outsideWalk(file, line, column);
+    final CompletableFuture<List<Location>> walk = outsideWalk(file, line, column);
     try {
       return noted(
               List.of(file),
@@ -297,7 +296,7 @@ public final class LatheEngine {
                           ? LatheOutside.NONE
                           : outsideNaming(found.target(), walk)));
     } finally {
-      walk.stop();
+      walk.cancel(false);
     }
   }
 
@@ -305,65 +304,46 @@ public final class LatheEngine {
   // engine's own thread as the search for the symbol starts: the walk adds nothing to an answer
   // that waits for the search anyway, and takes no thread the search reads files on. It reads no
   // session state; the roots and build directories it skips are read together, from one manifest.
-  private OutsideWalk outsideWalk(final Path file, final int line, final int column) {
+  // The future is the walk's own stop signal: cancelling it once the answer is in, whether the
+  // answer used the walk or not, ends the walk at its next file.
+  private CompletableFuture<List<Location>> outsideWalk(
+      final Path file, final int line, final int column) {
     final Optional<String> word = wordAt(file, line, column);
     if (word.isEmpty()) {
-      return OutsideWalk.none();
+      return CompletableFuture.completedFuture(List.of());
     }
 
     final Map.Entry<List<Path>, List<Path>> skipped =
         query(
             session -> Map.entry(session.verifier().sourceRoots(), session.verifier().buildDirs()));
-    final var stopped = new AtomicBoolean();
-    final CompletableFuture<List<Location>> found =
-        CompletableFuture.supplyAsync(
-            () -> {
-              final var searched = Stopwatch.start();
-              final List<Location> mentions =
-                  OutsideSources.mentioning(
-                      workspaceRoot,
-                      skipped.getKey(),
-                      skipped.getValue(),
-                      word.get(),
-                      stopped::get);
-              LOG.fine(
-                  () ->
-                      "[outside] %s files=%d %dms"
-                          .formatted(word.get(), mentions.size(), searched.elapsedMs()));
-              return mentions;
-            },
-            outsideWalker);
-    return new OutsideWalk(found, stopped);
+    final var found = new CompletableFuture<List<Location>>();
+    return found.completeAsync(
+        () -> {
+          final var searched = Stopwatch.start();
+          final List<Location> mentions =
+              OutsideSources.mentioning(
+                  workspaceRoot, skipped.getKey(), skipped.getValue(), word.get(), found::isDone);
+          LOG.fine(
+              () ->
+                  "[outside] %s files=%d %dms"
+                      .formatted(word.get(), mentions.size(), searched.elapsedMs()));
+          return mentions;
+        },
+        outsideWalker);
   }
 
   // What the walk found that can use the symbol: none for no symbol, or one only its own file
   // can use (a local, a private member); for a member, the files naming its type or one it
   // overrides.
-  private LatheOutside outsideNaming(final ReferenceTarget target, final OutsideWalk walk) {
+  private LatheOutside outsideNaming(
+      final ReferenceTarget target, final CompletableFuture<List<Location>> walk) {
     if (target == null || target.scope() == ReferenceTarget.SearchScope.DECLARING_FILE) {
       return LatheOutside.NONE;
     }
 
-    final List<Location> found =
-        OutsideSources.namingAny(walk.found().join(), declaringTypes(target));
+    final List<Location> found = OutsideSources.namingAny(walk.join(), declaringTypes(target));
     return new LatheOutside(
         found.stream().limit(LISTED_MENTIONS).map(this::toLatheLocation).toList(), found.size());
-  }
-
-  // A walk begun beside a search, stopped once its answer is in, whether it used the walk or not.
-  private record OutsideWalk(CompletableFuture<List<Location>> found, AtomicBoolean stopped) {
-
-    OutsideWalk {
-      ValidCheck.check().notNull(found, "found").notNull(stopped, "stopped").validate();
-    }
-
-    static OutsideWalk none() {
-      return new OutsideWalk(CompletableFuture.completedFuture(List.of()), new AtomicBoolean());
-    }
-
-    void stop() {
-      stopped.set(true);
-    }
   }
 
   // The simple names a use of a member spells out: its type's and those of the types it overrides;
@@ -877,11 +857,11 @@ public final class LatheEngine {
    */
   public LatheRename rename(
       final Path file, final int line, final int column, final String newName) {
-    final OutsideWalk walk = outsideWalk(file, line, column);
+    final CompletableFuture<List<Location>> walk = outsideWalk(file, line, column);
     try {
       return rename(file, line, column, newName, walk);
     } finally {
-      walk.stop();
+      walk.cancel(false);
     }
   }
 
@@ -890,7 +870,7 @@ public final class LatheEngine {
       final int line,
       final int column,
       final String newName,
-      final OutsideWalk walk) {
+      final CompletableFuture<List<Location>> walk) {
     final String original = ChangeVerifier.read(file);
     final Optional<List<Location>> localMentions =
         request(
@@ -1591,11 +1571,11 @@ public final class LatheEngine {
    */
   public Noted<LatheChangeImpact> analyzeChange(
       final Path file, final int line, final int column, final int maxResults) {
-    final OutsideWalk walk = outsideWalk(file, line, column);
+    final CompletableFuture<List<Location>> walk = outsideWalk(file, line, column);
     try {
       return analyzeChange(file, line, column, maxResults, walk);
     } finally {
-      walk.stop();
+      walk.cancel(false);
     }
   }
 
@@ -1604,7 +1584,7 @@ public final class LatheEngine {
       final int line,
       final int column,
       final int maxResults,
-      final OutsideWalk walk) {
+      final CompletableFuture<List<Location>> walk) {
     final Noted<ChangeFacts> read =
         noted(
             List.of(file),
