@@ -20,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 import org.eclipse.lsp4j.MessageParams;
 import org.eclipse.lsp4j.MessageType;
 import org.eclipse.lsp4j.Range;
@@ -30,6 +31,8 @@ import org.eclipse.lsp4j.TextEdit;
 // on its process, and the edits come back on the loop. Event-loop state: the formats in flight and
 // whether a failure was already reported.
 final class FormatService {
+
+  private static final String JAVAC_PACKAGE = "com.sun.tools.javac.";
 
   private static final Logger LOG = Logger.getLogger(FormatService.class.getName());
 
@@ -115,16 +118,38 @@ final class FormatService {
         : "%s %s".formatted(formatter.engine(), formatter.version());
   }
 
-  // A formatter release built for a newer Java than the server's fails to load: the JVM's text
-  // names class file versions, not the formatter or what to do about it.
-  private String failureReason(final Throwable failure) {
+  // A formatter release built for a newer Java than the server's fails to load, and one older than
+  // it fails on a javac internal the JDK no longer has: the JVM's text names class file versions or
+  // a method, not the formatter or what to do about it.
+  static String failureReason(final Throwable failure, final FormatterSpec spec) {
     final Throwable root = ExceptionUtil.rootCause(failure);
     if (root instanceof UnsupportedClassVersionError && spec != null) {
       return "formatter %s does not run on Java %d, the server's: declare a version that runs on it in %s, or set LATHE_JAVA_HOME to a newer JDK"
           .formatted(describe(spec), Runtime.version().feature(), LatheLayout.STYLE_SHARED_FILE);
     }
 
-    return root.getMessage();
+    if (missesJavacMember(root) && spec != null) {
+      return "formatter %s does not support Java %d, the server's (%s): declare a release that does in %s, or set LATHE_JAVA_HOME to a JDK it supports"
+          .formatted(
+              describe(spec), Runtime.version().feature(), root, LatheLayout.STYLE_SHARED_FILE);
+    }
+
+    // Under an Error, its own message is a bare JVM detail; the exception wrapping it says what it
+    // means (the formatter loader's "run the sync and restart" when javac's internals are closed).
+    return Stream.iterate(failure, Objects::nonNull, Throwable::getCause)
+        .filter(Exception.class::isInstance)
+        .reduce((outer, inner) -> inner)
+        .orElse(root)
+        .getMessage();
+  }
+
+  // A method or field of javac's internals the formatter reads, which this JDK no longer has; a
+  // missing member of a library the formatter brings is a clash on its classpath, which another JDK
+  // does not fix.
+  private static boolean missesJavacMember(final Throwable root) {
+    return (root instanceof NoSuchMethodError || root instanceof NoSuchFieldError)
+        && root.getMessage() != null
+        && root.getMessage().contains(JAVAC_PACKAGE);
   }
 
   void close() {
@@ -234,7 +259,7 @@ final class FormatService {
             failure -> {
               throw FeatureAnswers.refused(
                   "Could not format %s: %s"
-                      .formatted(LatheUri.toPath(uri).getFileName(), failureReason(failure)));
+                      .formatted(LatheUri.toPath(uri).getFileName(), failureReason(failure, spec)));
             });
   }
 
@@ -278,7 +303,7 @@ final class FormatService {
                     new MessageParams(
                         MessageType.Warning,
                         "Lathe: formatting failed: %s (further failures are only logged)"
-                            .formatted(failureReason(cause))));
+                            .formatted(failureReason(cause, spec))));
               }
 
               return List.of();
