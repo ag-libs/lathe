@@ -46,24 +46,54 @@ A dependency needs a published sources JAR for navigation to open its source.
 
 ## Tuning the server JVM (`LATHE_JVM_OPTS`)
 
-To limit the server’s heap, set `LATHE_JVM_OPTS` in the environment you start the editor or agent from.
-This example caps each server process at 4 GB.
+Set `LATHE_JVM_OPTS` in the environment you start the editor or agent from; each server process starts with these options.
+The server runs on the JDK the build recorded, unless you [choose another](#choosing-the-server-jdk-lathe_java_home).
+
+### Keeping memory use low
+
+Lathe sets no heap limit and no garbage collector options, so the JVM's defaults decide how much memory the server keeps.
+On a large project that can be several GB.
+To keep it lower, pick one of these:
+
+| Goal | `LATHE_JVM_OPTS` |
+|---|---|
+| Cap the heap at a set size | `-Xmx4g` |
+| Give memory back when the server is idle | `-XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30` |
+| The smallest footprint: both | `-Xmx4g -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30` |
 
 ```sh
-export LATHE_JVM_OPTS="-Xmx4g"
+export LATHE_JVM_OPTS="-Xmx4g -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30"
 ```
 
-The server releases the compiler state of a module unused for 5 minutes, unless one of its files is open in the editor.
-Once it has, and no request has come for 5 minutes, it asks for one garbage collection, so the JVM can return the freed heap to the OS.
-By default the JVM keeps much of it.
-To return more, lower the heap free ratios, alone or next to a heap cap.
+The process uses somewhat more than the heap limit, for the JVM's own memory.
+Choose the limit to suit the project: on Helidon, 4 GB was enough for the search measured below.
+The tighter the limit, the slower a large search; one that does not fit fails with `OutOfMemoryError`, so raise the limit if searches slow down or fail.
 
-```sh
-export LATHE_JVM_OPTS="-XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30"
-```
+How it works:
 
-On Dropwizard with the default G1 collector, the server's idle memory after that collection was 0.8–1.1 GB with these ratios (Corretto 17, 21, 25 and 27), against 1.4–1.6 GB without them (17 and 25).
-These are HotSpot options; other collectors and JVMs may ignore them, and `-XX:+DisableExplicitGC` turns the collection off.
+- A large search, such as the first reference search on a big project, creates a lot of short-lived data, and the JVM grows its heap to keep up.
+- The server releases the compiler state of a module unused for 5 minutes, unless one of its files is open.
+  Once it has, and no request has come for 5 minutes, it asks the JVM for one garbage collection.
+- Whether that collection gives memory back to the operating system depends on the JDK.
+  The heap free ratios above make it give back what is unused.
+  Without them, a JDK up to 26 gives back part of it, and JDK 27 or newer gives back none: from JDK 27, HotSpot's default G1 collector no longer resizes the heap after a full collection unless these ratios are set ([JDK-8238686](https://bugs.openjdk.org/browse/JDK-8238686)).
+
+Measured on Helidon with JDK 27: the server's memory during the first reference search, and after a full collection like the one the idle server asks for.
+
+| `LATHE_JVM_OPTS` | While searching | After a full collection | That first search |
+|---|---|---|---|
+| none | 6.9 GB | 6.9 GB | 3.1 s |
+| `-XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30` | 7.2 GB | 2.0 GB | 3.5 s |
+| `-Xmx4g` | 4.2 GB | 4.3 GB | 3.9 s |
+| both | 4.3 GB | 1.8–2.0 GB | 4.4 s |
+
+Memory is the server's resident set.
+On Dropwizard with G1 and the ratios, memory after the idle collection was 0.8–1.1 GB on JDK 17, 21, 25 and 27, against 1.4–1.6 GB without them on JDK 17 and 25.
+
+These are options of HotSpot, the JVM in OpenJDK and the JDK builds based on it, and the heap free ratios act on its default G1 collector; other collectors, such as ZGC, may ignore them, and other JVMs, such as OpenJ9, have their own.
+`-XX:+DisableExplicitGC` turns the idle collection off.
+
+### Other JVM options
 
 Each editor or agent session starts its own JVM.
 The same variable can supply additional JVM options, including module grants an annotation processor needs.
