@@ -1603,6 +1603,42 @@ Related: TE-24 (done) made custom annotations built on `@Testable` runnable from
 
 None yet.
 
+## TE-29 — A Gradle test task's filter is not followed: a class run also runs the nested fixtures it leaves out
+
+**Status: deferred** (filed 2026-11-29: found by exploratory testing; the Maven half is fixed by #568, the Gradle half needs a filter per test task and Gradle's own pattern rules, too much for the release under test)
+
+**Kind: bug**
+
+**Value: medium — Size: M**
+
+**Affects: editor test runs and MCP `run_test` on Gradle projects whose test task filters its classes (`filter { includeTestsMatching(…) }`, or the task's `include`/`exclude`), most visibly where tests run static nested fixture classes that fail on purpose.**
+
+Found by the 2026-11-28 exploratory testing on junit-pioneer (Gradle 9.7.1).
+
+### Observed behaviour
+
+junit-pioneer's `test` task filters with `includeTestsMatching("*Tests")`, which leaves out the nested `…TestCases` fixtures its extension tests run through JUnit's test kit.
+A Lathe class run also runs a class's static nested classes, so it runs those fixtures too: `ExpectedToFailExtensionTests` gives 16 passed, 10 failed and 7 skipped, where Gradle runs 16 tests with no failure; `DisableIfNotReachableExtensionTests` 21 run and 7 failed, where Gradle runs 10.
+Package and module runs are not narrowed either: the Gradle sync writes no `test-filter.json`, the file the Maven sync writes from Surefire's patterns and the runner applies.
+
+### Fix direction
+
+The Gradle plugin writes each test task's filter, translated into class-name regexes, for the tree that task runs:
+- **One filter per tree.** junit-pioneer's `test` takes `*Tests` and its `demoTests` suite `*Demo`, so the filter is keyed by tree, as `test-launch-<tree>.json` is, and the server reads the selection's tree's filter.
+- **Gradle's pattern rules** (`ClassTestSelectionMatcher`): `*` matches anything, dots and `$` included; a pattern starting with an uppercase letter matches the simple name, the part after the last `.` (`Outer$Inner`); a pattern with a method part (`com.Foo.bar`) includes its class for that method only, and an exclude with a method part excludes only the method.
+- **Two pattern sets.** A class runs when the task's `include`/`exclude` file patterns and its `filter` both take it, which today's include list (any one regex) cannot say without combining them into one regex.
+- **Read at configuration time,** since a capture-only run overwrites the filter as the task starts, and in a form Gradle's configuration cache keeps.
+
+A TestKit fixture with a nested fixture class and a filtered second suite checks it.
+
+### Not covered
+
+The editor's run entries still list the nested fixtures' methods, as they do on Maven: a run naming a class or method runs what it names.
+
+### Regression targets
+
+None yet.
+
 ---
 
 # Debug & Evaluation Gaps (DB)
