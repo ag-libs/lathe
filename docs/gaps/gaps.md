@@ -720,47 +720,6 @@ Only the project's formatter knows its rules: format the skeleton with it (`Form
 
 None yet.
 
-## EG-132 — Hover on a name declared inside a lambda argument shows the callee's parameter
-
-**Status: accepted** (triaged 2026-11-29: a wrong hover in every lambda passed to a call, hit daily in stream and builder code)
-
-**Kind: bug**
-
-**Value: high — Size: S**
-
-**Affects: hover in every editor, and MCP `describe_symbol`, inside any lambda passed to a call (`forEach`, `map`, `ifPresent`, builder `update(it -> …)`).**
-
-Found by the exploratory round on Helidon (2026-11-29, `0.1.0-SNAPSHOT` labelled `69c3ddc`, Helidon at `27a692eb0d`).
-
-### Observed behaviour
-
-In `webserver/webserver`'s `LoomServer.java`, lines 109–110 (1-based) read `sockets.forEach((name, socketConfig) -> {` and `Router socketRouter = featureContext.router(name);`.
-Hover on the lambda parameter `socketConfig`, and on the local `socketRouter` where it is declared in the lambda's body, both show `BiConsumer<? super K, ? super V> action`: `Map.forEach`'s parameter, which the whole lambda is the argument for.
-Line 90's `update(it -> …)` shows `Consumer<B> consumer` on `it`, and line 432's `l ->` shows `Consumer<? super T> action`.
-Go to definition and find references at the same positions are right.
-
-`CursorElements.parameterElementAt`, the argument param-hint (EG-045, EG-046), walks up from the cursor to the nearest call and returns the callee's parameter for the argument the cursor sits in.
-The walk does not stop at a lambda, so a declaration anywhere in a lambda argument counts as "in the argument".
-The hint also shows the callee's declared type (`K`, `V`, `T`), not as seen from the receiver as signature help does since EG-131: `this.owners.save(owner)` in petclinic's `OwnerController` shows `S entity`.
-
-### Expected
-
-A lambda parameter or a local declared in a lambda's body hovers as itself (`ListenerConfig socketConfig`, `Router socketRouter`), as it does outside a lambda.
-The param-hint is for an expression that is the argument, not for the declarations inside it: the walk stops at a `LambdaExpressionTree`, and at a declaration (`VariableTree`, a class body).
-A plain argument keeps its hint, with the parameter type read from the receiver (`HoverFormatter.asSeenFrom`).
-
-### Probe
-
-```bash
-printf 'hover 108:33\nhover 109:20\n' | python3 dev/explore.py --workspace ~/git/helidon \
-  ~/git/helidon/webserver/webserver/src/main/java/io/helidon/webserver/LoomServer.java
-# Bug: both show `BiConsumer<? super K, ? super V> action`.
-```
-
-### Regression targets
-
-None yet.
-
 # Find References Gaps (FR)
 
 Active references and rename gaps.
@@ -2262,36 +2221,6 @@ Option values stay out of the warnings.
 
 None yet.
 In `LauncherTest` and `LatheEngineRunTest`: the editor transcript still shows `note: …` before the program's output; the final MCP result has the gate's notes, then the launch's, each once; and program stdout that starts with `note: ` does not become a note.
-
----
-
-## MC-115 — `describe_symbol` on an argument describes the callee's parameter, not the symbol named
-
-**Status: accepted** (triaged 2026-11-29: a wrong answer for the symbol the agent names; the fix sits beside EG-132's)
-
-**Kind: bug**
-
-**Value: medium — Size: S**
-
-**Affects: MCP `describe_symbol` at any call argument.**
-
-Found by the exploratory round on Helidon and spring-petclinic (2026-11-29, `0.1.0-SNAPSHOT` labelled `69c3ddc`).
-
-### Observed behaviour
-
-`describe_symbol` shares hover's argument param-hint ([EG-132](#eg-132--hover-on-a-name-declared-inside-a-lambda-argument-shows-the-callees-parameter)).
-On petclinic's `OwnerController.java:84`, `this.owners.save(owner);`, `describe_symbol {symbol: "owner"}` answers `S entity`.
-In Helidon's `LoomServer.java:113–114`, `socketConfig` answers `ListenerConfig listenerConfig`, `socketRouter` answers `Router router`, and `name` answers `String socketName`.
-`get_definition` and `find_references` at the same positions go to the local variable, so the tools disagree about which symbol is there.
-
-### Expected
-
-An agent that names a symbol gets that symbol: `Owner owner`, the parameter of `processCreationForm`.
-The param-hint is an editor convenience, shown while the cursor sits on an argument; `describe_symbol` resolves the element as `get_definition` does.
-
-### Regression targets
-
-None yet.
 
 ---
 

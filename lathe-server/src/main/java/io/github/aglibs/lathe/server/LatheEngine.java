@@ -620,7 +620,7 @@ public final class LatheEngine {
                 line,
                 column,
                 (session, uri, pos, cancel, progress) ->
-                    session.features().hoverFuture(uri, pos, cancel)))
+                    session.features().describeFuture(uri, pos, cancel)))
         .map(LatheEngine::hoverText);
   }
 
@@ -1595,7 +1595,7 @@ public final class LatheEngine {
                 (session, uri, pos, cancel, progress) ->
                     session
                         .features()
-                        .hoverFuture(uri, pos, cancel)
+                        .describeFuture(uri, pos, cancel)
                         .thenCompose(
                             hover ->
                                 session

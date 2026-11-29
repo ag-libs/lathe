@@ -47,8 +47,10 @@ public abstract class SampleFixture {
   }
 
   public VariableElement parameterAt(final int line, final int character) {
-    return CursorElements.parameterElementAt(
-        compiled.trees(), compiled.task().getTypes(), pathAt(line, character));
+    final CursorElements.ArgumentParameter argument =
+        CursorElements.argumentParameterAt(
+            compiled.trees(), compiled.task().getTypes(), pathAt(line, character));
+    return argument != null ? argument.parameter() : null;
   }
 
   public TreePath pathAt(final int line, final int character) {

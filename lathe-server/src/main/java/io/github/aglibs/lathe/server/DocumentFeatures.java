@@ -244,6 +244,18 @@ final class DocumentFeatures {
         (session, request) -> session.navigation().hover(request));
   }
 
+  // Hover without the argument hint: the symbol at the position, for the agent tools.
+  CompletableFuture<Hover> describeFuture(
+      final String uri, final Position pos, final CancelChecker cancelChecker) {
+    return router.positionFeature(
+        "describe",
+        uri,
+        pos,
+        null,
+        cancelChecker,
+        (session, request) -> session.navigation().describe(request));
+  }
+
   // Whether the position is on a name. What cannot be checked (a file no module compiles, a failed
   // check) passes, and the tool gives its own answer.
   CompletableFuture<Boolean> onNameFuture(final String uri, final Position pos) {

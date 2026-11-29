@@ -6,6 +6,7 @@ import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.ImportTree;
+import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
@@ -17,6 +18,7 @@ import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
+import io.github.aglibs.validcheck.ValidCheck;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -28,6 +30,7 @@ import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Types;
@@ -248,54 +251,82 @@ public final class CursorElements {
         .toList();
   }
 
-  public static VariableElement parameterElementAt(
+  // The parameter an argument at the cursor binds to, with its callee's type as seen from the
+  // call's receiver (`E` reads `Owner` on a `List<Owner>`); the declared type where no receiver
+  // fixes it.
+  public record ArgumentParameter(VariableElement parameter, TypeMirror type) {
+
+    public ArgumentParameter {
+      ValidCheck.check().notNull(parameter, "parameter").notNull(type, "type").validate();
+    }
+  }
+
+  public static ArgumentParameter argumentParameterAt(
       final Trees trees, final Types types, final TreePath path) {
     if (path == null) {
       return null;
     }
+
     final var leafElement = trees.getElement(path);
     if (leafElement != null && masksParameterContext(leafElement, types)) {
       return null;
     }
+
     TreePath argPath = path;
     TreePath parent = path.getParentPath();
     while (parent != null) {
       // Inside a method reference the cursor names its own symbol (the receiver of `x::m`, or m),
-      // not the argument value the callee parameter describes.
-      if (argPath.getLeaf() instanceof MemberReferenceTree) {
+      // not the argument value the callee parameter describes. What is declared in an argument (a
+      // lambda's parameters and body, a class body) is its own symbol too; the lambda itself is
+      // the argument.
+      final Tree inner = argPath.getLeaf();
+      if (inner instanceof MemberReferenceTree
+          || inner instanceof VariableTree
+          || inner instanceof ClassTree
+          || inner instanceof LambdaExpressionTree && argPath != path) {
         return null;
       }
 
       final var leaf = parent.getLeaf();
       if (leaf instanceof final MethodInvocationTree inv) {
-        final int idx = indexIn(inv.getArguments(), argPath.getLeaf());
-        if (idx < 0) {
-          return null;
-        }
-        final var callee =
-            (ExecutableElement) trees.getElement(new TreePath(parent, inv.getMethodSelect()));
-        if (callee == null) {
-          return null;
-        }
-        final var params = callee.getParameters();
-        return idx < params.size() ? params.get(idx) : null;
+        final TypeMirror receiver =
+            inv.getMethodSelect() instanceof final MemberSelectTree select
+                ? trees.getTypeMirror(
+                    new TreePath(new TreePath(parent, select), select.getExpression()))
+                : null;
+        return bound(
+            types,
+            trees.getElement(new TreePath(parent, inv.getMethodSelect())),
+            receiver,
+            indexIn(inv.getArguments(), inner));
       }
+
       if (leaf instanceof final NewClassTree nc) {
-        final int idx = indexIn(nc.getArguments(), argPath.getLeaf());
-        if (idx < 0) {
-          return null;
-        }
-        final var callee = (ExecutableElement) trees.getElement(parent);
-        if (callee == null) {
-          return null;
-        }
-        final var params = callee.getParameters();
-        return idx < params.size() ? params.get(idx) : null;
+        return bound(
+            types,
+            trees.getElement(parent),
+            trees.getTypeMirror(parent),
+            indexIn(nc.getArguments(), inner));
       }
+
       argPath = parent;
       parent = parent.getParentPath();
     }
+
     return null;
+  }
+
+  private static ArgumentParameter bound(
+      final Types types, final Element element, final TypeMirror receiver, final int index) {
+    if (!(element instanceof final ExecutableElement callee)
+        || index < 0
+        || index >= callee.getParameters().size()) {
+      return null;
+    }
+
+    final ExecutableType seen = HoverFormatter.asSeenFrom(types, receiver, callee);
+    return new ArgumentParameter(
+        callee.getParameters().get(index), seen.getParameterTypes().get(index));
   }
 
   /**

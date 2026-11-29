@@ -989,6 +989,79 @@ class HoverTest extends SampleFixture {
   }
 
   @Test
+  void hover_nameDeclaredInALambdaArgument_showsItselfNotTheCalleesParameter() {
+    final var source =
+        """
+        import java.util.Map;
+        class T {
+            void use(Map<String, Integer> sockets) {
+                sockets.forEach((name, port) -> {
+                    String label = name + port;
+                });
+            }
+        }
+        """;
+    assertThat(hoverText(source, "forEach((name, ", "port"))
+        .contains("Integer port")
+        .doesNotContain("action");
+    assertThat(hoverText(source, "String label", "label"))
+        .contains("String label")
+        .doesNotContain("action");
+  }
+
+  @Test
+  void hover_argumentOfACallInALambdaBody_showsThatCallsParameter() {
+    final var source =
+        """
+        import java.util.Map;
+        class T {
+            void use(Map<String, Integer> sockets) {
+                sockets.forEach((name, port) -> check(port));
+            }
+            static void check(int value) {}
+        }
+        """;
+    assertThat(hoverText(source, "check(port", "port")).contains("int value");
+  }
+
+  @Test
+  void hover_argumentInsideASwitchOrOnTheLambda_keepsTheCalleesParameter() {
+    final var source =
+        """
+        import java.util.function.IntConsumer;
+        class T {
+            void use(int k, int a) {
+                check(switch (k) { case 1 -> { yield a; } default -> 0; });
+                run(x -> {});
+            }
+            static void check(int value) {}
+            static void run(IntConsumer action) {}
+        }
+        """;
+    assertThat(hoverText(source, "yield a", "a")).contains("int value");
+    assertThat(hoverText(source, "run(x ", "->")).contains("IntConsumer action");
+  }
+
+  @Test
+  void hover_argumentOfAGenericReceiver_showsTheParameterAsSeenFromIt() {
+    final var source =
+        """
+        class T {
+            static class Bag<E> { void add(E item) {} }
+            static class Box<V> { Box(V value) {} }
+            void use(Bag<String> names, String s) {
+                names.add(s);
+                new Box<String>(s);
+            }
+        }
+        """;
+    assertThat(hoverText(source, "add(s", "s")).contains("String item").doesNotContain("E item");
+    assertThat(hoverText(source, "Box<String>(s", "s"))
+        .contains("String value")
+        .doesNotContain("V value");
+  }
+
+  @Test
   void hover_classFileDependencyArgument_showsSourceParameterName(@TempDir final Path tmpDir)
       throws Exception {
     // Hovering an argument whose callee is a class-file dependency compiled without
