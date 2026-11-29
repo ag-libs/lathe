@@ -7,6 +7,60 @@ Resolved (`done` / `non-goal`) gap entries, moved out of the active [gaps.md](ga
 
 # Navigation, references, code actions (resolved)
 
+## EG-132 — Hover on a name declared inside a lambda argument shows the callee's parameter — done
+
+**Status: done** (2026-11-29; triaged 2026-11-29: a wrong hover in every lambda passed to a call, hit daily in stream and builder code)
+
+**Kind: bug**
+
+**Value: high — Size: S**
+
+**Affects: hover in every editor, and MCP `describe_symbol`, inside any lambda passed to a call (`forEach`, `map`, `ifPresent`, builder `update(it -> …)`).**
+
+Found by the exploratory round on Helidon (2026-11-29, `0.1.0-SNAPSHOT` labelled `69c3ddc`, Helidon at `27a692eb0d`).
+
+### Observed behaviour
+
+In `webserver/webserver`'s `LoomServer.java`, lines 109–110 (1-based) read `sockets.forEach((name, socketConfig) -> {` and `Router socketRouter = featureContext.router(name);`.
+Hover on the lambda parameter `socketConfig`, and on the local `socketRouter` where it is declared in the lambda's body, both show `BiConsumer<? super K, ? super V> action`: `Map.forEach`'s parameter, which the whole lambda is the argument for.
+Line 90's `update(it -> …)` shows `Consumer<B> consumer` on `it`, and line 432's `l ->` shows `Consumer<? super T> action`.
+Go to definition and find references at the same positions are right.
+
+`CursorElements.parameterElementAt`, the argument param-hint (EG-045, EG-046), walks up from the cursor to the nearest call and returns the callee's parameter for the argument the cursor sits in.
+The walk does not stop at a lambda, so a declaration anywhere in a lambda argument counts as "in the argument".
+The hint also shows the callee's declared type (`K`, `V`, `T`), not as seen from the receiver as signature help does since EG-131: `this.owners.save(owner)` in petclinic's `OwnerController` shows `S entity`.
+
+### Expected
+
+A lambda parameter or a local declared in a lambda's body hovers as itself (`ListenerConfig socketConfig`, `Router socketRouter`), as it does outside a lambda.
+The param-hint is for an expression that is the argument, not for the declarations inside it: the walk stops at a `LambdaExpressionTree`, and at a declaration (`VariableTree`, a class body).
+A plain argument keeps its hint, with the parameter type read from the receiver (`HoverFormatter.asSeenFrom`).
+
+### Resolution
+
+`CursorElements.argumentParameterAt` (formerly `parameterElementAt`) stops its walk at a declaration (a variable, a class body) and on its way out of a lambda: a name declared in a lambda passed to a call, or in its body, hovers as itself, while the lambda itself, a call inside its body, and a `yield` in a `switch` argument keep their argument hint.
+The hint reads the parameter's type as seen from the call's receiver (`HoverFormatter.asSeenFrom`, as signature help does since EG-131), or from the created type for `new`: `names.add(s)` on a `Bag<String>` shows `String item`.
+An unqualified call has no receiver and keeps the declared type, as signature help's label does; a method's own type variable (`S` in `save(S entity)`) stays, as there.
+
+`SourceLocatorTest.lambda_as_argument_parameterAt_returns_enclosing_method_param`, from the first commit, pinned the old answer (a lambda parameter resolved to `Stream.map`'s parameter); it now asserts there is none, which is what IntelliJ shows.
+
+### Probe
+
+```bash
+printf 'hover 108:33\nhover 109:20\n' | python3 dev/explore.py --workspace ~/git/helidon \
+  ~/git/helidon/webserver/webserver/src/main/java/io/helidon/webserver/LoomServer.java
+# Bug: both show `BiConsumer<? super K, ? super V> action`.
+```
+
+### Regression targets
+
+- `HoverTest.hover_nameDeclaredInALambdaArgument_showsItselfNotTheCalleesParameter`
+- `HoverTest.hover_argumentOfACallInALambdaBody_showsThatCallsParameter`
+- `HoverTest.hover_argumentOfAGenericReceiver_showsTheParameterAsSeenFromIt`
+- `HoverTest.hover_argumentInsideASwitchOrOnTheLambda_keepsTheCalleesParameter`
+- `SourceLocatorTest.lambdaParam_inArgument_parameterAt_returnsNull`
+- `HoverTest.hover_insideMethodRefArgument_showsOwnSymbol_plainArgumentShowsParameter` (a plain argument keeps its hint)
+
 ## EG-125 — An unused local is reported twice once the module's compiler plugins have run — done
 
 **Status: done** (2026-11-28; triaged 2026-11-24: low; noise only, both reports are right)
@@ -16917,6 +16971,43 @@ Not covered: `find_references` on `this(…)`; an agent asks at the constructor'
 
 ---
 
+## MC-115 — `describe_symbol` on an argument describes the callee's parameter, not the symbol named — done
+
+**Status: done** (2026-11-29; triaged 2026-11-29: a wrong answer for the symbol the agent names; the fix sits beside EG-132's)
+
+**Kind: bug**
+
+**Value: medium — Size: S**
+
+**Affects: MCP `describe_symbol` and `analyze_change`'s signature at any call argument.**
+
+Found by the exploratory round on Helidon and spring-petclinic (2026-11-29, `0.1.0-SNAPSHOT` labelled `69c3ddc`).
+
+### Observed behaviour
+
+`describe_symbol` shares hover's argument param-hint ([EG-132](#eg-132--hover-on-a-name-declared-inside-a-lambda-argument-shows-the-callees-parameter--done)).
+On petclinic's `OwnerController.java:84`, `this.owners.save(owner);`, `describe_symbol {symbol: "owner"}` answers `S entity`.
+In Helidon's `LoomServer.java:113–114`, `socketConfig` answers `ListenerConfig listenerConfig`, `socketRouter` answers `Router router`, and `name` answers `String socketName`.
+`get_definition` and `find_references` at the same positions go to the local variable, so the tools disagree about which symbol is there.
+
+### Expected
+
+An agent that names a symbol gets that symbol: `Owner owner`, the parameter of `processCreationForm`.
+The param-hint is an editor convenience, shown while the cursor sits on an argument; `describe_symbol` resolves the element as `get_definition` does.
+
+### Resolution
+
+`NavigationFeatures.describe` is hover's answer for the element at the cursor, without the argument hint, and `DocumentFeatures.describeFuture` serves it; `describe_symbol` and `analyze_change` read their signature from it, so both answer for the symbol `get_definition` and `find_references` resolve.
+The editor's hover keeps the hint.
+
+### Regression targets
+
+- `LatheEngineNavigationTest.describe_argumentOfACall_describesTheSymbolNotTheCalleesParameter`
+- `LatheEngineVerifyTest.analyzeChange_argumentOfACall_signatureIsTheSymbols`
+- `HoverTest.hover_insideMethodRefArgument_showsOwnSymbol_plainArgumentShowsParameter` (the editor's hint, kept)
+
+---
+
 ## MC-112 — `get_diagnostics` blames a profile for a Java file in a source directory javac does not compile — done
 
 **Status: done** (2026-11-27)
@@ -17018,6 +17109,48 @@ Not covered: a generated or external location keeps MC-70's place after the proj
 - `LatheEngineNavigationTest.referencesAndCallers_askedFromASiblingModulesUse_listTheDeclaringModuleFirst`
 - `SourceLayoutTest.placementOf_testRootInsideMainRoot_closestRootWins`
 - `LatheEngineNavigationTest.referencesAndCallers_handWrittenBeforeGenerated_cappedToTheHandWritten` (MC-70's origin order, kept)
+
+---
+
+## MC-117 — `search_symbols` lists a type its initials name far below where the editor lists it — done
+
+**Status: done** (2026-11-29)
+
+**Kind: bug**
+
+**Value: medium — Size: S–M**
+
+**Affects: MCP `search_symbols` for an initials query matching many reactor types.**
+
+Found by the exploratory round on Helidon (2026-11-29, `0.1.0-SNAPSHOT` labelled `69c3ddc`, Helidon at `27a692eb0d`).
+What [MC-113](#mc-113--search_symbols-ranks-a-generated-type-below-weaker-matches-when-the-query-is-lowercase-or-camelhumps--done) set out to end: the editor and an agent handed different first answers.
+
+### Observed behaviour
+
+`search_symbols {query: "WSC", scope: "reactor"}` lists the generated `WebServerConfig` 11th, after `WebServerConfigSupport`, `WebSocketClientListenerGenerator`, `WebServerCodegenTypes`, `WebServerConfigBlueprint`, `WebServerConfigTest` and five other `WebSocketClient…` types.
+The editor's `workspace/symbol` lists `WebServerConfig` first for the same query.
+Every one of them matches all three humps at word starts, so `CamelCaseMatcher.degree` ties them and MC-39's hand-written-before-generated tie-break puts the generated type last.
+
+### Expected
+
+The same first answer as the editor: among equal hump matches, a name with fewer words past the query (and the usage ranking the editor's search uses) ranks first, before MC-39's tie-break.
+
+### Resolution
+
+IntelliJ's `matchingDegree`, which `CamelCaseMatcher.degree` measures, has no term for the words past the match, so the `WSC` hits tie there too; its Go to Class breaks the tie by name, ignoring case (`MatchResult.compareTo`).
+jdtls does not sort its `workspace/symbol` results and leaves the order to the client.
+The editor's search breaks the tie with the type index's ranking: usage, origin, then the shorter qualified name.
+`LatheEngine.ranked` now keeps that order for an equal match instead of MC-39's hand-written-before-generated order, so `search_symbols` and the editor give the same first answer by construction: `WSC` lists the generated `WebServerConfig` first, and `Conf` lists the generated `Config` before `ConfigBlueprint` and `ConfigTest`.
+The hand-written-before-generated order is gone from the search: `Cal` lists `Callee`, which both others use, then the generated `Call`, then `Caller`.
+
+A capped answer can now list a generated type where it used to list a hand-written one that matches as well: `Cal` capped at two lists `Callee` and `Call`, not `Caller`; references and callers still list the project's own sources first.
+
+Not covered: a type the shards add for a name several modules declare is appended after the editor's merged list, so it keeps that place on a tie.
+
+### Regression targets
+
+- `LatheEngineNavigationTest.searchSymbols_initialsMatchEqually_shorterGeneratedNameFirst`
+- `LatheEngineNavigationTest.searchSymbols_generatedExactMatch_listedBeforeHandWrittenPartialMatches`
 
 ---
 

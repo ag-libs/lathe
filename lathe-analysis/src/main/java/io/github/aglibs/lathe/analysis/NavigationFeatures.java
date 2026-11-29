@@ -100,16 +100,18 @@ public final class NavigationFeatures {
     }
 
     final Cursor cur = at.get();
-    final VariableElement param =
-        CursorElements.parameterElementAt(
+    final CursorElements.ArgumentParameter argument =
+        CursorElements.argumentParameterAt(
             cur.analysis().trees(), cur.analysis().types(), cur.path());
-    if (param != null) {
+    if (argument != null) {
+      final VariableElement param = argument.parameter();
       final var callee = (ExecutableElement) param.getEnclosingElement();
       final int index = callee.getParameters().indexOf(param);
       final List<String> paramNames = parser.resolveParamNames(callee, request.allSourceRoots());
       final var fmt = new TypeDisplayFormatter(cur.analysis().types());
       final String label =
           HoverFormatter.formatParam(
+              argument.type(),
               param,
               fmt,
               paramNames,
@@ -119,6 +121,17 @@ public final class NavigationFeatures {
       return new Hover(new MarkupContent("markdown", "```java\n%s\n```".formatted(label)));
     }
 
+    return describe(cur, request, t);
+  }
+
+  // The element at the cursor itself, with no argument hint: what an agent asking about a named
+  // symbol is answered, the symbol definition resolves.
+  public Hover describe(final SourceFeatureRequest request) {
+    final var t = Stopwatch.start();
+    return session.cursor(request).map(cur -> describe(cur, request, t)).orElse(null);
+  }
+
+  private Hover describe(final Cursor cur, final SourceFeatureRequest request, final Stopwatch t) {
     final Element element = elementForNavigation(cur);
     final TypeMirror type =
         cur.path() != null ? cur.analysis().trees().getTypeMirror(cur.path()) : null;

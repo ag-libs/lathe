@@ -1,5 +1,6 @@
 package io.github.aglibs.lathe.server;
 
+import static io.github.aglibs.lathe.analysis.Positions.offsetToPosition;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -111,6 +112,31 @@ class LatheEngineVerifyTest extends LatheEngineTestBase {
         .anySatisfy(loc -> assertThat(loc.uri()).endsWith("EnGreeter.java"));
     assertThat(field.family()).isEqualTo(Family.NONE);
     assertThat(field.overrides()).isEmpty();
+  }
+
+  // At an argument the signature is the symbol's, whose uses the impact counts, not the
+  // parameter it binds to.
+  @Test
+  void analyzeChange_argumentOfACall_signatureIsTheSymbols() throws Exception {
+    final String source =
+        """
+        package com.example;
+        class Calls {
+          void use(String owner) {
+            save(owner);
+          }
+          static void save(Object entity) {}
+        }
+        """;
+    final Path file = TestCompiler.writeModuleSource(tmp, "com/example/Calls.java", source);
+    compileIntoMirror(file);
+    engine = new LatheEngine(tmp);
+    final var pos = offsetToPosition(source, source.indexOf("save(owner") + "save(".length());
+
+    final LatheChangeImpact impact =
+        engine.analyzeChange(file, pos.getLine(), pos.getCharacter(), 50).value();
+
+    assertThat(impact.signature()).contains("String owner").doesNotContain("entity");
   }
 
   // The family lists show the first maxResults members; their counts are of all.

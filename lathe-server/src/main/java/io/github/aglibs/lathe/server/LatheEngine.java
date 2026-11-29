@@ -115,11 +115,10 @@ public final class LatheEngine {
   // As long as an unused module session is kept, so a pause finds them released.
   private static final long IDLE_SCAN_PAUSE_MS = 5 * 60 * 1000;
   private static final int TEST_CLASS_CANDIDATES = 20;
-  // A JDK type in a package its module does not export to everyone: listed last.
-  private static final int JDK_INTERNAL_RANK = 3;
   private static final int REACTOR_RANK = 0;
-  // The reactor's generated types: with its hand-written ones a tier, after them on a tie.
-  private static final int GENERATED_RANK = 1;
+  private static final int EXTERNAL_RANK = 1;
+  // A JDK type in a package its module does not export to everyone: listed last.
+  private static final int JDK_INTERNAL_RANK = 2;
   private static final int LISTED_MENTIONS = 20;
   private static final Set<String> JDK_PACKAGES =
       systemPackages(descriptor -> descriptor.packages().stream());
@@ -649,7 +648,7 @@ public final class LatheEngine {
                 column,
                 true,
                 (session, uri, pos, cancel, progress) ->
-                    session.features().hoverFuture(uri, pos, cancel)))
+                    session.features().describeFuture(uri, pos, cancel)))
         .map(LatheEngine::hoverText);
   }
 
@@ -731,9 +730,12 @@ public final class LatheEngine {
   // The located hits by rank, as IntelliJ ranks them: the type the query names first, in its case
   // before ignoring it; then the reactor's types before the JDK's and dependencies', and within
   // each how well the name matches (MC-113: Helidon's generated ListenerConfig is its public API,
-  // not to be listed after every hand-written type that matches worse); a hand-written type before
-  // a generated one that matches as well. The sourceless hits, which have no file, go after the
-  // located ones among the dependencies' types, and JDK internals last, a named one too (MC-110).
+  // not to be listed after every hand-written type that matches worse); then, as the sort keeps
+  // it, the editor's search order: top-level types first, then the type index's ranking (usage,
+  // then the shorter name), so Helidon's WSC lists its generated WebServerConfig first, as the
+  // editor does, not after every hand-written type whose humps match as well. The sourceless hits,
+  // which have no file, go after the located ones among
+  // the dependencies' types, and JDK internals last, a named one too (MC-110).
   // Lazy, so only the hits kept read their snippet.
   private Stream<LatheSymbol> ranked(final String query, final SymbolHits hits) {
     final String simpleQuery = query.substring(query.lastIndexOf('.') + 1);
@@ -753,12 +755,11 @@ public final class LatheEngine {
         hits.located().stream()
             .sorted(
                 Comparator.comparingInt((SymbolInformation symbol) -> named.get(symbol))
-                    .thenComparingInt(symbol -> tier(ranks.get(symbol)))
+                    .thenComparingInt(ranks::get)
                     .thenComparing(
                         Comparator.comparingInt(
                                 (SymbolInformation symbol) -> degrees.get(symbol.getName()))
-                            .reversed())
-                    .thenComparingInt(ranks::get))
+                            .reversed()))
             .toList();
     return Stream.of(
             located.stream()
@@ -788,11 +789,6 @@ public final class LatheEngine {
     return ignoringCase ? 1 : 2;
   }
 
-  // A search ranks the reactor's hand-written and generated types as one tier.
-  private static int tier(final int rank) {
-    return rank == GENERATED_RANK ? REACTOR_RANK : rank;
-  }
-
   // A search's hits with a file, and those in dependencies without sources, which have none.
   private record SymbolHits(List<SymbolInformation> located, List<SourcelessSymbol> sourceless) {
     SymbolHits {
@@ -819,15 +815,13 @@ public final class LatheEngine {
         : "%s.%s".formatted(container, symbol.getName());
   }
 
-  // The reactor's hand-written types, then its generated ones, then the JDK's and dependencies',
-  // then JDK internals: hidden from a plain project, but one that adds exports (an annotation
-  // processor, a javac plugin) uses them. The reactor's two are one tier in a search, this order
-  // breaking a tie in how well their names match.
+  // The reactor's types, hand-written and generated alike, then the JDK's and dependencies', then
+  // JDK internals: hidden from a plain project, but one that adds exports (an annotation processor,
+  // a javac plugin) uses them.
   private int rank(final SymbolInformation symbol) {
     return switch (origin(LatheUri.toPath(symbol.getLocation().getUri()))) {
-      case REACTOR -> REACTOR_RANK;
-      case GENERATED -> GENERATED_RANK;
-      case EXTERNAL -> jdkInternal(symbol.getContainerName()) ? JDK_INTERNAL_RANK : 2;
+      case REACTOR, GENERATED -> REACTOR_RANK;
+      case EXTERNAL -> jdkInternal(symbol.getContainerName()) ? JDK_INTERNAL_RANK : EXTERNAL_RANK;
     };
   }
 
@@ -1624,7 +1618,7 @@ public final class LatheEngine {
                 (session, uri, pos, cancel, progress) ->
                     session
                         .features()
-                        .hoverFuture(uri, pos, cancel)
+                        .describeFuture(uri, pos, cancel)
                         .thenCompose(
                             hover ->
                                 session

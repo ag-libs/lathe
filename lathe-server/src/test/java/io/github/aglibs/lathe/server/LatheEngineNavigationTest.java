@@ -558,8 +558,8 @@ class LatheEngineNavigationTest extends LatheEngineTestBase {
   }
 
   // A capped answer keeps what the agent edits: the project's own sources come before generated
-  // ones, though a generated file's path sorts first and its type's name matches exactly, in
-  // references, calls and types.
+  // ones, though a generated file's path sorts first, in references and calls. A symbol search
+  // lists an equal match in the editor's order instead.
   @Test
   void referencesAndCallers_handWrittenBeforeGenerated_cappedToTheHandWritten() throws Exception {
     final GreetFixture fx = greetFixture();
@@ -603,8 +603,9 @@ class LatheEngineNavigationTest extends LatheEngineTestBase {
         .containsOnly(LatheLocation.Origin.REACTOR);
     assertThat(callers.calls()).extracting(call -> call.name()).containsExactly("run", "help");
     assertThat(engine.searchSymbols("Cal", SymbolScope.REACTOR, 50).value())
+        .as("an equal match in the editor's order: the used type, then the shorter name")
         .extracting(LatheSymbol::name)
-        .containsExactly("Callee", "Caller", "Call");
+        .containsExactly("Callee", "Call", "Caller");
     assertThat(engine.searchSymbols("Call", SymbolScope.REACTOR, 50).value())
         .as("the type the query names comes first, generated or not (MC-110)")
         .extracting(LatheSymbol::name)
@@ -869,6 +870,30 @@ class LatheEngineNavigationTest extends LatheEngineTestBase {
     }
   }
 
+  // The editor's hover hints at the parameter an argument binds to; an agent naming the symbol
+  // is answered with the symbol, as definition resolves it.
+  @Test
+  void describe_argumentOfACall_describesTheSymbolNotTheCalleesParameter() throws Exception {
+    final String source =
+        """
+        package com.example;
+        class Calls {
+          void use(String owner) {
+            save(owner);
+          }
+          static void save(Object entity) {}
+        }
+        """;
+    final Path file = TestCompiler.writeModuleSource(tmp, "com/example/Calls.java", source);
+    compileIntoMirror(file);
+    engine = new LatheEngine(tmp);
+    final var pos = offsetToPosition(source, source.indexOf("save(owner") + "save(".length());
+
+    assertThat(engine.describe(file, pos.getLine(), pos.getCharacter()).value())
+        .contains("String owner")
+        .doesNotContain("entity");
+  }
+
   @Test
   void describe_method_returnsSignatureMarkdown() throws Exception {
     final GreetFixture fx = greetFixture();
@@ -1092,7 +1117,7 @@ class LatheEngineNavigationTest extends LatheEngineTestBase {
   }
 
   // MC-110: a generated type the query names comes before hand-written ones that only start with
-  // it, as Helidon's generated ListenerConfig before its blueprint; the origin order ranks the
+  // it, as Helidon's generated ListenerConfig before its blueprint; the editor's order ranks the
   // rest.
   @Test
   void searchSymbols_generatedExactMatch_listedBeforeHandWrittenPartialMatches() throws Exception {
@@ -1137,10 +1162,43 @@ class LatheEngineNavigationTest extends LatheEngineTestBase {
         .extracting(LatheSymbol::name)
         .startsWith("Builder");
     assertThat(engine.searchSymbols("Conf", SymbolScope.REACTOR, 50).value())
-        .as("no exact match: hand-written first")
+        .as("no exact match: the editor's order, generated or not")
         .extracting(LatheSymbol::name)
-        .containsExactlyInAnyOrder("ConfigBlueprint", "ConfigTest", "Config")
-        .endsWith("Config");
+        .containsExactly("Config", "ConfigBlueprint", "ConfigTest");
+  }
+
+  // Names whose humps match equally keep the editor's search order, the shorter name first, so a
+  // generated type is not listed after every hand-written one.
+  @Test
+  void searchSymbols_initialsMatchEqually_shorterGeneratedNameFirst() throws Exception {
+    final Path support =
+        TestCompiler.writeModuleSource(
+            tmp,
+            "com/example/WebServerConfigSupport.java",
+            "package com.example; class WebServerConfigSupport {}");
+    final Path client =
+        TestCompiler.writeModuleSource(
+            tmp,
+            "com/example/WebSocketClientListener.java",
+            "package com.example; class WebSocketClientListener {}");
+    TestCompiler.writeModuleParams(
+        tmp,
+        "module",
+        tmp.resolve("module/src/main/java"),
+        tmp.resolve("module/target/generated-sources/annotations"));
+    final Path generated =
+        TestCompiler.writeAt(
+            tmp.resolve(".lathe/module")
+                .resolve(LatheLayout.generatedSourcesDir("classes"))
+                .resolve("com/example/WebServerConfig.java"),
+            "package com.example; public interface WebServerConfig {}",
+            1_000L);
+    compileIntoMirror(support, client, generated);
+    engine = new LatheEngine(tmp);
+
+    assertThat(engine.searchSymbols("WSC", SymbolScope.REACTOR, 50).value())
+        .extracting(LatheSymbol::name)
+        .containsExactly("WebServerConfig", "WebServerConfigSupport", "WebSocketClientListener");
   }
 
   // MC-113: a name equal to the query but for case is the type it names, generated or not.
