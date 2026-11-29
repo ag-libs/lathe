@@ -72,6 +72,9 @@ Surefire starts its test JVM and writes the launch that the editor will use to r
 On JUnit 5.10 and later, tests appear as skipped.
 With older JUnit, capture filters out the tests.
 If the build then fails because `failIfNoTests` is enabled, add `-DfailIfNoTests=false`.
+If your build uses the Maven build cache extension, add `-Dmaven.build.cache.enabled=false`.
+Otherwise the cache stores this run, whose tests were skipped, and the next `mvn verify` restores it and skips the tests; modules restored from the cache also skip the compilation Lathe needs to observe.
+Fix any compile errors before this build: one that stops at a compile error does not write the launchers or the sync script, so Lathe is not set up until a build compiles.
 [Test capture](test-capture.md#capture-without-running-tests)
 
 Open a source file in your [editor](../../README.md#editors).
@@ -88,8 +91,6 @@ Exclude the directory from checks that scan the entire project tree.
 [Troubleshooting](troubleshooting.md#build-checks-and-compiler-settings)
 You can use the Maven Daemon (`mvnd`) in place of `mvn`.
 After upgrading Lathe, run `mvnd --stop` so the daemon loads the new extension.
-If your build uses the Maven build cache extension, pass `-Dmaven.build.cache.enabled=false` for capture.
-Modules restored from that cache skip the compilation Lathe needs to observe.
 
 ## What Lathe needs in the build
 

@@ -71,6 +71,9 @@ mvn clean test -Dlathe.capture.only=true
 ```
 
 In Windows PowerShell, quote the property: `mvn clean test '-Dlathe.capture.only=true'`.
+If the project uses the Maven build cache extension, add `-Dmaven.build.cache.enabled=false`.
+Otherwise the cache stores this run, whose tests were skipped, and your next build restores it and skips the tests too.
+Fix any compile errors first: a build that stops at one does not finish setting Lathe up.
 
 [Maven guide](docs/guide/maven.md)
 

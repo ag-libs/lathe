@@ -17,6 +17,7 @@ mvn test -Dlathe.capture.only=true                        # Maven
 ```
 
 In Windows PowerShell, quote the property: `'-Dlathe.capture.only=true'` or `'-Plathe.capture.only=true'`.
+On Maven with the build cache extension, add `-Dmaven.build.cache.enabled=false`, or the cache stores the capture-only run and the next build skips its tests.
 
 Each module with supported tests starts a test JVM so Lathe can record its launch.
 JUnit 5.10 and later reports the selected tests as skipped.
