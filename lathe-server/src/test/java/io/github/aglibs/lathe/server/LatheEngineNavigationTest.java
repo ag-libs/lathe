@@ -2,6 +2,7 @@ package io.github.aglibs.lathe.server;
 
 import static io.github.aglibs.lathe.analysis.Positions.offsetToPosition;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import io.github.aglibs.lathe.analysis.testing.SampleFixture;
@@ -1431,6 +1432,64 @@ class LatheEngineNavigationTest extends LatheEngineTestBase {
                 .value()
                 .total())
         .isEqualTo(before + 1);
+  }
+
+  // `this(…)` and `super(…)` are keywords that name a constructor: definition and describe answer
+  // there, as the editor does. Another keyword is still no name, and the tools that search for
+  // the word outside the synced roots (references, rename) still refuse them.
+  @Test
+  void definitionAndDescribe_explicitConstructorCall_resolveTheConstructor() throws Exception {
+    final String source =
+        """
+        package com.example;
+        class Base {
+          Base(String name) {}
+        }
+        class Server extends Base {
+          Server() {
+            this(8080);
+          }
+          int port;
+          Server(int port) {
+            super("server");
+            this.port = port;
+          }
+        }
+        """;
+    final Path file = TestCompiler.writeModuleSource(tmp, "com/example/Server.java", source);
+    compileIntoMirror(file);
+    engine = new LatheEngine(tmp);
+    final var thisCall = positionOf(source, "this(8080)");
+    final var superCall = positionOf(source, "super(\"server\")");
+
+    assertThat(
+            engine.definition(file, thisCall.getLine(), thisCall.getCharacter()).value().targets())
+        .singleElement()
+        .satisfies(location -> assertThat(location.line()).isEqualTo(9));
+    assertThat(engine.describe(file, thisCall.getLine(), thisCall.getCharacter()).value())
+        .contains("Server(int port)");
+    assertThat(
+            engine
+                .definition(file, superCall.getLine(), superCall.getCharacter())
+                .value()
+                .targets())
+        .singleElement()
+        .satisfies(location -> assertThat(location.line()).isEqualTo(2));
+    assertThat(engine.describe(file, superCall.getLine(), superCall.getCharacter()).value())
+        .contains("Base(String name)");
+    final var thisRead = positionOf(source, "this.port");
+    assertThat(engine.describe(file, thisRead.getLine(), thisRead.getCharacter()).value())
+        .as("this in this.port")
+        .contains("Server this");
+    assertThat(onName(file, 4, 0)).as("the keyword class").isFalse();
+    assertThatThrownBy(
+            () -> engine.rename(file, thisCall.getLine(), thisCall.getCharacter(), "that"))
+        .isInstanceOf(LatheEngine.NotOnName.class);
+    assertThatThrownBy(
+            () ->
+                engine.references(
+                    file, thisCall.getLine(), thisCall.getCharacter(), 50, ANY_ACCESS))
+        .isInstanceOf(LatheEngine.NotOnName.class);
   }
 
   // Whether a position tool answers at a position, rather than refusing it as not on a name.

@@ -2224,35 +2224,6 @@ In `LauncherTest` and `LatheEngineRunTest`: the editor transcript still shows `n
 
 ---
 
-## MC-116 — `get_definition` and `describe_symbol` refuse a `this(…)` or `super(…)` constructor call
-
-**Status: accepted** (triaged 2026-11-29: an editor/agent mismatch with a one-line cause)
-
-**Kind: bug**
-
-**Value: low — Size: S**
-
-**Affects: MCP position tools on an explicit constructor invocation.**
-
-Found by the exploratory round on Helidon (2026-11-29, `0.1.0-SNAPSHOT` labelled `69c3ddc`).
-
-### Observed behaviour
-
-On `LoomServer.java:80`, `this(WebServerConfig.builder()`, `get_definition {line: 80, column: 9}` answers "Line 80 has no symbol at column 9 … the position must be on a name", and `{symbol: "this"}` answers "no symbol named 'this'".
-The editor's definition at the same place goes to `LoomServer(WebServerConfig serverConfig)` at line 85, and hover shows it.
-`LatheEngine.wordAt` rejects any Java keyword before javac is asked, and `nameColumns` finds no `this` to try.
-
-### Expected
-
-`this` and `super` followed by `(` are accepted as names: javac models them as identifiers naming the constructor, and `DeclarationNames.onName` already takes them.
-Other keywords stay refused.
-
-### Regression targets
-
-None yet.
-
----
-
 ## MC-118 — Smaller answer defects from the 2026-11-29 exploratory round
 
 **Status: deferred** (triaged 2026-11-29: low; no answer is wrong enough to fix before the release)

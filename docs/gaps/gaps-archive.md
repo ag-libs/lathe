@@ -16934,6 +16934,43 @@ Not covered: a local class (`Outer$1Local`), whose binary name keeps its counter
 
 ---
 
+## MC-116 — `get_definition` and `describe_symbol` refuse a `this(…)` or `super(…)` constructor call — done
+
+**Status: done** (2026-11-29; triaged 2026-11-29: an editor/agent mismatch with a one-line cause)
+
+**Kind: bug**
+
+**Value: low — Size: S**
+
+**Affects: MCP position tools on an explicit constructor invocation.**
+
+Found by the exploratory round on Helidon (2026-11-29, `0.1.0-SNAPSHOT` labelled `69c3ddc`).
+
+### Observed behaviour
+
+On `LoomServer.java:80`, `this(WebServerConfig.builder()`, `get_definition {line: 80, column: 9}` answers "Line 80 has no symbol at column 9 … the position must be on a name", and `{symbol: "this"}` answers "no symbol named 'this'".
+The editor's definition at the same place goes to `LoomServer(WebServerConfig serverConfig)` at line 85, and hover shows it.
+`LatheEngine.wordAt` rejects any Java keyword before javac is asked, and `nameColumns` finds no `this` to try.
+
+### Expected
+
+`this` and `super` followed by `(` are accepted as names: javac models them as identifiers naming the constructor, and `DeclarationNames.onName` already takes them.
+Other keywords stay refused.
+
+### Resolution
+
+`LatheEngine.requireWord`, the text check before javac's, lets `this` and `super` through for `get_definition` and `describe_symbol`, and javac's own check (`DeclarationNames.onName`, an identifier) decides, as for any name: `get_definition` on `this(8080)` goes to the constructor it invokes, and `describe_symbol` shows it; `this` in `this.port` describes as `Server this`.
+Other keywords stay refused, and so do `this` and `super` in the other position tools: `find_references`, `analyze_change` and `rename_symbol` also search the files outside the synced roots for the word at the position, which would find no uses of `this` and say so as if there were none.
+
+Not covered: `find_references` on `this(…)`; an agent asks at the constructor's name instead.
+
+### Regression targets
+
+- `LatheEngineNavigationTest.definitionAndDescribe_explicitConstructorCall_resolveTheConstructor`
+- `LatheMcpToolsTest.describeSymbol_namedThisOfAConstructorCall_reachesJavac_referencesRefuse`
+
+---
+
 ## MC-115 — `describe_symbol` on an argument describes the callee's parameter, not the symbol named — done
 
 **Status: done** (2026-11-29; triaged 2026-11-29: a wrong answer for the symbol the agent names; the fix sits beside EG-132's)
