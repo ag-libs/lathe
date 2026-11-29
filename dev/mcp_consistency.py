@@ -11,6 +11,9 @@ LOCATION = re.compile(r"(\S+\.java):(\d+)(?::(\d+))?(?: \[(\w+)\])?: ?(.*)$")
 # A kind may be two words ("enum constant"); a name is one.
 OUTLINE_ITEM = re.compile(r"^( *)(.+?) (\S+)  (\d+):(\d+): ")
 SERVER_LOG_FAILURE = "see the server log"
+# Where an answer's own rows end: the notes after it list files no search read, which are no rows of
+# the answer (a find_references file outside every synced source root, a Kotlin caller).
+NOT_CHECKED = "Not checked — "
 TEST_TREE = "/src/test/"
 
 
@@ -20,10 +23,19 @@ def first(text):
     return lines[0][:110] if lines else "(empty)"
 
 
+def answer_lines(text):
+    """The answer's lines before its first "Not checked" note."""
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith(NOT_CHECKED):
+            return lines[:i]
+    return lines
+
+
 def locations(text):
-    """(path, line, snippet) of every location line, in answer order."""
+    """(path, line, snippet) of every location line of the answer, in answer order."""
     found = []
-    for line in text.splitlines():
+    for line in answer_lines(text):
         m = LOCATION.search(line)
         if m:
             found.append((m.group(1), int(m.group(2)), m.group(5).strip()))
@@ -31,9 +43,10 @@ def locations(text):
 
 
 def positions(text):
-    """(path, line, column) of every location line, in answer order; column None when missing."""
+    """(path, line, column) of every location line of the answer, in answer order; column None when
+    missing."""
     return [(m.group(1), int(m.group(2)), int(m.group(3)) if m.group(3) else None)
-            for m in map(LOCATION.search, text.splitlines()) if m]
+            for m in map(LOCATION.search, answer_lines(text)) if m]
 
 
 def count(text):
@@ -194,7 +207,7 @@ def list_shape(b, ws: Path, text, label, duplicates_known=None, grouped_known=No
     """A location list has no duplicate rows and keeps each module's rows together."""
     rows = locations(text)
     # The whole row, column included: two hits on one line differ only by it.
-    keys = [line for line in text.splitlines() if LOCATION.search(line)]
+    keys = [line for line in answer_lines(text) if LOCATION.search(line)]
     duplicates = len(keys) - len(set(keys))
     b.check("%s: no duplicate rows" % label, duplicates == 0, "%d duplicate(s) in %d row(s)" % (duplicates, len(rows)),
             known=duplicates_known)
