@@ -16,6 +16,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.IntStream;
@@ -40,7 +41,8 @@ final class OutsideSources {
       final Path root,
       final List<Path> sourceRoots,
       final List<Path> buildDirs,
-      final String name) {
+      final String name,
+      final BooleanSupplier stopped) {
     final Set<Path> synced =
         Set.copyOf(Stream.concat(sourceRoots.stream(), buildDirs.stream()).toList());
     final var found = new ArrayList<Location>();
@@ -52,6 +54,10 @@ final class OutsideSources {
                   @Override
                   public FileVisitResult preVisitDirectory(
                       final Path dir, final BasicFileAttributes attrs) {
+                    if (stopped.getAsBoolean()) {
+                      return FileVisitResult.TERMINATE;
+                    }
+
                     return dir.equals(root) || !skipped(dir, synced)
                         ? FileVisitResult.CONTINUE
                         : FileVisitResult.SKIP_SUBTREE;
@@ -60,6 +66,10 @@ final class OutsideSources {
                   @Override
                   public FileVisitResult visitFile(
                       final Path file, final BasicFileAttributes attrs) {
+                    if (stopped.getAsBoolean()) {
+                      return FileVisitResult.TERMINATE;
+                    }
+
                     if (!FileUtil.isJavaFile(file) || !Files.isReadable(file)) {
                       return FileVisitResult.CONTINUE;
                     }
@@ -82,6 +92,33 @@ final class OutsideSources {
                   }
                 }));
     return found.stream().sorted(Comparator.comparing(Location::getUri)).toList();
+  }
+
+  // The files of found that also name one of the types. A member's word alone (text, get) is in
+  // countless files that never use it; a caller names the member's type, or a type it overrides,
+  // unless it reaches the member through a chain of calls, which no text search tells from noise.
+  // No types: every file, as for a type, whose word is its own name.
+  static List<Location> namingAny(final List<Location> found, final Set<String> types) {
+    if (types.isEmpty()) {
+      return found;
+    }
+
+    return found.stream().filter(location -> namesAny(location, types)).toList();
+  }
+
+  // A file the walk read and a build has since deleted or locked names nothing: the list is advice.
+  private static boolean namesAny(final Location location, final Set<String> types) {
+    final Path file = LatheUri.toPath(location.getUri());
+    final String text;
+    try {
+      text = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+    } catch (final IOException e) {
+      LOG.log(Level.WARNING, e, () -> "[outside] %s not searched".formatted(file));
+      return false;
+    }
+
+    return types.stream()
+        .anyMatch(type -> TextMentions.wordStarts(text, type).findAny().isPresent());
   }
 
   private static boolean skipped(final Path dir, final Set<Path> synced) {

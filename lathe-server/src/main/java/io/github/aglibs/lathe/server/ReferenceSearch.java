@@ -98,10 +98,23 @@ final class ReferenceSearch {
       final boolean includeDeclaration,
       final CancelChecker cancelChecker,
       final ProgressReporter.Task progress) {
+    return targetedReferencesFuture(uri, pos, includeDeclaration, cancelChecker, progress)
+        .thenApply(TargetedReferences::matches);
+  }
+
+  // The references with the target the cursor names, null when it names none: what an answer
+  // needs about the symbol (whether only its file can use it, the type declaring it) without
+  // resolving it a second time.
+  CompletableFuture<TargetedReferences> targetedReferencesFuture(
+      final String uri,
+      final Position pos,
+      final boolean includeDeclaration,
+      final CancelChecker cancelChecker,
+      final ProgressReporter.Task progress) {
     cancelChecker.checkCanceled();
     final Optional<FeatureRouter.OpenRoute> route = router.openRoute(uri);
     if (route.isEmpty()) {
-      return CompletableFuture.completedFuture(List.of());
+      return CompletableFuture.completedFuture(TargetedReferences.NONE);
     }
 
     final OpenDocument openFile = route.get().doc();
@@ -111,14 +124,17 @@ final class ReferenceSearch {
 
     final var t = Stopwatch.start();
     final var targetName = new AtomicReference<String>();
+    final var resolved = new AtomicReference<ReferenceTarget>();
     return cursorWorker
         .submit(session -> session.references().resolveTarget(request), cancelChecker)
         .thenCompose(
             target -> {
               cancelChecker.checkCanceled();
               if (target == null) {
-                return CompletableFuture.completedFuture(List.of());
+                return CompletableFuture.completedFuture(List.<ReferenceMatch>of());
               }
+
+              resolved.set(target);
 
               return referenceSearchTarget(cursorWorker, request, target, cancelChecker)
                   .thenCompose(
@@ -162,7 +178,7 @@ final class ReferenceSearch {
                         "[references] %s %dms target=%s hits=%d"
                             .formatted(uri, t.elapsedMs(), name, matches.size()));
               }
-              return matches;
+              return new TargetedReferences(matches, resolved.get());
             })
         .exceptionally(
             ex -> {
@@ -950,22 +966,15 @@ final class ReferenceSearch {
         target != null && target.isType() ? Family.TYPE : Family.NONE, List.of());
   }
 
-  // Whether only the symbol's own file can use it: a local, a parameter, a private member.
-  CompletableFuture<Boolean> fileScopedFuture(final String uri, final Position pos) {
-    final Optional<FeatureRouter.OpenRoute> route = router.openRoute(uri);
-    if (route.isEmpty()) {
-      return CompletableFuture.completedFuture(false);
+  // A search's matches and the target it searched for, null when the cursor names none.
+  record TargetedReferences(List<ReferenceMatch> matches, ReferenceTarget target) {
+
+    static final TargetedReferences NONE = new TargetedReferences(List.of(), null);
+
+    TargetedReferences {
+      ValidCheck.check().notNull(matches, "matches").validate();
+      matches = List.copyOf(matches);
     }
-
-    final var request = router.featureRequest(route.get().doc(), pos);
-    return route
-        .get()
-        .worker()
-        .submit(session -> fileScoped(session.references().resolveTarget(request)));
-  }
-
-  private static boolean fileScoped(final ReferenceTarget target) {
-    return target != null && target.scope() == ReferenceTarget.SearchScope.DECLARING_FILE;
   }
 
   record SymbolFamily(Family family, List<String> overrides) {
