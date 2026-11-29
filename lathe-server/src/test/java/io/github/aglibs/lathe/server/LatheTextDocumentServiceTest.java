@@ -821,6 +821,46 @@ class LatheTextDocumentServiceTest extends ServiceTestBase {
                 .formatted(LatheLayout.captureTestsCommand("app")));
   }
 
+  // On JUnit 4 without the vintage engine the sync runs the whole suite and captures nothing. The
+  // synced path may lack an engine the test runtime has (Gradle's testRuntimeOnly), so that is a
+  // hint after the sync, given only where JUnit 4 is on the path and no JUnit Platform is.
+  @Test
+  void runTestFuture_testPathWithJUnit4AndNoPlatform_addsTheVintageEngineHint() throws Exception {
+    writeManifest();
+    final Path sourceRoot = tmp.resolve("app/src/test/java");
+    final Path repository = tmp.resolve("repository");
+    final Path junit4 = repository.resolve("junit-4.13.2.jar");
+    final Path commons = repository.resolve("junit-platform-commons-1.13.4.jar");
+    final Path standalone = repository.resolve("junit-platform-console-standalone-1.13.4.jar");
+    final var syncRemedy =
+        "no captured test launch for app; run `%s` to capture it"
+            .formatted(LatheLayout.captureTestsCommand("app"));
+    TestCompiler.writeTestPathParams(tmp, MODULE, sourceRoot, List.of(junit4), List.of());
+    host.initialize(tmp);
+
+    assertThat(blockedReasons("com.example.FooTest"))
+        .singleElement()
+        .asString()
+        .startsWith(syncRemedy + ". Its test path has JUnit 4 but no JUnit Platform")
+        .contains("org.junit.vintage:junit-vintage-engine");
+
+    final Map<String, List<List<Path>>> platformPaths =
+        Map.of(
+            "the platform beside JUnit 4", List.of(List.of(junit4, commons), List.of()),
+            "on the module path (JPMS)", List.of(List.of(), List.of(junit4, commons)),
+            "the all-in-one launcher", List.of(List.of(junit4, standalone), List.of()),
+            "no JUnit 4 (TestNG, say)", List.of(List.of(), List.of()));
+    for (final Map.Entry<String, List<List<Path>>> paths : platformPaths.entrySet()) {
+      TestCompiler.writeTestPathParams(
+          tmp, MODULE, sourceRoot, paths.getValue().get(0), paths.getValue().get(1));
+      host.initialize(tmp);
+
+      assertThat(blockedReasons("com.example.FooTest"))
+          .as(paths.getKey())
+          .containsExactly(syncRemedy);
+    }
+  }
+
   // The module at the reactor root reads as "." and adds no module to the command.
   @Test
   void runTestFuture_rootModuleWithoutACapturedLaunch_namesItAsDot() throws Exception {
