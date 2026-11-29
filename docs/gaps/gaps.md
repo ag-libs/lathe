@@ -722,9 +722,11 @@ None yet.
 
 ## EG-132 — Hover on a name declared inside a lambda argument shows the callee's parameter
 
-**Status: documented**
+**Status: accepted** (triaged 2026-11-29: a wrong hover in every lambda passed to a call, hit daily in stream and builder code)
 
 **Kind: bug**
+
+**Value: high — Size: S**
 
 **Affects: hover in every editor, and MCP `describe_symbol`, inside any lambda passed to a call (`forEach`, `map`, `ifPresent`, builder `update(it -> …)`).**
 
@@ -2265,9 +2267,11 @@ In `LauncherTest` and `LatheEngineRunTest`: the editor transcript still shows `n
 
 ## MC-115 — `describe_symbol` on an argument describes the callee's parameter, not the symbol named
 
-**Status: documented**
+**Status: accepted** (triaged 2026-11-29: a wrong answer for the symbol the agent names; the fix sits beside EG-132's)
 
 **Kind: bug**
+
+**Value: medium — Size: S**
 
 **Affects: MCP `describe_symbol` at any call argument.**
 
@@ -2293,9 +2297,11 @@ None yet.
 
 ## MC-116 — `get_definition` and `describe_symbol` refuse a `this(…)` or `super(…)` constructor call
 
-**Status: documented**
+**Status: accepted** (triaged 2026-11-29: an editor/agent mismatch with a one-line cause)
 
 **Kind: bug**
+
+**Value: low — Size: S**
 
 **Affects: MCP position tools on an explicit constructor invocation.**
 
@@ -2320,9 +2326,11 @@ None yet.
 
 ## MC-117 — `search_symbols` lists a type its initials name far below where the editor lists it
 
-**Status: documented**
+**Status: accepted** (triaged 2026-11-29: an agent is handed a different first answer than the editor, which MC-113 set out to end)
 
 **Kind: bug**
+
+**Value: medium — Size: S–M**
 
 **Affects: MCP `search_symbols` for an initials query matching many reactor types.**
 
@@ -2347,7 +2355,7 @@ None yet.
 
 ## MC-118 — Smaller answer defects from the 2026-11-29 exploratory round
 
-**Status: documented**
+**Status: deferred** (triaged 2026-11-29: low; no answer is wrong enough to fix before the release)
 
 **Kind: bug**
 
