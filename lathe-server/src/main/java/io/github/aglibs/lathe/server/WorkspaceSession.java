@@ -437,6 +437,11 @@ final class WorkspaceSession {
     return result;
   }
 
+  int engineCompileCount() {
+    eventLoop.checkOnLoop();
+    return engineCompiles.size();
+  }
+
   private long moduleGeneration(final CompilerRoute route) {
     return route instanceof final CompilerRoute.Module module
         ? writePass.moduleGeneration(module.config().moduleDir())
@@ -499,6 +504,7 @@ final class WorkspaceSession {
 
     router.forget(uri);
     writeDiagnostics.remove(uri);
+    engineCompiles.remove(uri);
     state.registry().dropFromAllCaches(uri);
     publisher.publishEmpty(uri);
     state.candidateIndex().indexFromDisk(LatheUri.toPath(uri));
@@ -545,7 +551,12 @@ final class WorkspaceSession {
     final OpenDocument open = docs.get(uri);
     if (open != null) {
       ServerFiles.readIfPresent(source)
-          .ifPresent(content -> docs.put(uri, content, open.version()));
+          .ifPresent(
+              content -> {
+                docs.put(uri, content, open.version());
+                // Its compile was of the replaced snapshot, which it would keep alive unused.
+                engineCompiles.remove(uri);
+              });
     }
   }
 
@@ -900,6 +911,8 @@ final class WorkspaceSession {
     // What the last write reported came from the old build: the sync that changed the build also
     // compiled the sources, so no later write replaces it.
     writeDiagnostics.clear();
+    // Compiled against the old build, and each keeps a snapshot the refresh below replaces.
+    engineCompiles.clear();
     refreshOpenDocuments();
     // Not waited for, which would hold the loop behind a batch write: the old workers finish their
     // queued work and close, and a pass still writing through them ends before the next starts.
