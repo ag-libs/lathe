@@ -720,6 +720,45 @@ Only the project's formatter knows its rules: format the skeleton with it (`Form
 
 None yet.
 
+## EG-132 — Hover on a name declared inside a lambda argument shows the callee's parameter
+
+**Status: documented**
+
+**Kind: bug**
+
+**Affects: hover in every editor, and MCP `describe_symbol`, inside any lambda passed to a call (`forEach`, `map`, `ifPresent`, builder `update(it -> …)`).**
+
+Found by the exploratory round on Helidon (2026-11-29, `0.1.0-SNAPSHOT` labelled `69c3ddc`, Helidon at `27a692eb0d`).
+
+### Observed behaviour
+
+In `webserver/webserver`'s `LoomServer.java`, lines 109–110 (1-based) read `sockets.forEach((name, socketConfig) -> {` and `Router socketRouter = featureContext.router(name);`.
+Hover on the lambda parameter `socketConfig`, and on the local `socketRouter` where it is declared in the lambda's body, both show `BiConsumer<? super K, ? super V> action`: `Map.forEach`'s parameter, which the whole lambda is the argument for.
+Line 90's `update(it -> …)` shows `Consumer<B> consumer` on `it`, and line 432's `l ->` shows `Consumer<? super T> action`.
+Go to definition and find references at the same positions are right.
+
+`CursorElements.parameterElementAt`, the argument param-hint (EG-045, EG-046), walks up from the cursor to the nearest call and returns the callee's parameter for the argument the cursor sits in.
+The walk does not stop at a lambda, so a declaration anywhere in a lambda argument counts as "in the argument".
+The hint also shows the callee's declared type (`K`, `V`, `T`), not as seen from the receiver as signature help does since EG-131: `this.owners.save(owner)` in petclinic's `OwnerController` shows `S entity`.
+
+### Expected
+
+A lambda parameter or a local declared in a lambda's body hovers as itself (`ListenerConfig socketConfig`, `Router socketRouter`), as it does outside a lambda.
+The param-hint is for an expression that is the argument, not for the declarations inside it: the walk stops at a `LambdaExpressionTree`, and at a declaration (`VariableTree`, a class body).
+A plain argument keeps its hint, with the parameter type read from the receiver (`HoverFormatter.asSeenFrom`).
+
+### Probe
+
+```bash
+printf 'hover 108:33\nhover 109:20\n' | python3 dev/explore.py --workspace ~/git/helidon \
+  ~/git/helidon/webserver/webserver/src/main/java/io/helidon/webserver/LoomServer.java
+# Bug: both show `BiConsumer<? super K, ? super V> action`.
+```
+
+### Regression targets
+
+None yet.
+
 # Find References Gaps (FR)
 
 Active references and rename gaps.
@@ -2221,3 +2260,109 @@ Option values stay out of the warnings.
 
 None yet.
 In `LauncherTest` and `LatheEngineRunTest`: the editor transcript still shows `note: …` before the program's output; the final MCP result has the gate's notes, then the launch's, each once; and program stdout that starts with `note: ` does not become a note.
+
+---
+
+## MC-115 — `describe_symbol` on an argument describes the callee's parameter, not the symbol named
+
+**Status: documented**
+
+**Kind: bug**
+
+**Affects: MCP `describe_symbol` at any call argument.**
+
+Found by the exploratory round on Helidon and spring-petclinic (2026-11-29, `0.1.0-SNAPSHOT` labelled `69c3ddc`).
+
+### Observed behaviour
+
+`describe_symbol` shares hover's argument param-hint ([EG-132](#eg-132--hover-on-a-name-declared-inside-a-lambda-argument-shows-the-callees-parameter)).
+On petclinic's `OwnerController.java:84`, `this.owners.save(owner);`, `describe_symbol {symbol: "owner"}` answers `S entity`.
+In Helidon's `LoomServer.java:113–114`, `socketConfig` answers `ListenerConfig listenerConfig`, `socketRouter` answers `Router router`, and `name` answers `String socketName`.
+`get_definition` and `find_references` at the same positions go to the local variable, so the tools disagree about which symbol is there.
+
+### Expected
+
+An agent that names a symbol gets that symbol: `Owner owner`, the parameter of `processCreationForm`.
+The param-hint is an editor convenience, shown while the cursor sits on an argument; `describe_symbol` resolves the element as `get_definition` does.
+
+### Regression targets
+
+None yet.
+
+---
+
+## MC-116 — `get_definition` and `describe_symbol` refuse a `this(…)` or `super(…)` constructor call
+
+**Status: documented**
+
+**Kind: bug**
+
+**Affects: MCP position tools on an explicit constructor invocation.**
+
+Found by the exploratory round on Helidon (2026-11-29, `0.1.0-SNAPSHOT` labelled `69c3ddc`).
+
+### Observed behaviour
+
+On `LoomServer.java:80`, `this(WebServerConfig.builder()`, `get_definition {line: 80, column: 9}` answers "Line 80 has no symbol at column 9 … the position must be on a name", and `{symbol: "this"}` answers "no symbol named 'this'".
+The editor's definition at the same place goes to `LoomServer(WebServerConfig serverConfig)` at line 85, and hover shows it.
+`LatheEngine.wordAt` rejects any Java keyword before javac is asked, and `nameColumns` finds no `this` to try.
+
+### Expected
+
+`this` and `super` followed by `(` are accepted as names: javac models them as identifiers naming the constructor, and `DeclarationNames.onName` already takes them.
+Other keywords stay refused.
+
+### Regression targets
+
+None yet.
+
+---
+
+## MC-117 — `search_symbols` lists a type its initials name far below where the editor lists it
+
+**Status: documented**
+
+**Kind: bug**
+
+**Affects: MCP `search_symbols` for an initials query matching many reactor types.**
+
+Found by the exploratory round on Helidon (2026-11-29, `0.1.0-SNAPSHOT` labelled `69c3ddc`, Helidon at `27a692eb0d`).
+What [MC-113](gaps-archive.md#mc-113--search_symbols-ranks-a-generated-type-below-weaker-matches-when-the-query-is-lowercase-or-camelhumps--done) set out to end: the editor and an agent handed different first answers.
+
+### Observed behaviour
+
+`search_symbols {query: "WSC", scope: "reactor"}` lists the generated `WebServerConfig` 11th, after `WebServerConfigSupport`, `WebSocketClientListenerGenerator`, `WebServerCodegenTypes`, `WebServerConfigBlueprint`, `WebServerConfigTest` and five other `WebSocketClient…` types.
+The editor's `workspace/symbol` lists `WebServerConfig` first for the same query.
+Every one of them matches all three humps at word starts, so `CamelCaseMatcher.degree` ties them and MC-39's hand-written-before-generated tie-break puts the generated type last.
+
+### Expected
+
+The same first answer as the editor: among equal hump matches, a name with fewer words past the query (and the usage ranking the editor's search uses) ranks first, before MC-39's tie-break.
+
+### Regression targets
+
+None yet.
+
+---
+
+## MC-118 — Smaller answer defects from the 2026-11-29 exploratory round
+
+**Status: documented**
+
+**Kind: bug**
+
+**Value: low — Size: S each**
+
+**Affects: MCP tools.**
+
+Found by the exploratory round on Helidon and spring-petclinic (2026-11-29, `0.1.0-SNAPSHOT` labelled `69c3ddc`).
+
+### Observed behaviour
+
+- `describe_symbol` and `analyze_change` on `WebServer.builder()` (`WebServer.java:66`) show `static Builder builder()`; the type is `WebServerConfig.Builder`, and `WebServer` has no `Builder` of its own, so the simple name points the agent at the wrong type.
+- `get_diagnostics` on a generated source (`.lathe/…/generated-sources/…/WebServerConfig.java`) reports "Unused parameter 'k'" hints, which nobody can act on in a file a processor writes.
+- `analyze_change` on a single-module project says "affected modules: ." where it means the root module.
+
+### Regression targets
+
+None yet.
