@@ -12,6 +12,8 @@ import java.nio.file.Path;
 import java.util.List;
 import org.apache.maven.model.Build;
 import org.apache.maven.model.Dependency;
+import org.apache.maven.model.InputLocation;
+import org.apache.maven.model.InputSource;
 import org.apache.maven.model.Model;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;
@@ -276,6 +278,46 @@ class LatheModelInjectorTest {
     assertThat(lathePlugin(project).getExecutions())
         .extracting(PluginExecution::getId)
         .containsExactly("my-main-launch");
+  }
+
+  // Maven's enforcer (requirePluginVersions) takes a version with no input location for one of
+  // Maven's own defaults, so the injected version says it comes from the extension.
+  @Test
+  void injectProject_compilingModule_versionLocatedAtTheExtension() {
+    final MavenProject project = project();
+    addCompiler(project, "3.14.0");
+
+    new LatheModelInjector(VERSION).injectProject(project);
+
+    assertThat(versionModelId(lathePlugin(project)))
+        .isEqualTo("io.github.ag-libs:lathe-maven-extension:" + VERSION);
+  }
+
+  @Test
+  void injectRootExecutions_freshRoot_versionLocatedAtTheExtension() {
+    final MavenProject root = project();
+
+    new LatheModelInjector(VERSION).injectRootExecutions(root);
+
+    assertThat(versionModelId(lathePlugin(root)))
+        .isEqualTo("io.github.ag-libs:lathe-maven-extension:" + VERSION);
+  }
+
+  @Test
+  void injectProject_compilerDeclaredInThePom_keepsItsOwnVersionLocation() {
+    final MavenProject project = project();
+    final Plugin compiler = addCompiler(project, "3.14.0");
+    final var pom = new InputSource();
+    pom.setModelId("com.example:app:1.0");
+    compiler.setLocation("version", new InputLocation(12, 7, pom));
+
+    new LatheModelInjector(VERSION).injectProject(project);
+
+    assertThat(versionModelId(compilerPlugin(project))).isEqualTo("com.example:app:1.0");
+  }
+
+  private static String versionModelId(final Plugin plugin) {
+    return plugin.getLocation("version").getSource().getModelId();
   }
 
   // WS-41: Maven builds an extensions plugin's realm before lathe-compiler is added to it, so the
