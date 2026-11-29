@@ -122,28 +122,58 @@ public final class WorkspaceModuleGraph {
         .toList();
   }
 
-  // Groups trees given upstream-first into levels: a tree lands one level after the latest tree on
-  // its class or module path (a test tree's path holds its own main tree), so the trees of one
-  // level are independent of each other and can be written together.
-  public static List<List<ModuleSourceConfig>> levels(
-      final List<ModuleSourceConfig> upstreamFirst) {
-    final var levelOf = new HashMap<ModuleSourceConfig, Integer>();
-    for (final var tree : upstreamFirst) {
-      levelOf.put(
+  // Groups trees into levels: a tree lands one level after the latest tree on its class or module
+  // path (a test tree's path holds its own main tree), so the trees of one level are independent of
+  // each other and can be written together. Whatever order they come in: two trees of one Gradle
+  // project that are not tests (main and a source set compiled against it) come in either order.
+  // Within a level, the order given.
+  public static List<List<ModuleSourceConfig>> levels(final List<ModuleSourceConfig> trees) {
+    final var seen = new HashMap<ModuleSourceConfig, List<ModuleSourceConfig>>();
+    for (final var tree : trees) {
+      final Set<Path> path = tree.compiledAgainst();
+      seen.put(
           tree,
-          levelOf.entrySet().stream()
-              .filter(earlier -> tree.sees(earlier.getKey()))
-              .mapToInt(earlier -> earlier.getValue() + 1)
-              .max()
-              .orElse(0));
+          trees.stream()
+              .filter(other -> !other.equals(tree) && path.contains(other.latheClassesDir()))
+              .toList());
     }
 
-    return upstreamFirst.stream()
+    final var levelOf = new HashMap<ModuleSourceConfig, Integer>();
+    for (final var tree : trees) {
+      level(tree, seen, levelOf, new HashSet<>());
+    }
+
+    return trees.stream()
         .collect(Collectors.groupingBy(levelOf::get, TreeMap::new, Collectors.toList()))
         .values()
         .stream()
         .map(List::copyOf)
         .toList();
+  }
+
+  // A cycle no build allows ends where it closes: no tree waits on a tree still being placed.
+  private static int level(
+      final ModuleSourceConfig tree,
+      final Map<ModuleSourceConfig, List<ModuleSourceConfig>> seen,
+      final Map<ModuleSourceConfig, Integer> levelOf,
+      final Set<ModuleSourceConfig> placing) {
+    final Integer known = levelOf.get(tree);
+    if (known != null) {
+      return known;
+    }
+
+    if (!placing.add(tree)) {
+      return -1;
+    }
+
+    int level = 0;
+    for (final var other : seen.get(tree)) {
+      level = Math.max(level, level(other, seen, levelOf, placing) + 1);
+    }
+
+    placing.remove(tree);
+    levelOf.put(tree, level);
+    return level;
   }
 
   private static Set<Path> transitiveDownstream(
