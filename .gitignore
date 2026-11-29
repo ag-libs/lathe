@@ -8,6 +8,7 @@ __pycache__/
 node_modules/
 
 /docs/videos/
+/docs/demo.mp4
 # Gradle writes its problems report under the plugin build's default build/ directory.
 lathe-gradle-plugin/build/
 /dev/reports/battery/

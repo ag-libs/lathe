@@ -13,5 +13,5 @@ Style: Cap,DejaVu Sans,40,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,1
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 Dialogue: 0,0:00:00.20,0:00:03.60,Cap,,0,0,0,,{\fad(400,400)}Set a breakpoint and debug the test
 Dialogue: 0,0:00:03.80,0:00:06.60,Cap,,0,0,0,,{\fad(400,400)}Inspect the paused frame
-Dialogue: 0,0:00:06.80,0:00:09.20,Cap,,0,0,0,,{\fad(400,400)}Evaluate a call: pet.getName().toUpperCase() → BUDDY
-Dialogue: 0,0:00:09.40,0:00:11.50,Cap,,0,0,0,,{\fad(400,400)}Continue — the test passes
+Dialogue: 0,0:00:07.00,0:00:10.20,Cap,,0,0,0,,{\fad(400,400)}Evaluate a call: pet.getName().toUpperCase() → BUDDY
+Dialogue: 0,0:00:10.40,0:00:13.10,Cap,,0,0,0,,{\fad(400,400)}Continue — the test passes
