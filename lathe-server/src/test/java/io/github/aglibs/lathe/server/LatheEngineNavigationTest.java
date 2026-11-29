@@ -868,6 +868,30 @@ class LatheEngineNavigationTest extends LatheEngineTestBase {
     }
   }
 
+  // The editor's hover hints at the parameter an argument binds to; an agent naming the symbol
+  // is answered with the symbol, as definition resolves it.
+  @Test
+  void describe_argumentOfACall_describesTheSymbolNotTheCalleesParameter() throws Exception {
+    final String source =
+        """
+        package com.example;
+        class Calls {
+          void use(String owner) {
+            save(owner);
+          }
+          static void save(Object entity) {}
+        }
+        """;
+    final Path file = TestCompiler.writeModuleSource(tmp, "com/example/Calls.java", source);
+    compileIntoMirror(file);
+    engine = new LatheEngine(tmp);
+    final var pos = offsetToPosition(source, source.indexOf("save(owner") + "save(".length());
+
+    assertThat(engine.describe(file, pos.getLine(), pos.getCharacter()).value())
+        .contains("String owner")
+        .doesNotContain("entity");
+  }
+
   @Test
   void describe_method_returnsSignatureMarkdown() throws Exception {
     final GreetFixture fx = greetFixture();

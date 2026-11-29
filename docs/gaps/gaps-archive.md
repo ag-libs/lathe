@@ -16934,6 +16934,43 @@ Not covered: a local class (`Outer$1Local`), whose binary name keeps its counter
 
 ---
 
+## MC-115 — `describe_symbol` on an argument describes the callee's parameter, not the symbol named — done
+
+**Status: done** (2026-11-29; triaged 2026-11-29: a wrong answer for the symbol the agent names; the fix sits beside EG-132's)
+
+**Kind: bug**
+
+**Value: medium — Size: S**
+
+**Affects: MCP `describe_symbol` and `analyze_change`'s signature at any call argument.**
+
+Found by the exploratory round on Helidon and spring-petclinic (2026-11-29, `0.1.0-SNAPSHOT` labelled `69c3ddc`).
+
+### Observed behaviour
+
+`describe_symbol` shares hover's argument param-hint ([EG-132](#eg-132--hover-on-a-name-declared-inside-a-lambda-argument-shows-the-callees-parameter--done)).
+On petclinic's `OwnerController.java:84`, `this.owners.save(owner);`, `describe_symbol {symbol: "owner"}` answers `S entity`.
+In Helidon's `LoomServer.java:113–114`, `socketConfig` answers `ListenerConfig listenerConfig`, `socketRouter` answers `Router router`, and `name` answers `String socketName`.
+`get_definition` and `find_references` at the same positions go to the local variable, so the tools disagree about which symbol is there.
+
+### Expected
+
+An agent that names a symbol gets that symbol: `Owner owner`, the parameter of `processCreationForm`.
+The param-hint is an editor convenience, shown while the cursor sits on an argument; `describe_symbol` resolves the element as `get_definition` does.
+
+### Resolution
+
+`NavigationFeatures.describe` is hover's answer for the element at the cursor, without the argument hint, and `DocumentFeatures.describeFuture` serves it; `describe_symbol` and `analyze_change` read their signature from it, so both answer for the symbol `get_definition` and `find_references` resolve.
+The editor's hover keeps the hint.
+
+### Regression targets
+
+- `LatheEngineNavigationTest.describe_argumentOfACall_describesTheSymbolNotTheCalleesParameter`
+- `LatheEngineVerifyTest.analyzeChange_argumentOfACall_signatureIsTheSymbols`
+- `HoverTest.hover_insideMethodRefArgument_showsOwnSymbol_plainArgumentShowsParameter` (the editor's hint, kept)
+
+---
+
 ## MC-112 — `get_diagnostics` blames a profile for a Java file in a source directory javac does not compile — done
 
 **Status: done** (2026-11-27)

@@ -2224,36 +2224,6 @@ In `LauncherTest` and `LatheEngineRunTest`: the editor transcript still shows `n
 
 ---
 
-## MC-115 — `describe_symbol` on an argument describes the callee's parameter, not the symbol named
-
-**Status: accepted** (triaged 2026-11-29: a wrong answer for the symbol the agent names; the fix sits beside EG-132's)
-
-**Kind: bug**
-
-**Value: medium — Size: S**
-
-**Affects: MCP `describe_symbol` at any call argument.**
-
-Found by the exploratory round on Helidon and spring-petclinic (2026-11-29, `0.1.0-SNAPSHOT` labelled `69c3ddc`).
-
-### Observed behaviour
-
-`describe_symbol` shares hover's argument param-hint ([EG-132](gaps-archive.md#eg-132--hover-on-a-name-declared-inside-a-lambda-argument-shows-the-callees-parameter--done)).
-On petclinic's `OwnerController.java:84`, `this.owners.save(owner);`, `describe_symbol {symbol: "owner"}` answers `S entity`.
-In Helidon's `LoomServer.java:113–114`, `socketConfig` answers `ListenerConfig listenerConfig`, `socketRouter` answers `Router router`, and `name` answers `String socketName`.
-`get_definition` and `find_references` at the same positions go to the local variable, so the tools disagree about which symbol is there.
-
-### Expected
-
-An agent that names a symbol gets that symbol: `Owner owner`, the parameter of `processCreationForm`.
-The param-hint is an editor convenience, shown while the cursor sits on an argument; `describe_symbol` resolves the element as `get_definition` does.
-
-### Regression targets
-
-None yet.
-
----
-
 ## MC-116 — `get_definition` and `describe_symbol` refuse a `this(…)` or `super(…)` constructor call
 
 **Status: accepted** (triaged 2026-11-29: an editor/agent mismatch with a one-line cause)
