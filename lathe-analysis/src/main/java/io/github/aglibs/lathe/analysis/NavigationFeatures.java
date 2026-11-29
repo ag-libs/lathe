@@ -5,6 +5,7 @@ import com.sun.source.util.TreePath;
 import io.github.aglibs.lathe.core.IOUtil;
 import io.github.aglibs.lathe.core.LatheUri;
 import io.github.aglibs.lathe.core.Stopwatch;
+import io.github.aglibs.lathe.core.schema.OtherLanguage;
 import io.github.aglibs.lathe.core.typeindex.ClassSourceFile;
 import java.io.IOException;
 import java.io.InputStream;
@@ -240,8 +241,10 @@ public final class NavigationFeatures {
     }
 
     final String packageName = elements.getPackageOf(topLevel).getQualifiedName().toString();
+    // A Kotlin file kept in a Java source root is no file javac can find a declaration in.
     return classFileOf(topLevel, elements)
         .flatMap(NavigationFeatures::sourceFileName)
+        .filter(name -> OtherLanguage.ofFileName(name).isEmpty())
         .flatMap(name -> TypeSourceLocator.findDeclaringFile(packageName, name, sourceRoots));
   }
 
@@ -351,18 +354,47 @@ public final class NavigationFeatures {
                         ? "not found"
                         : result.stream().map(NavigationFeatures::where).toList()));
     if (!result.isEmpty()) {
-      return new DefinitionResult(result, false, null);
+      return new DefinitionResult(result, false, null, null);
     }
 
     final LibrarySources libraries = request.libraries();
     if (libraries.jdkElementWithoutSources(element, compiler.fileManager())) {
-      return new DefinitionResult(result, true, null);
+      return new DefinitionResult(result, true, null, null);
+    }
+
+    final Optional<SourcelessDeclaration> sourceless =
+        libraries.sourcelessDeclaration(element, compiler.fileManager());
+    if (sourceless.isPresent()) {
+      return new DefinitionResult(result, false, sourceless.get(), null);
     }
 
     return new DefinitionResult(
         result,
         false,
-        libraries.sourcelessDeclaration(element, compiler.fileManager()).orElse(null));
+        null,
+        otherLanguageDeclaration(element, cur.analysis().elements()).orElse(null));
+  }
+
+  // A class another compiler wrote into the workspace's classes names its source file, which javac
+  // cannot read: Kotlin's ContinuationArgumentBinder.kt for a Java caller.
+  private Optional<OtherLanguageDeclaration> otherLanguageDeclaration(
+      final Element element, final Elements elements) {
+    final TypeElement topLevel = DefinitionLocator.topLevelClass(element);
+    if (topLevel == null) {
+      return Optional.empty();
+    }
+
+    return classFileOf(topLevel, elements)
+        .flatMap(NavigationFeatures::sourceFileName)
+        .flatMap(
+            name ->
+                OtherLanguage.ofFileName(name)
+                    .map(
+                        language ->
+                            new OtherLanguageDeclaration(
+                                topLevel.getQualifiedName().toString(),
+                                name,
+                                language.displayName())));
   }
 
   // The call whose method name, or `new` type, the cursor is on.

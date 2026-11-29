@@ -246,6 +246,7 @@ public final class LatheEngine {
                             () ->
                                 answer
                                     .sourcelessNote()
+                                    .or(answer::otherLanguageNote)
                                     .map(
                                         note ->
                                             "%s; describe_symbol shows its declaration from the class file."

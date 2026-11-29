@@ -80,6 +80,9 @@ final class DocumentFeatures {
   private boolean jdkSourcesNoteShown;
   // The dependencies without sources this session has told the user about, each once.
   private final Set<String> sourcelessNotesShown = new HashSet<>();
+  // The workspace types written in Kotlin or Groovy it has told the user about, each once: a file
+  // name alone is not one file, as two packages may each hold an Extensions.kt.
+  private final Set<String> otherLanguageNotesShown = new HashSet<>();
 
   DocumentFeatures(
       final WorkspaceState state,
@@ -272,9 +275,11 @@ final class DocumentFeatures {
   }
 
   // A definition's locations, with why it found none: the manifest's explanation when it named a
-  // JDK element while the workspace has no JDK sources, or the dependency without sources that
-  // declares the type it named. MCP shows the explanation with each empty answer; the editor shows
-  // the JDK one once, and each dependency's once.
+  // JDK element while the workspace has no JDK sources, the dependency without sources that
+  // declares the type it named, or the language javac cannot read a workspace type it named is
+  // written in. MCP shows the explanation with each empty answer; the editor shows the JDK one
+  // once,
+  // each dependency's once, and each such type's once.
   CompletableFuture<ExplainedDefinition> explainedDefinitionFuture(
       final String uri, final Position pos) {
     logPositionRequest("definition", uri, pos);
@@ -294,11 +299,13 @@ final class DocumentFeatures {
     return new ExplainedDefinition(
         result.locations(),
         result.needsJdkSources() ? state.manifest().jdkSourcesNote().orElse(null) : null,
-        result.sourceless());
+        result.sourceless(),
+        result.otherLanguage());
   }
 
-  // An empty jump looks like a Lathe failure: the session's first one into the JDK, and its first
-  // into each dependency without sources, says why.
+  // An empty jump looks like a Lathe failure: the session's first one into the JDK, its first into
+  // each dependency without sources, and its first to each type written in Kotlin or Groovy, says
+  // why.
   private List<Location> showEmptyAnswerNotes(final String uri, final ExplainedDefinition answer) {
     eventLoop.checkOnLoop();
     if (!jdkSourcesNoteShown && answer.jdkSourcesNote().isPresent()) {
@@ -316,6 +323,17 @@ final class DocumentFeatures {
       client.showMessage(
           new MessageParams(
               MessageType.Info, "%s.".formatted(answer.sourcelessNote().orElseThrow())));
+    }
+
+    if (answer.otherLanguage() != null
+        && otherLanguageNotesShown.add(answer.otherLanguage().typeName())) {
+      LOG.info(
+          () ->
+              "[definition] %s %s not read, told the user"
+                  .formatted(uri, answer.otherLanguage().sourceFileName()));
+      client.showMessage(
+          new MessageParams(
+              MessageType.Info, "%s.".formatted(answer.otherLanguageNote().orElseThrow())));
     }
 
     return answer.locations();

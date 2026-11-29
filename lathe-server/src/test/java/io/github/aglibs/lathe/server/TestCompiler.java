@@ -22,7 +22,9 @@ import io.github.aglibs.lathe.core.typeindex.TypeIndexFile;
 import io.github.aglibs.lathe.core.typeindex.TypeIndexOrigin;
 import io.github.aglibs.lathe.core.typeindex.TypeKind;
 import io.github.aglibs.lathe.server.module.ModuleSourceConfig;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -435,6 +437,54 @@ public final class TestCompiler {
             existing.buildDirs(),
             existing.otherLanguages()),
         manifestFile);
+  }
+
+  // A class kotlinc wrote into the module's mirror, as a Java caller sees it: compiled here from a
+  // Java stand-in whose source is then removed, its class file naming <Name>.kt as kotlinc's does.
+  // The constant pool holds each string as its length and bytes, with no offsets into the pool, so
+  // the file name can be swapped for a shorter one.
+  public static void kotlinClassInMirror(final Path workspaceRoot, final String className)
+      throws IOException {
+    final String simpleName = className.substring(className.lastIndexOf('.') + 1);
+    final String packageName = className.substring(0, className.lastIndexOf('.'));
+    final String relative = className.replace('.', '/');
+    final Path source =
+        writeModuleSource(
+            workspaceRoot,
+            "%s.java".formatted(relative),
+            "package %s; public class %s {}".formatted(packageName, simpleName));
+    final Path classes =
+        workspaceRoot
+            .resolve(LatheLayout.LATHE_DIR)
+            .resolve("module")
+            .resolve(LatheLayout.CLASSES_DIR);
+    TestJavac.compileToDir(classes, source);
+    Files.delete(source);
+    final Path classFile = classes.resolve("%s.class".formatted(relative));
+    final byte[] from = utf8Constant("%s.java".formatted(simpleName));
+    final byte[] to = utf8Constant("%s.kt".formatted(simpleName));
+    final byte[] bytes = Files.readAllBytes(classFile);
+    for (int i = 0; i + from.length <= bytes.length; i++) {
+      if (Arrays.equals(bytes, i, i + from.length, from, 0, from.length)) {
+        final var out = new ByteArrayOutputStream();
+        out.write(bytes, 0, i);
+        out.writeBytes(to);
+        out.write(bytes, i + from.length, bytes.length - i - from.length);
+        Files.write(classFile, out.toByteArray());
+        return;
+      }
+    }
+
+    throw new IllegalStateException("%s names no source file".formatted(classFile));
+  }
+
+  private static byte[] utf8Constant(final String value) {
+    final byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+    final var entry = new byte[bytes.length + 2];
+    entry[0] = (byte) (bytes.length >> 8);
+    entry[1] = (byte) bytes.length;
+    System.arraycopy(bytes, 0, entry, 2, bytes.length);
+    return entry;
   }
 
   // The languages besides Java the build reported each module's sources hold, by module and key.

@@ -1584,6 +1584,25 @@ class LatheEngineNavigationTest extends LatheEngineTestBase {
         .isNotEmpty();
   }
 
+  // A workspace class Kotlin compiled has no source javac can read: the answer names its language
+  // and file, so an agent does not take the type for one that does not exist.
+  @Test
+  void definition_typeWrittenInKotlin_namesItsLanguageAndFile() throws Exception {
+    TestCompiler.kotlinClassInMirror(tmp, "com.example.Binder");
+    final String source = "package com.example; class Caller { Binder binder; }";
+    final Path caller = TestCompiler.writeModuleSource(tmp, "com/example/Caller.java", source);
+    engine = new LatheEngine(tmp);
+    final var pos = positionOf(source, "Binder binder");
+
+    final LatheDefinition answer =
+        engine.definition(caller, pos.getLine(), pos.getCharacter()).value();
+
+    assertThat(answer.targets()).isEmpty();
+    assertThat(answer.explanation())
+        .hasValue(
+            "com.example.Binder is written in Kotlin (Binder.kt), which Lathe does not read; describe_symbol shows its declaration from the class file.");
+  }
+
   @Test
   void definition_jdkTypeWithSourcesMissing_explainsWithEveryAnswer() throws Exception {
     final String source = "package com.example; class Caller { String text = \"x\"; }";
