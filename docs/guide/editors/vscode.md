@@ -6,7 +6,7 @@ Lathe's run, test, and debug controls are available in Neovim.
 
 ## Install
 
-1. Run the [first build](../../../README.md#first-build) at the root of your project.
+1. Run the [first build](../../../README.md#set-up-a-project) at the root of your project.
    This installs the language server and writes its launcher under `.lathe/`.
 2. Download the `lathe-<version>.vsix` file from [Lathe releases](https://github.com/ag-libs/lathe/releases).
 3. In the Extensions view, choose **⋯ → Install from VSIX…** and select the downloaded file.

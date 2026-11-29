@@ -20,7 +20,7 @@ If you use lazy.nvim, `ft = "java"` loads the plugin when you open a Java file, 
    Ordinary Java edits are picked up automatically.
    Use `:LatheSyncOutput` to read the build output.
 
-To set Lathe up in the build itself, so that every checkout gets it, follow the [first build](../../../README.md#first-build) instead.
+To set Lathe up in the build itself, so that every checkout gets it, follow the [first build](../../../README.md#set-up-a-project) instead.
 The OpenJDK checkout uses that route, or `:LatheInit openjdk` after `make jdk`.
 
 ### More on `:LatheInit`
@@ -153,7 +153,7 @@ For a project set up only through `:LatheInit`, rerun that command after updatin
 ## Verbose logging
 
 If the server exits unexpectedly, use `:LatheStart` to restart it in the current buffer.
-For a missing launcher, rerun the [first build](../../../README.md#first-build) from the project root.
+For a missing launcher, rerun the [first build](../../../README.md#set-up-a-project) from the project root.
 To investigate a repeated failure, start Neovim with `LATHE_DEBUG=1` and reproduce the problem.
 Use `:lua print(vim.lsp.log.get_filename())` to find the log.
 [Troubleshooting](../troubleshooting.md)

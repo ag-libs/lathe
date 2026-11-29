@@ -9,7 +9,7 @@ This setup works on Linux and macOS.
 
 ## Setup
 
-Run the [first build](../../../README.md#first-build) in your project.
+Run the [first build](../../../README.md#set-up-a-project) in your project.
 Eglot starts the launcher relative to its project root, usually the version-control root.
 That directory must contain the build's `.lathe/` folder.
 

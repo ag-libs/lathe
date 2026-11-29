@@ -2,7 +2,7 @@
 
 ## The editor has no Java features
 
-If the editor reports a missing launcher, run the [first build](../../README.md#first-build) from the project root.
+If the editor reports a missing launcher, run the [first build](../../README.md#set-up-a-project) from the project root.
 The build creates `.lathe/lathe-launcher.sh` or, on Windows, `.lathe\lathe-launcher.cmd`.
 
 - **Maven.** Look for `[lathe]` in the build log.

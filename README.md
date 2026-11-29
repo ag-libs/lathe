@@ -7,7 +7,7 @@ Lathe is a Java language server that learns your project from its build.
 It runs `javac` as you edit using compiler settings from Maven, Gradle, or the OpenJDK `make` build.
 When one module generates a class and another imports it, you can follow that import straight to the generated Java source.
 
-[Compared with JDT LS](#compared-with-jdt-ls) · [First build](#first-build) · [Editors](#editors) · [AI agents](#ai-agents)
+[Compared with JDT LS](#compared-with-jdt-ls) · [Set up a project](#set-up-a-project) · [Editors](#editors) · [AI agents](#ai-agents)
 
 ![Java completion, diagnostics, running, debugging and testing with Lathe in Neovim](docs/demo-06ba7580.gif)
 
@@ -37,12 +37,17 @@ Measured against Eclipse JDT LS 1.63.0 (`jdtls`), the Java language server most 
 
 [How it was measured](docs/guide/jdtls-comparison.md) · [Feature by feature](docs/guide/jdtls-features.md)
 
-## First build
+## Set up a project
 
-Choose the build for your project and run its commands from the project root.
-This installs the language server and creates the `.lathe/` workspace that your editor or coding agent uses.
-Lathe writes a `.gitignore` inside it, so git ignores the directory with no change to your project.
-The Maven and Gradle commands below also capture supported JUnit test launches without running the tests.
+Register Lathe in your build and run one build from the project root.
+Commit the registration, and every checkout and worktree of the project gets Lathe.
+The build installs the language server and creates the `.lathe/` workspace that your editor or coding agent uses.
+Your usual builds then keep that workspace current, and Lathe writes a `.gitignore` inside it, so git ignores it.
+
+In Neovim you can instead try Lathe without changing the build: open a Java file and run `:LatheInit`.
+It sets up only the checkout you run it in, and only `:LatheSync` refreshes it; a plain `mvn` or `gradle` run does not.
+
+The first build compiles every module and records how your tests launch without running them, so the editor can run and debug them later.
 
 <details>
 <summary>Maven</summary>
@@ -113,7 +118,7 @@ On Windows, use VS Code, Cursor, or Zed; the Neovim and Emacs clients run on Lin
 
 ### Neovim
 
-On Linux or macOS with Neovim 0.12+, install the editor plugin once, then set up each project through its build.
+On Linux or macOS with Neovim 0.12+, install the editor plugin once, then [set up each project](#set-up-a-project).
 If you already run `nvim-jdtls` and want to keep both servers, follow the [jdtls setup notes](docs/guide/installation.md#coexisting-with-another-java-language-server-jdtls).
 
 #### Install the plugin
@@ -140,8 +145,7 @@ vim.pack.add({ "https://github.com/ag-libs/lathe.nvim" })
 require("lathe").setup()
 ```
 
-To set up a Maven or Gradle project, open a Java source file in it and run `:LatheInit`: one build, and the project's build files are not changed.
-After the [first build](#first-build) instead, a project whose build registers Lathe attaches as soon as you open a file.
+In a project whose build registers Lathe, the server starts as soon as you open a Java file.
 Once the workspace has loaded, use **Go to Definition** on a method call to open its source, even in another module.
 For completion, type part of a name and invoke your usual completion command.
 To run a `main` method, put the cursor inside it and type `:LatheRun`.
@@ -172,7 +176,7 @@ The **Lathe for Java** preview provides completion, compiler diagnostics, naviga
 Use **Rename Symbol** on an interface method and Lathe updates its implementations and callers across modules.
 Lathe's run, test, and debug controls are currently available in Neovim.
 
-1. Complete the [first build](#first-build) to create the `.lathe/` directory that the extension looks for.
+1. Complete the [first build](#set-up-a-project) to create the `.lathe/` directory that the extension looks for.
 2. Download the `.vsix` release asset and choose **Extensions → ⋯ → Install from VSIX…** in VS Code or Cursor.
    [Lathe releases](https://github.com/ag-libs/lathe/releases)
 3. Open the project folder.
