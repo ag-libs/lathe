@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
 # Re-record the Lathe demo from committed sources (dev/demo/beats/*.tape + *.ass). Run AFTER
-# ./dev/demo/prepare.sh, which builds and installs Lathe, clones spring-petclinic and sets it up with
-# :LatheInit, and copies the sample config examples/nvim into dev/demo/.nvim. This script only renders,
-# captions and stitches; it does not rebuild Lathe. See dev/demo/demo-script.md.
+# ./dev/demo/prepare.sh, which builds and installs Lathe, clones spring-petclinic, registers Lathe in
+# its build and runs the first build, and copies the sample config examples/nvim into dev/demo/.nvim.
+# This script only renders, captions and stitches; it does not rebuild Lathe. See
+# dev/demo/demo-script.md.
 #
 #   ./dev/demo/prepare.sh
 #   ./dev/demo/record.sh          ->  docs/demo-<hash>.gif (the published, committed artifact)
 #
 # The cut (≈60 s): a title card, five beats, an end card. The beat numbers are the original tour's.
 #
-#   title-card → 0 :LatheInit → 1 everyday editing → 4 run → 5 debug → 6 test → end-card
+#   title-card → 0 build setup → 1 everyday editing → 4 run → 5 debug → 6 test → end-card
 #
 # GIF-first: the per-clip docs/videos/*.mp4 and the stitched docs/demo.mp4 are regenerable
 # intermediates (gitignored); only the content-hashed docs/demo-<hash>.gif is committed and embedded
 # in the README. The hash in the filename busts browser/CDN caches — see the publish step below.
 #
-# The beats run on the spring-petclinic clone prepare.sh sets up with :LatheInit; beat 0 runs
-# :LatheInit on camera, on a fresh clone of it.
+# The beats run on the spring-petclinic clone prepare.sh registers Lathe in and builds; beat 0 runs
+# that first build on camera, on a fresh clone of it.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -50,6 +51,12 @@ render_beat() {
   local tape="dev/demo/beats/$base.tape"
   local ass="dev/demo/beats/$base.ass"
   local out="docs/videos/$base.mp4"
+  local raw="docs/videos/$base.raw.mp4"
+  if [ -n "${LATHE_DEMO_RECAPTION:-}" ] && [ -f "$raw" ]; then
+    echo "[demo] re-captioning $base from its last render"
+    ffmpeg -y -i "$raw" -vf "pad=iw:ih+$caption_bar:0:0:color=$card_bg,subtitles=$ass" -c:a copy "$out" >/dev/null 2>&1
+    return 0
+  fi
   local attempt
   for attempt in 1 2 3 4; do
     echo "[demo] rendering $base (attempt $attempt)"
@@ -60,8 +67,8 @@ render_beat() {
       dur="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$out" 2>/dev/null || echo 0)"
       if awk "BEGIN{exit !(${dur:-0} > $min_clip_s)}"; then
         echo "[demo] captioning $base (${dur}s)"
-        ffmpeg -y -i "$out" -vf "pad=iw:ih+$caption_bar:0:0:color=$card_bg,subtitles=$ass" -c:a copy "$work/$base.mp4" >/dev/null 2>&1
-        mv "$work/$base.mp4" "$out"
+        mv "$out" "$raw"
+        ffmpeg -y -i "$raw" -vf "pad=iw:ih+$caption_bar:0:0:color=$card_bg,subtitles=$ass" -c:a copy "$out" >/dev/null 2>&1
         return 0
       fi
       echo "[demo] $base too short (${dur:-0}s <= ${min_clip_s}s) — VHS likely dropped, retrying"
@@ -89,10 +96,10 @@ ffmpeg -y -f concat -safe 0 -i "$work/list.txt" \
 # flat dark background clean; a two-pass palette (stats_mode=diff) gives good colour on little content.
 echo "[demo] deriving the published GIF"
 ffmpeg -y -i docs/demo.mp4 \
-  -vf "fps=10,scale=1200:-1:flags=lanczos,palettegen=max_colors=256:stats_mode=diff" \
+  -vf "fps=8,scale=1200:-1:flags=lanczos,palettegen=max_colors=256:stats_mode=diff" \
   "$work/palette.png" >/dev/null 2>&1
 ffmpeg -y -i docs/demo.mp4 -i "$work/palette.png" \
-  -lavfi "fps=10,scale=1200:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=none:diff_mode=rectangle" \
+  -lavfi "fps=8,scale=1200:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=none:diff_mode=rectangle" \
   "$work/demo.gif" >/dev/null 2>&1
 
 # Publish under a content-hashed name (docs/demo-<hash>.gif) so browsers never serve a stale cached

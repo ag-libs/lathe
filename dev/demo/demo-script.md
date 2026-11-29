@@ -5,7 +5,7 @@ How to generate it is in [README.md](README.md).
 
 ## Goal and format
 
-- **One story:** *open a project that has never heard of Lathe, run `:LatheInit`, and get a full IDE — edit, run, debug, test — with the project's build files unchanged.*
+- **One story:** *a project that registers Lathe in its build: one build, open a file, and get a full IDE — edit, run, debug, test.*
 - **Length:** about 60 s, in five beats between a title card and an end card.
 - **Production:** each beat is its own VHS tape, rendered on its own, then concatenated with `ffmpeg`.
   A beat can be re-rendered in isolation, and no beat depends on the one before it.
@@ -18,26 +18,24 @@ How to generate it is in [README.md](README.md).
 The cut, by the original tour's beat numbers (beats 2 and 3, annotation processing and the JPMS module graph, were dropped):
 
 ```
-title-card → 0 :LatheInit → 1 everyday editing → 4 run → 5 debug → 6 test → end-card
+title-card → 0 build setup → 1 everyday editing → 4 run → 5 debug → 6 test → end-card
 ```
 
 ## The project
 
-[spring-petclinic](https://github.com/spring-projects/spring-petclinic) at the commit `env.sh` pins: public (repo policy: never a private workspace), widely known, a real Spring Boot application, and no Lathe anywhere in its build.
-That last point is the demo's subject, so beat 0 shows `:LatheInit` setting it up from nothing.
-petclinic has both a Maven and a Gradle build at its root, where `:LatheInit` would pick Gradle; the demo passes `maven`, and beat 0's caption says why.
+[spring-petclinic](https://github.com/spring-projects/spring-petclinic) at the commit `env.sh` pins: public (repo policy: never a private workspace), widely known, and a real Spring Boot application.
+`prepare.sh` commits a `.mvn/extensions.xml` registering Lathe, as the project README's setup does, so every clone of it has the registration and beat 0 sets up a fresh clone from that alone.
 
 `prepare.sh` sets up a warmed clone for beats 1–6; each beat's hidden setup resets its sources (`git checkout -- src`).
 No petclinic code is copied into this repo: beat 6 makes its failing assertion with a `sed` in its hidden setup.
 
 ## The beats
 
-### 0 — `:LatheInit`
-Open `owner/Owner.java` in a fresh clone: no server, and a toast says the project is not set up and to run `:LatheInit`.
-Run `:LatheInit maven`, accept the root the prompt offers, and one toast follows the download, the build (`mvnw clean test`, capture only) and the server set up.
-`gd` on `Person` (`Owner extends Person`) proves the server is attached.
-Captions: *spring-petclinic — no Lathe in its build* · *:LatheInit maven — petclinic has both builds* · *One build, from Neovim — the project's files are not changed* · *Lathe attached — go to definition*.
-petclinic's build checks every file for `http://` URLs (nohttp), so the setup ends with Lathe's warning to exclude `.lathe/` from that check: real advice for this project, kept in the cut.
+### 0 — Build setup
+In a fresh clone, `cat .mvn/extensions.xml` shows the registration, then the first build the project README gives runs with `-q`, its wait cut.
+The build is quiet because Maven's scrolling log would add about 5 MB to the GIF.
+Opening `owner/Owner.java` starts the server with no editor command, and `gd` on `Person` (`Owner extends Person`) proves it is attached.
+Captions: *spring-petclinic — Lathe registered in .mvn/extensions.xml* · *One build: compiles every module, records test launches, skips the tests* · *Open a file — Lathe starts by itself* · *Go to definition*.
 
 ### 1 — Everyday editing
 In `Owner.getPet`, retype `pet.getName()`: completion offers `getName()`, which `Pet` inherits from `NamedEntity`, through the classpath the build recorded.
@@ -80,5 +78,5 @@ Wording is deliberate: Lathe does not run Maven to serve the editor (it records 
 
 ## Publishing
 
-Record on a quiet machine, with the Lathe release that ships `:LatheInit`, so the prompt shows a released version.
-Then re-time each `.ass` to its clip (the README shows how) and run `record.sh`, which writes `docs/demo-<hash>.gif` and updates the README's and the lathe.nvim mirror's links to it.
+Record on a quiet machine, with a released Lathe version, so `.mvn/extensions.xml` on camera shows it.
+Then re-time each `.ass` to its clip (the README shows how) and run `LATHE_DEMO_RECAPTION=1 ./dev/demo/record.sh`, which captions that render again and writes `docs/demo-<hash>.gif` and updates the README's and the lathe.nvim mirror's links to it.
