@@ -1,15 +1,18 @@
 package io.github.aglibs.lathe.server;
 
+import io.github.aglibs.lathe.core.FileUtil;
 import io.github.aglibs.lathe.core.LatheLayout;
 import io.github.aglibs.lathe.core.schema.ContentFingerprint;
 import io.github.aglibs.lathe.server.files.ServerFiles;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -32,7 +35,8 @@ final class WorkspaceWatcher {
     BUILD_FILES_RESTORED
   }
 
-  // A manifest mtime bump with changed content (STRUCTURAL) vs unchanged content (REACTOR_ONLY).
+  // A manifest mtime bump with changed content, or with changed lsp-params files (STRUCTURAL), vs
+  // one that changed neither (REACTOR_ONLY).
   private enum ManifestChange {
     NONE,
     STRUCTURAL,
@@ -52,6 +56,13 @@ final class WorkspaceWatcher {
   // permission, a lock while a sync replaces it), which is tried again on every poll.
   private long failedReadMtime = NO_FAILED_READ;
   private boolean failedOnContent;
+  // The lsp-params files in each loaded module's .lathe/ directory, as the last load saw them: a
+  // sync that gives a module its first test tree writes one and can leave the manifest's content as
+  // it was. A new module changes the manifest, so the loaded modules' directories are enough.
+  private Set<Path> moduleDirs = Set.of();
+  private Map<Path, ContentFingerprint> lastParams = Map.of();
+  // Whether the last read of the params files failed: logged once, and tried again on every poll.
+  private boolean paramsReadFailed;
   // Each build file's mtime and size at the last poll: what moved since is looked at again.
   private Map<Path, FileStat> buildFileStats = Map.of();
   // The content the last sync saw, for build files watched by content; the rest are watched by
@@ -163,13 +174,57 @@ final class WorkspaceWatcher {
     }
 
     final boolean touched = current != lastManifestMtime;
-    lastManifestMtime = current;
-    if (read.get().equals(lastManifestContent)) {
-      return touched ? ManifestChange.REACTOR_ONLY : ManifestChange.NONE;
+    if (!read.get().equals(lastManifestContent)) {
+      lastManifestMtime = current;
+      lastManifestContent = read.get();
+      return ManifestChange.STRUCTURAL;
     }
 
-    lastManifestContent = read.get();
-    return ManifestChange.STRUCTURAL;
+    if (!touched) {
+      return ManifestChange.NONE;
+    }
+
+    // The mtime stays unrecorded until the params read, so a read that fails is tried again on the
+    // next poll instead of losing the sync.
+    final Optional<Map<Path, ContentFingerprint>> params = readParams();
+    if (params.isEmpty()) {
+      return ManifestChange.NONE;
+    }
+
+    lastManifestMtime = current;
+    final boolean paramsChanged = !params.get().equals(lastParams);
+    lastParams = params.get();
+    return paramsChanged ? ManifestChange.STRUCTURAL : ManifestChange.REACTOR_ONLY;
+  }
+
+  // The loaded modules' directories and their params files as this load read them: what a later
+  // sync is compared with.
+  void updateModuleDirs(final Collection<Path> dirs) {
+    moduleDirs = Set.copyOf(dirs);
+    lastParams = readParams().orElse(Map.of());
+  }
+
+  // Read once per sync, not per poll: the manifest's rewrite is what says a sync finished. Empty
+  // when a directory cannot be listed or a file read (a sync deleting it meanwhile, a lock).
+  private Optional<Map<Path, ContentFingerprint>> readParams() {
+    final var fingerprints = new HashMap<Path, ContentFingerprint>();
+    try {
+      for (final Path dir : moduleDirs) {
+        for (final Path file : FileUtil.filesIn(dir, LatheLayout::isParamsFile)) {
+          fingerprints.put(file, FileUtil.fingerprint(file));
+        }
+      }
+    } catch (final IOException | UncheckedIOException e) {
+      if (!paramsReadFailed) {
+        LOG.fine(() -> "[watcher] params unreadable %s".formatted(e));
+      }
+
+      paramsReadFailed = true;
+      return Optional.empty();
+    }
+
+    paramsReadFailed = false;
+    return Optional.of(Map.copyOf(fingerprints));
   }
 
   // A missing manifest (not configured yet, or removed meanwhile) is a legitimate empty state. One

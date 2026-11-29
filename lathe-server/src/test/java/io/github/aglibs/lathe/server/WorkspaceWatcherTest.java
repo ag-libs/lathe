@@ -201,6 +201,70 @@ class WorkspaceWatcherTest {
   }
 
   @Test
+  void poll_syncAddsSourceTreeSameManifest_returnsWorkspaceChangedOnce() throws IOException {
+    writeParams(LatheLayout.CLASSES_DIR, "{}");
+    final var watcher = watchingModule();
+
+    writeParams(LatheLayout.TEST_CLASSES_DIR, "{}");
+    assertThat(watcher.poll()).as("before the sync ends").isEqualTo(PollResult.NO_CHANGE);
+
+    touchManifest();
+    assertThat(watcher.poll()).isEqualTo(PollResult.WORKSPACE_CHANGED);
+    assertThat(watcher.poll()).isEqualTo(PollResult.NO_CHANGE);
+  }
+
+  @Test
+  void poll_syncRemovesSourceTreeSameManifest_returnsWorkspaceChanged() throws IOException {
+    writeParams(LatheLayout.CLASSES_DIR, "{}");
+    writeParams(LatheLayout.TEST_CLASSES_DIR, "{}");
+    final var watcher = watchingModule();
+
+    Files.delete(moduleDir().resolve(LatheLayout.paramsFileName(LatheLayout.TEST_CLASSES_DIR)));
+    touchManifest();
+    assertThat(watcher.poll()).isEqualTo(PollResult.WORKSPACE_CHANGED);
+  }
+
+  @Test
+  void poll_syncRewritesParams_reloadsOnlyWhenContentDiffers() throws IOException {
+    writeParams(LatheLayout.CLASSES_DIR, "{\"release\":17}");
+    final var watcher = watchingModule();
+
+    writeParams(LatheLayout.CLASSES_DIR, "{\"release\":17}");
+    touchManifest();
+    assertThat(watcher.poll()).as("same content").isEqualTo(PollResult.REACTOR_REFRESH);
+
+    writeParams(LatheLayout.CLASSES_DIR, "{\"release\":21}");
+    Files.setLastModifiedTime(manifest(), later(2));
+    assertThat(watcher.poll()).as("changed content").isEqualTo(PollResult.WORKSPACE_CHANGED);
+  }
+
+  // A params file the sync left unreadable is not a change: the sync is reported once it reads.
+  // Permissions are POSIX's; root reads the file anyway.
+  @Test
+  @DisabledOnOs(OS.WINDOWS)
+  void poll_paramsUnreadableAfterSync_noChangeUntilItReads() throws IOException {
+    writeParams(LatheLayout.CLASSES_DIR, "{}");
+    final var watcher = watchingModule();
+
+    writeParams(LatheLayout.TEST_CLASSES_DIR, "{}");
+    final var params =
+        moduleDir().resolve(LatheLayout.paramsFileName(LatheLayout.TEST_CLASSES_DIR));
+    final Set<PosixFilePermission> readable = Files.getPosixFilePermissions(params);
+    Files.setPosixFilePermissions(params, Set.of(PosixFilePermission.OWNER_WRITE));
+    assumeFalse(Files.isReadable(params), "the file is readable without its permission");
+    try {
+      touchManifest();
+      assertThat(watcher.poll()).as("unreadable").isEqualTo(PollResult.NO_CHANGE);
+      assertThat(watcher.poll()).as("still unreadable").isEqualTo(PollResult.NO_CHANGE);
+
+      Files.setPosixFilePermissions(params, readable);
+      assertThat(watcher.poll()).isEqualTo(PollResult.WORKSPACE_CHANGED);
+    } finally {
+      Files.setPosixFilePermissions(params, readable);
+    }
+  }
+
+  @Test
   void poll_buildFileChanged_reportedOnce_againOnlyWhenItChangesAgain() throws IOException {
     final var pom = workspaceRoot.resolve("pom.xml");
     Files.writeString(pom, "<project/>");
@@ -315,6 +379,21 @@ class WorkspaceWatcherTest {
 
   private static FileTime later(final int steps) {
     return FileTime.fromMillis(PAST.toMillis() + steps * 10_000L);
+  }
+
+  private Path moduleDir() {
+    return latheDir.resolve("app");
+  }
+
+  private WorkspaceWatcher watchingModule() {
+    final var watcher = new WorkspaceWatcher(workspaceRoot);
+    watcher.updateModuleDirs(List.of(moduleDir()));
+    return watcher;
+  }
+
+  private void writeParams(final String tree, final String content) throws IOException {
+    Files.createDirectories(moduleDir());
+    Files.writeString(moduleDir().resolve(LatheLayout.paramsFileName(tree)), content);
   }
 
   private void touchManifest() throws IOException {
