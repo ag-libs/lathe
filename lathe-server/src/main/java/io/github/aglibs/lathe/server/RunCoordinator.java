@@ -17,6 +17,7 @@ import io.github.aglibs.lathe.server.debug.DapHost;
 import io.github.aglibs.lathe.server.debug.DebugStartResult;
 import io.github.aglibs.lathe.server.debug.FrameSources;
 import io.github.aglibs.lathe.server.debug.LatheProviderContext;
+import io.github.aglibs.lathe.server.module.ModuleSourceConfig;
 import io.github.aglibs.lathe.server.run.CompletenessGate;
 import io.github.aglibs.lathe.server.run.CompletenessResult;
 import io.github.aglibs.lathe.server.run.DiscoveredTest;
@@ -71,6 +72,10 @@ import java.util.stream.Stream;
 // the discoveries (TestDiscoveryStore) and their queue; launch and drain threads reach them only
 // through the loop.
 final class RunCoordinator {
+
+  // Jar names of JUnit 4 and of the platform's all-in-one launcher, which carries its commons.
+  private static final String JUNIT_4 = "junit";
+  private static final String JUNIT_CONSOLE_STANDALONE = "junit-platform-console-standalone";
 
   private static final Logger LOG = Logger.getLogger(RunCoordinator.class.getName());
 
@@ -148,7 +153,7 @@ final class RunCoordinator {
   private CompletableFuture<LaunchOutcome> startRun(
       final LaunchTarget target, final String token, final RunItem overlay) {
     requireFreeToken(token);
-    final LaunchInputs inputs = launchInputs();
+    final LaunchInputs inputs = launchInputs(target.module());
     return run(
         target.module(),
         target.label(),
@@ -161,7 +166,7 @@ final class RunCoordinator {
   private CompletableFuture<DebugStartResult> startDebug(
       final LaunchTarget target, final String token, final RunItem overlay) {
     requireFreeToken(token);
-    final LaunchInputs inputs = launchInputs();
+    final LaunchInputs inputs = launchInputs(target.module());
     final var jdwp = new JdwpOptions(IOUtil.unchecked(PortUtil::free));
     return debug(
         target.module(),
@@ -212,7 +217,7 @@ final class RunCoordinator {
   }
 
   // A workspace without a usable manifest records no runner either: its load problem says why.
-  private LaunchInputs launchInputs() {
+  private LaunchInputs launchInputs(final String moduleRel) {
     return new LaunchInputs(
         state.root(),
         state.manifest().reactorRewrite(),
@@ -222,7 +227,41 @@ final class RunCoordinator {
             .manifest()
             .loadProblem()
             .map(problem -> "%s: %s".formatted(NO_RUNNER, problem))
-            .orElse("%s — run a build first".formatted(NO_RUNNER)));
+            .orElse("%s — run a build first".formatted(NO_RUNNER)),
+        junit4WithoutPlatform(moduleRel));
+  }
+
+  // Capture rides the JUnit Platform launcher, so JUnit 4 without the vintage engine (Surefire's
+  // JUnit 4 provider, Gradle's useJUnit()) is never captured. Only a hint: the synced path is the
+  // test compile path, which on Gradle leaves out a testRuntimeOnly vintage engine.
+  private boolean junit4WithoutPlatform(final String moduleRel) {
+    eventLoop.checkOnLoop();
+    final Path moduleDir = SourceLayout.moduleLatheDir(state.root(), moduleRel);
+    return state.registry().allConfigs().stream()
+        .filter(
+            config ->
+                config.moduleDir().equals(moduleDir)
+                    && LatheLayout.TEST_CLASSES_DIR.equals(config.sourceTree()))
+        .anyMatch(RunCoordinator::holdsJUnit4Only);
+  }
+
+  // On the module path too: a modular test tree (JPMS) has its JUnit there.
+  private static boolean holdsJUnit4Only(final ModuleSourceConfig config) {
+    final List<Path> path =
+        Stream.concat(config.classpath().stream(), config.modulepath().stream()).toList();
+    return path.stream().anyMatch(RunCoordinator::isJUnit4)
+        && path.stream().noneMatch(RunCoordinator::isJUnitPlatform);
+  }
+
+  private static boolean isJUnit4(final Path jar) {
+    return FileUtil.jarVersion(jar, JUNIT_4)
+        .filter(version -> version.startsWith("4."))
+        .isPresent();
+  }
+
+  private static boolean isJUnitPlatform(final Path jar) {
+    return FileUtil.jarVersion(jar, LatheLayout.JUNIT_PLATFORM_COMMONS).isPresent()
+        || FileUtil.jarVersion(jar, JUNIT_CONSOLE_STANDALONE).isPresent();
   }
 
   // A run's outcome, with the launch's notes, once its JVM exits.
@@ -428,7 +467,8 @@ final class RunCoordinator {
       ReactorRewrite reactorRewrite,
       List<Path> runnerClasspath,
       Map<String, List<Path>> runnerClasspaths,
-      String noRunnerReason) {
+      String noRunnerReason,
+      boolean junit4WithoutPlatform) {
 
     LaunchInputs {
       ValidCheck.check()
@@ -524,8 +564,7 @@ final class RunCoordinator {
 
     final CheckedTestLaunch captured =
         checkedTestLaunch(
-            inputs.root(),
-            inputs.reactorRewrite(),
+            inputs,
             moduleRel,
             selections,
             trees.isEmpty() ? LatheLayout.TEST_CLASSES_DIR : trees.get(0));
@@ -568,11 +607,7 @@ final class RunCoordinator {
     if (sourceSetTree.isPresent() || MainClassScope.isTestScope(root, moduleRel, mainClass)) {
       final CheckedTestLaunch captured =
           checkedTestLaunch(
-              root,
-              reactorRewrite,
-              moduleRel,
-              List.of(),
-              sourceSetTree.orElse(LatheLayout.TEST_CLASSES_DIR));
+              inputs, moduleRel, List.of(), sourceSetTree.orElse(LatheLayout.TEST_CLASSES_DIR));
       if (!captured.gate().complete()) {
         return Replay.blocked(captured.gate().reasons());
       }
@@ -760,22 +795,29 @@ final class RunCoordinator {
   // A tree's captured test launch, checked by the completeness gate. A tree with no capture gets an
   // incomplete gate whose reason says how to capture one, and no template.
   private static CheckedTestLaunch checkedTestLaunch(
-      final Path workspaceRoot,
-      final ReactorRewrite reactorRewrite,
+      final LaunchInputs inputs,
       final String moduleRel,
       final List<TestSelection> selections,
       final String tree)
       throws IOException {
+    final Path workspaceRoot = inputs.root();
     final Optional<TestLaunchData> template = new LaunchReader(workspaceRoot).test(moduleRel, tree);
     if (template.isEmpty()) {
       return new CheckedTestLaunch(
           null,
           CompletenessResult.blocked(
-              List.of(noCapturedLaunch(workspaceRoot, moduleRel, selections, tree))));
+              List.of(
+                  noCapturedLaunch(
+                      workspaceRoot,
+                      moduleRel,
+                      selections,
+                      tree,
+                      inputs.junit4WithoutPlatform()))));
     }
 
     return new CheckedTestLaunch(
-        template.get(), CompletenessGate.verify(template.get(), workspaceRoot, reactorRewrite));
+        template.get(),
+        CompletenessGate.verify(template.get(), workspaceRoot, inputs.reactorRewrite()));
   }
 
   // template is null when the gate is incomplete because nothing was captured.
@@ -998,7 +1040,8 @@ final class RunCoordinator {
       final Path workspaceRoot,
       final String moduleRel,
       final List<TestSelection> selections,
-      final String tree) {
+      final String tree,
+      final boolean junit4WithoutPlatform) {
     // The editor's sync does not run a source set's test task, so it is never the remedy.
     if (!LatheLayout.TEST_CLASSES_DIR.equals(tree)) {
       return "no captured launch of the %s tests of %s: the test task that runs them captures it whenever it runs (without running the tests with -Plathe.capture.only=true); a source set no test task runs (jmh, say) runs with the build"
@@ -1021,9 +1064,16 @@ final class RunCoordinator {
           .formatted(String.join(", ", classes), LatheLayout.displayedModule(moduleRel));
     }
 
-    return "no captured test launch for %s; run `%s` to capture it"
+    // On JUnit 4 without the vintage engine that sync runs the whole suite and captures nothing.
+    final String junit4 =
+        junit4WithoutPlatform
+            ? ". Its test path has JUnit 4 but no JUnit Platform: if its tests run without the vintage engine, that sync runs them all and captures nothing, so add `org.junit.vintage:junit-vintage-engine` as a test dependency first"
+            : "";
+    return "no captured test launch for %s; run `%s` to capture it%s"
         .formatted(
-            LatheLayout.displayedModule(moduleRel), LatheLayout.captureTestsCommand(moduleRel));
+            LatheLayout.displayedModule(moduleRel),
+            LatheLayout.captureTestsCommand(moduleRel),
+            junit4);
   }
 
   CompletableFuture<LaunchOutcome> runNamedFuture(final String name, final String token) {
