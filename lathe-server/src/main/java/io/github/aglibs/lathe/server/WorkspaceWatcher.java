@@ -35,11 +35,12 @@ final class WorkspaceWatcher {
     BUILD_FILES_RESTORED
   }
 
-  // A manifest mtime bump with changed content, or with changed lsp-params files (STRUCTURAL), vs
-  // one that changed neither (REACTOR_ONLY).
+  // A manifest mtime bump with changed content (STRUCTURAL), with the same content but changed
+  // lsp-params files (PARAMS), or with neither changed (REACTOR_ONLY).
   private enum ManifestChange {
     NONE,
     STRUCTURAL,
+    PARAMS,
     REACTOR_ONLY
   }
 
@@ -84,6 +85,11 @@ final class WorkspaceWatcher {
     final ManifestChange manifestChange = detectManifestChange();
     if (manifestChange == ManifestChange.STRUCTURAL) {
       LOG.info(() -> "[watcher] workspace.json changed");
+      return PollResult.WORKSPACE_CHANGED;
+    }
+
+    if (manifestChange == ManifestChange.PARAMS) {
+      LOG.info(() -> "[watcher] module params changed");
       return PollResult.WORKSPACE_CHANGED;
     }
 
@@ -194,7 +200,7 @@ final class WorkspaceWatcher {
     lastManifestMtime = current;
     final boolean paramsChanged = !params.get().equals(lastParams);
     lastParams = params.get();
-    return paramsChanged ? ManifestChange.STRUCTURAL : ManifestChange.REACTOR_ONLY;
+    return paramsChanged ? ManifestChange.PARAMS : ManifestChange.REACTOR_ONLY;
   }
 
   // The loaded modules' directories and their params files as this load read them: what a later
