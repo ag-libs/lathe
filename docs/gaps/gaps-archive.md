@@ -16984,6 +16984,48 @@ Not covered: a generated or external location keeps MC-70's place after the proj
 
 ---
 
+## MC-117 — `search_symbols` lists a type its initials name far below where the editor lists it — done
+
+**Status: done** (2026-11-29)
+
+**Kind: bug**
+
+**Value: medium — Size: S–M**
+
+**Affects: MCP `search_symbols` for an initials query matching many reactor types.**
+
+Found by the exploratory round on Helidon (2026-11-29, `0.1.0-SNAPSHOT` labelled `69c3ddc`, Helidon at `27a692eb0d`).
+What [MC-113](#mc-113--search_symbols-ranks-a-generated-type-below-weaker-matches-when-the-query-is-lowercase-or-camelhumps--done) set out to end: the editor and an agent handed different first answers.
+
+### Observed behaviour
+
+`search_symbols {query: "WSC", scope: "reactor"}` lists the generated `WebServerConfig` 11th, after `WebServerConfigSupport`, `WebSocketClientListenerGenerator`, `WebServerCodegenTypes`, `WebServerConfigBlueprint`, `WebServerConfigTest` and five other `WebSocketClient…` types.
+The editor's `workspace/symbol` lists `WebServerConfig` first for the same query.
+Every one of them matches all three humps at word starts, so `CamelCaseMatcher.degree` ties them and MC-39's hand-written-before-generated tie-break puts the generated type last.
+
+### Expected
+
+The same first answer as the editor: among equal hump matches, a name with fewer words past the query (and the usage ranking the editor's search uses) ranks first, before MC-39's tie-break.
+
+### Resolution
+
+IntelliJ's `matchingDegree`, which `CamelCaseMatcher.degree` measures, has no term for the words past the match, so the `WSC` hits tie there too; its Go to Class breaks the tie by name, ignoring case (`MatchResult.compareTo`).
+jdtls does not sort its `workspace/symbol` results and leaves the order to the client.
+The editor's search breaks the tie with the type index's ranking: usage, origin, then the shorter qualified name.
+`LatheEngine.ranked` now keeps that order for an equal match instead of MC-39's hand-written-before-generated order, so `search_symbols` and the editor give the same first answer by construction: `WSC` lists the generated `WebServerConfig` first, and `Conf` lists the generated `Config` before `ConfigBlueprint` and `ConfigTest`.
+The hand-written-before-generated order is gone from the search: `Cal` lists `Callee`, which both others use, then the generated `Call`, then `Caller`.
+
+A capped answer can now list a generated type where it used to list a hand-written one that matches as well: `Cal` capped at two lists `Callee` and `Call`, not `Caller`; references and callers still list the project's own sources first.
+
+Not covered: a type the shards add for a name several modules declare is appended after the editor's merged list, so it keeps that place on a tie.
+
+### Regression targets
+
+- `LatheEngineNavigationTest.searchSymbols_initialsMatchEqually_shorterGeneratedNameFirst`
+- `LatheEngineNavigationTest.searchSymbols_generatedExactMatch_listedBeforeHandWrittenPartialMatches`
+
+---
+
 ## MC-113 — `search_symbols` ranks a generated type below weaker matches when the query is lowercase or CamelHumps — done
 
 **Status: done** (2026-11-27)
