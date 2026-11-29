@@ -7,34 +7,13 @@ Lathe is a Java language server that learns your project from its build.
 It runs `javac` as you edit using compiler settings from Maven, Gradle, or the OpenJDK `make` build.
 When one module generates a class and another imports it, you can follow that import straight to the generated Java source.
 
-[Why Lathe](#why-lathe) · [First build](#first-build) · [Editors](#editors) · [AI agents](#ai-agents)
+[First build](#first-build) · [Editors](#editors) · [AI agents](#ai-agents)
 
 ![Java completion, diagnostics, running, debugging and testing with Lathe in Neovim](docs/demo-038eec79.gif)
 
 <!-- dev/demo/record.sh regenerates the GIF and updates its content hash. -->
 
 *In Neovim, you can run a main method, rerun a single test, or stop at a breakpoint using the classes your build already compiled.*
-
-## Why Lathe
-
-Lathe reads your project from your build and checks it with javac, the compiler the build uses.
-Measured against jdtls 1.63.0 on Helidon, Dropwizard and spring-petclinic, at the same 2 GB heap ([how it was measured, and every number per project](docs/guide/jdtls-comparison.md)):
-
-|                                                 | Lathe             | jdtls                          |
-|-------------------------------------------------|-------------------|--------------------------------|
-| Fresh checkout to first answer (Helidon)        | 182 s ¹           | 151 s ²                        |
-| Reopening the project (Helidon)                 | 4.0 s             | 6.5 s                          |
-| Memory while answering queries (Helidon)        | 1.5 GB            | 1.7 GB                         |
-| False errors, and the build's errors missed     | none              | none                           |
-| Error shown after a save (Helidon)              | 0.2 s             | 1.1 s                          |
-| Right again after a branch switch (Helidon)     | 8–9 s             | not within 300 s               |
-| A dependency added to the build file, usable (Dropwizard) | 47–83 s ³ | 5 s                       |
-| Setup in Neovim                                 | 2 lines, 1 command | 12 lines, 1 download, 2 commands |
-
-¹ Lathe's first build of the project, 178 s, then its start.
-² includes the `mvn install` jdtls needs before it imports Helidon.
-³ the sync you confirm, which runs your Maven build.
-What jdtls does that Lathe does not yet is listed on [its own page](docs/guide/not-yet-in-lathe.md).
 
 ## First build
 
@@ -188,6 +167,39 @@ After changing a method signature, ask your agent “Which callers in other modu
 Lathe can compile the affected callers and report the file and line of each error.
 The initial build installs the MCP launcher.
 [Connect your agent](docs/guide/ai-agents.md)
+
+## jdtls comparison
+
+<details>
+<summary>How Lathe compares with jdtls, the Java language server most editors use</summary>
+
+Lathe reads your project from your build and checks it with javac, the compiler your build uses.
+- **Errors match your build.** No false errors and none of the build's missed, on every project measured.
+- **Fast feedback.** An error shows within 0.2 s of a save; navigation and hover usually answer in tens of milliseconds.
+- **Right after a branch switch.** Answers catch up with a `git checkout` in seconds, with no restart.
+- **Small setup.** In Neovim, two lines of configuration and one command per project.
+- **The trade-off.** Lathe needs your project's first build before it answers, so on a fresh checkout jdtls, which imports the project itself, is ready sooner.
+
+Measured against jdtls 1.63.0 on Helidon, Dropwizard and spring-petclinic, both servers at the same 2 GB heap, on one machine:
+
+|                                                 | Lathe              | jdtls                            |
+|-------------------------------------------------|--------------------|----------------------------------|
+| Error shown after a save (Helidon)              | 0.2 s              | 1.1 s                            |
+| Find references, a common name (Helidon)        | 0.5 s              | 2.6 s                            |
+| Right again after a branch switch (Helidon)     | 8–9 s              | not within 300 s                 |
+| Reopening the project (Helidon)                 | 4.0 s              | 6.5 s                            |
+| Memory while answering queries (Helidon)        | 1.5 GB             | 1.7 GB                           |
+| Fresh checkout to first answer (Helidon)        | 182 s ¹            | 151 s ²                          |
+| A new dependency usable (Dropwizard)            | 47–83 s ³          | 5 s                              |
+| Setup in Neovim                                 | 2 lines, 1 command | 12 lines, 1 download, 2 commands |
+
+¹ Lathe's first build of the project, 178 s, then its start.
+² includes the `mvn install` jdtls needs before it imports Helidon.
+³ the sync you confirm, which runs your Maven build.
+
+[How it was measured, and every number per project](docs/guide/jdtls-comparison.md) · [What jdtls does that Lathe does not yet](docs/guide/not-yet-in-lathe.md)
+
+</details>
 
 ## Documentation
 
