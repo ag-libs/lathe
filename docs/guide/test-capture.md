@@ -3,7 +3,7 @@
 To rerun one JUnit test from Neovim or an AI agent, Lathe needs to know how your build starts that test's JVM.
 A Lathe-enabled Maven or Gradle build records the launch once, so you can rerun the method with the same JDK and flags.
 
-The [first build](../../README.md#first-build) captures supported JUnit Platform launches without executing the tests.
+The [first build](../../README.md#set-up-a-project) captures supported JUnit Platform launches without executing the tests.
 Skipping the test task or building a module with no discoverable tests records no new launch.
 See the [requirements](#requirements-and-current-limits) for supported JDKs, test engines, and build tasks.
 
