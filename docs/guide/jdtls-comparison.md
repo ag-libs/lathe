@@ -49,17 +49,18 @@ On Helidon JDT LS missed references, subclasses and subtypes in the webserver's 
 
 | | Project | Lathe | JDT LS |
 |---|---|---|---|
-| Switch to an older commit and back: answers right again | petclinic | 3.4–4.7 s | not within 300 s |
+| Switch to an older commit and back: answers right again | petclinic | 3.4–4.7 s | not counted ¹ |
 | | Dropwizard | 12.2–12.6 s | 5.4–8.4 s |
-| | Helidon | 8.2–8.6 s | not measured ¹ |
+| | Helidon | 8.2–8.6 s | not measured ² |
 | Add a dependency to the build file: usable | petclinic | 12 s | 1.4–3.0 s |
 | | Dropwizard | 47–83 s | 4.6–4.8 s |
 
 The switches ran as Neovim on Linux drives them: it reloads the open files, and sends no file-change events, which Neovim does not offer there.
-On petclinic JDT LS never saw again the files that came back with the switch back: a type added since the older commit stayed missing from symbol search, and `Owner` kept 74 of its 82 references.
-In an editor that sends file-change events, such as VS Code, JDT LS is told about those files.
 
-¹ JDT LS resolves Helidon's own annotation processors only from a Maven repository, so it needs Helidon installed at each version it opens; the older commit is version 27, and only version 28 was installed, so no JDT LS started there gave the answers to compare against.
+¹ On petclinic, JDT LS's answers after the switch back did not come back to what they were before the switch, so the bench recorded no time; on Dropwizard they did.
+We have not found why, and it may come from how the bench drives the switch rather than from JDT LS, so the row is not counted.
+
+² JDT LS resolves Helidon's own annotation processors only from a Maven repository, so it needs Helidon installed at each version it opens; the older commit is version 27, and only version 28 was installed, so no JDT LS started there gave the answers to compare against.
 
 When a build file changes, Lathe asks you to sync, and the sync runs your build (Maven or Gradle), so its time is mostly the build's.
 JDT LS's time is after its own "update project configuration" command.

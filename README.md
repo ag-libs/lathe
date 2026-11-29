@@ -23,7 +23,7 @@ Measured against Eclipse JDT LS 1.63.0 (`jdtls`), the Java language server most 
 |--------------------------------------|--------------------|----------------------------------|
 | Error shown after a save             | 0.2 s              | 1.1 s                            |
 | Find references, a common name       | 0.5 s              | 2.6 s                            |
-| Right again after switching branches and back (petclinic) | 3–5 s | not within 300 s ⁴ |
+| Right again after switching branches and back (Dropwizard) | 12–13 s | 5–8 s |
 | Reopening the project                | 4.0 s              | 6.5 s                            |
 | Memory while answering queries       | 1.5 GB             | 1.7 GB                           |
 | Fresh checkout to first answer       | 182 s ¹            | 151 s ²                          |
@@ -32,7 +32,6 @@ Measured against Eclipse JDT LS 1.63.0 (`jdtls`), the Java language server most 
 ¹ Lathe's first build of the project, then its start.
 ² With the `mvn install` JDT LS needs first.
 ³ The sync you confirm, which runs your build.
-⁴ In Neovim on Linux, which sends no file-change events: JDT LS never saw the files that came back.
 
 [How it was measured](docs/guide/jdtls-comparison.md) · [Feature by feature](docs/guide/jdtls-features.md)
 
