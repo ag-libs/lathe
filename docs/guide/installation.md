@@ -88,6 +88,7 @@ Measured on Helidon with JDK 27: the server's memory during the first reference 
 | both | 4.3 GB | 1.8–2.0 GB | 4.4 s |
 
 Memory is the server's resident set.
+The ratios give memory back only once the server is idle; while it works the heap still grows, to 11 GB on Helidon over a 20-minute editing session, so only a heap limit bounds it.
 On Dropwizard with G1 and the ratios, memory after the idle collection was 0.8–1.1 GB on JDK 17, 21, 25 and 27, against 1.4–1.6 GB without them on JDK 17 and 25.
 
 These are options of HotSpot, the JVM in OpenJDK and the JDK builds based on it, and the heap free ratios act on its default G1 collector; other collectors, such as ZGC, may ignore them, and other JVMs, such as OpenJ9, have their own.
