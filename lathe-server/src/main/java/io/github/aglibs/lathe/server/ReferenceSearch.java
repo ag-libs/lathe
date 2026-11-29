@@ -950,6 +950,24 @@ final class ReferenceSearch {
         target != null && target.isType() ? Family.TYPE : Family.NONE, List.of());
   }
 
+  // Whether only the symbol's own file can use it: a local, a parameter, a private member.
+  CompletableFuture<Boolean> fileScopedFuture(final String uri, final Position pos) {
+    final Optional<FeatureRouter.OpenRoute> route = router.openRoute(uri);
+    if (route.isEmpty()) {
+      return CompletableFuture.completedFuture(false);
+    }
+
+    final var request = router.featureRequest(route.get().doc(), pos);
+    return route
+        .get()
+        .worker()
+        .submit(session -> fileScoped(session.references().resolveTarget(request)));
+  }
+
+  private static boolean fileScoped(final ReferenceTarget target) {
+    return target != null && target.scope() == ReferenceTarget.SearchScope.DECLARING_FILE;
+  }
+
   record SymbolFamily(Family family, List<String> overrides) {
 
     SymbolFamily {

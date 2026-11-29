@@ -143,7 +143,8 @@ final class LatheMcpTools {
                 misses or misattributes — a symbol reached through a variable, or one of several \
                 overloads that share a name — and excludes unrelated symbols that merely share the \
                 name, so you need not re-check Java sources with grep (Lathe reads no Kotlin or \
-                Groovy; the answer names the modules with such sources). Use before changing or removing a symbol, \
+                Groovy; the answer names the modules with such sources, and lists the Java files \
+                outside every synced source root that name it, which it did not search). Use before changing or removing a symbol, \
                 especially a method \
                 with overrides/implementations or a common/overloaded name; for a rare, distinctive \
                 name a plain grep is fine. A field's or variable's uses are tagged [read] or \
@@ -296,8 +297,9 @@ final class LatheMcpTools {
                 subtypes (a field or variable has no family), how many \
                 production vs test references it has, \
                 which reactor modules use or implement it, and the test classes that reference or implement it \
-                (not those that test it only through other classes). Use it to scope a rename \
-                or signature change before making it.""",
+                (not those that test it only through other classes). It also lists the Java files \
+                outside every synced source root that name it, which no count includes. Use it to \
+                scope a rename or signature change before making it.""",
             LatheMcpTools::handleAnalyzeChange),
         tool(
             engine,

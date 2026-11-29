@@ -22,6 +22,7 @@ import io.github.aglibs.lathe.server.engine.LatheLocation;
 import io.github.aglibs.lathe.server.engine.LatheModuleSummary;
 import io.github.aglibs.lathe.server.engine.LatheNotes;
 import io.github.aglibs.lathe.server.engine.LatheOutlineItem;
+import io.github.aglibs.lathe.server.engine.LatheOutside;
 import io.github.aglibs.lathe.server.engine.LatheReference;
 import io.github.aglibs.lathe.server.engine.LatheReferences;
 import io.github.aglibs.lathe.server.engine.LatheRename;
@@ -371,7 +372,8 @@ class McpTextTest {
                         1,
                         1,
                         List.of(""),
-                        List.of("AppTest")),
+                        List.of("AppTest"),
+                        LatheOutside.NONE),
                     McpText.NO_NOTES)))
         .contains("affected modules: .%n".formatted());
   }
@@ -557,13 +559,14 @@ class McpTextTest {
     assertThat(
             text(
                 McpText.referencesResult(
-                    new LatheReferences(1, false, uses(use), 0, true), noGraph)))
+                    new LatheReferences(1, false, uses(use), 0, true, LatheOutside.NONE), noGraph)))
         .doesNotContain("no need to re-verify")
         .endsWith("Sync required: .lathe/workspace.json is missing");
     assertThat(
             text(
                 McpText.referencesResult(
-                    new LatheReferences(1, false, uses(use), 0, true), buildFilesChanged)))
+                    new LatheReferences(1, false, uses(use), 0, true, LatheOutside.NONE),
+                    buildFilesChanged)))
         .contains("no need to re-verify with grep.")
         .endsWith("Sync required: build files changed — run `.lathe/lathe-sync.sh`");
   }
@@ -587,26 +590,30 @@ class McpTextTest {
     assertThat(
             text(
                 McpText.referencesResult(
-                    new LatheReferences(1, false, uses(use), 0, true), McpText.NO_NOTES)))
+                    new LatheReferences(1, false, uses(use), 0, true, LatheOutside.NONE),
+                    McpText.NO_NOTES)))
         .endsWith("no need to re-verify with grep.")
         .doesNotContain("Kotlin");
     assertThat(
             text(
                 McpText.referencesResult(
-                    new LatheReferences(1, false, uses(use), 0, true), withKotlin)))
+                    new LatheReferences(1, false, uses(use), 0, true, LatheOutside.NONE),
+                    withKotlin)))
         .endsWith(kotlinLine)
         .doesNotContain("no need to re-verify");
     assertThat(
             text(
                 McpText.referencesResult(
-                    new LatheReferences(0, false, List.of(), 0, true), withKotlin)))
+                    new LatheReferences(0, false, List.of(), 0, true, LatheOutside.NONE),
+                    withKotlin)))
         .isEqualTo(
             "No uses: the symbol is declared, and no Java code in the project uses it; %s.%n%n%s"
                 .formatted(McpText.NO_FRAMEWORK_USES, kotlinLine));
     assertThat(
             text(
                 McpText.referencesResult(
-                    new LatheReferences(1, false, uses(use), 0, true), withGroovyToo)))
+                    new LatheReferences(1, false, uses(use), 0, true, LatheOutside.NONE),
+                    withGroovyToo)))
         .endsWith(
             "Kotlin sources in app-kotlin and Groovy sources in specs, app-kotlin are not searched; check them with grep.")
         .doesNotContain("no need to re-verify");
@@ -670,7 +677,8 @@ class McpTextTest {
     assertThat(
             text(
                 McpText.referencesResult(
-                    new LatheReferences(2, false, uses(first, second), 0, true), McpText.NO_NOTES)))
+                    new LatheReferences(2, false, uses(first, second), 0, true, LatheOutside.NONE),
+                    McpText.NO_NOTES)))
         .startsWith(
             lines(
                 "2 reference(s):",
@@ -700,7 +708,8 @@ class McpTextTest {
                             new LatheReference(written, LatheReference.Access.WRITE),
                             new LatheReference(read, LatheReference.Access.READ)),
                         0,
-                        true),
+                        true,
+                        LatheOutside.NONE),
                     McpText.NO_NOTES)))
         .startsWith(
             lines(
@@ -724,7 +733,8 @@ class McpTextTest {
     assertThat(
             text(
                 McpText.referencesResult(
-                    new LatheReferences(0, false, List.of(), 0, true), McpText.NO_NOTES)))
+                    new LatheReferences(0, false, List.of(), 0, true, LatheOutside.NONE),
+                    McpText.NO_NOTES)))
         .isEqualTo(
             "No uses: the symbol is declared, and no Java code in the project uses it; %s."
                 .formatted(McpText.NO_FRAMEWORK_USES));
@@ -737,12 +747,14 @@ class McpTextTest {
     assertThat(
             text(
                 McpText.referencesResult(
-                    new LatheReferences(0, false, List.of(), 0, true), McpText.NO_NOTES)))
+                    new LatheReferences(0, false, List.of(), 0, true, LatheOutside.NONE),
+                    McpText.NO_NOTES)))
         .startsWith("No uses: the symbol is declared");
     assertThat(
             text(
                 McpText.referencesResult(
-                    new LatheReferences(0, false, List.of(), 0, false), McpText.NO_NOTES)))
+                    new LatheReferences(0, false, List.of(), 0, false, LatheOutside.NONE),
+                    McpText.NO_NOTES)))
         .isEqualTo("No symbol at that position.");
   }
 
@@ -753,7 +765,8 @@ class McpTextTest {
     assertThat(
             text(
                 McpText.referencesResult(
-                    new LatheReferences(0, false, List.of(), 3, true), McpText.NO_NOTES)))
+                    new LatheReferences(0, false, List.of(), 3, true, LatheOutside.NONE),
+                    McpText.NO_NOTES)))
         .startsWith("No references with that access found. 3 other use(s) are listed when")
         .doesNotContain("No uses");
   }
@@ -776,8 +789,7 @@ class McpTextTest {
                     1)),
             List.of(location("app/Shop.java", 7, "// the count of items")),
             4,
-            List.of(location("it/ShopIT.java", 12, "shop.count();")),
-            1,
+            new LatheOutside(List.of(location("it/ShopIT.java", 12, "shop.count();")), 1),
             List.of(location("gen/ShopModel_.java", 5, "shop.count();")),
             2);
 
@@ -804,9 +816,69 @@ class McpTextTest {
             text(
                 McpText.renameResult(
                     new LatheRename(
-                        "total", 0, List.of(), List.of(), 0, List.of(), 0, List.of(), 0),
+                        "total", 0, List.of(), List.of(), 0, LatheOutside.NONE, List.of(), 0),
                     McpText.NO_NOTES)))
         .isEqualTo("No references to rename.");
+  }
+
+  // A Java file no synced module compiles is one no search read: the answer lists it and leaves out
+  // the advice that grep is not needed.
+  @Test
+  void referencesResult_fileOutsideEverySourceRoot_listsItWithoutTheGrepAdvice() {
+    final var use =
+        new LatheLocation(
+            "file:///w/app/App.java", "app/App.java", 3, 4, LatheLocation.Origin.REACTOR, "run();");
+    final var outside =
+        new LatheOutside(List.of(location("plugin/Task.java", 9, "Json.toJson(spec);")), 3);
+
+    assertThat(
+            text(
+                McpText.referencesResult(
+                    new LatheReferences(1, false, uses(use), 0, true, outside), McpText.NO_NOTES)))
+        .doesNotContain("no need to re-verify")
+        .endsWith(
+            lines(
+                "same-named but unrelated symbols are already excluded.",
+                "",
+                "Not checked — 3 Java file(s) outside every synced source root name it (showing first 1):",
+                "plugin/Task.java:9:1: Json.toJson(spec);"));
+    assertThat(
+            text(
+                McpText.referencesResult(
+                    new LatheReferences(0, false, List.of(), 0, true, outside), McpText.NO_NOTES)))
+        .startsWith(
+            "No uses: the symbol is declared, and no Java code in the synced modules uses it")
+        .contains("Not checked — 3 Java file(s) outside every synced source root name it");
+  }
+
+  @Test
+  void analyzeResult_fileOutsideEverySourceRoot_listsItAfterTheCounts() {
+    final var outside =
+        new LatheOutside(List.of(location("plugin/Task.java", 9, "Json.toJson(spec);")), 1);
+
+    assertThat(
+            text(
+                McpText.analyzeResult(
+                    new LatheChangeImpact(
+                        "String toJson(Object value)",
+                        Family.METHOD,
+                        List.of(),
+                        List.of(),
+                        0,
+                        List.of(),
+                        0,
+                        2,
+                        0,
+                        List.of("core"),
+                        List.of(),
+                        outside),
+                    McpText.NO_NOTES)))
+        .endsWith(
+            lines(
+                "overridden by: none",
+                "",
+                "Not checked — 1 Java file(s) outside every synced source root name it:",
+                "plugin/Task.java:9:1: Json.toJson(spec);"));
   }
 
   // Outgoing entries are call sites; an empty reactor-only answer points at scope=all.
@@ -972,7 +1044,8 @@ class McpTextTest {
                         4,
                         2,
                         List.of("app", "core"),
-                        List.of("ShopTest")),
+                        List.of("ShopTest"),
+                        LatheOutside.NONE),
                     McpText.NO_NOTES)))
         .isEqualTo(
             lines(
@@ -1000,7 +1073,8 @@ class McpTextTest {
                         0,
                         0,
                         List.of(),
-                        List.of()),
+                        List.of(),
+                        LatheOutside.NONE),
                     McpText.NO_NOTES)))
         .isEqualTo(
             lines(
@@ -1022,7 +1096,8 @@ class McpTextTest {
                         3,
                         0,
                         List.of("app"),
-                        List.of()),
+                        List.of(),
+                        LatheOutside.NONE),
                     McpText.NO_NOTES)))
         .isEqualTo(
             lines(
@@ -1052,7 +1127,8 @@ class McpTextTest {
                         0,
                         0,
                         List.of(),
-                        List.of()),
+                        List.of(),
+                        LatheOutside.NONE),
                     McpText.NO_NOTES)))
         .isEqualTo(
             lines(
@@ -1075,7 +1151,8 @@ class McpTextTest {
                         0,
                         1,
                         List.of("app"),
-                        List.of("OwnerTest")),
+                        List.of("OwnerTest"),
+                        LatheOutside.NONE),
                     McpText.NO_NOTES)))
         .doesNotContain("no Java references");
   }

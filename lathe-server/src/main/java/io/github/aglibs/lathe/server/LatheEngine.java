@@ -39,6 +39,7 @@ import io.github.aglibs.lathe.server.engine.LatheModuleDiagnostics;
 import io.github.aglibs.lathe.server.engine.LatheModuleSummary;
 import io.github.aglibs.lathe.server.engine.LatheNotes;
 import io.github.aglibs.lathe.server.engine.LatheOutlineItem;
+import io.github.aglibs.lathe.server.engine.LatheOutside;
 import io.github.aglibs.lathe.server.engine.LatheReference;
 import io.github.aglibs.lathe.server.engine.LatheReferences;
 import io.github.aglibs.lathe.server.engine.LatheRename;
@@ -277,6 +278,40 @@ public final class LatheEngine {
         .map(matches -> keptReferences(matches, kept, maxResults, file, line, column));
   }
 
+  // The Java files no synced module compiles that name the word at the position: none when the
+  // position names no symbol, or one only its own file can use (a local, a private member).
+  private LatheOutside outsideNaming(final Path file, final int line, final int column) {
+    final Optional<String> word = wordAt(file, line, column);
+    if (word.isEmpty()) {
+      return LatheOutside.NONE;
+    }
+
+    final boolean fileScoped =
+        request(
+            positionWork(
+                file,
+                line,
+                column,
+                (session, uri, pos, cancel, progress) ->
+                    session.search().fileScopedFuture(uri, pos)));
+    return fileScoped ? LatheOutside.NONE : outside(word.get());
+  }
+
+  // Searched apart from the analysis: no module reads these files. The roots and build directories
+  // are read together, from one manifest.
+  private LatheOutside outside(final String name) {
+    final var searched = Stopwatch.start();
+    final Map.Entry<List<Path>, List<Path>> skipped =
+        query(
+            session -> Map.entry(session.verifier().sourceRoots(), session.verifier().buildDirs()));
+    final List<Location> found =
+        OutsideSources.mentioning(workspaceRoot, skipped.getKey(), skipped.getValue(), name);
+    LOG.fine(
+        () -> "[outside] %s files=%d %dms".formatted(name, found.size(), searched.elapsedMs()));
+    return new LatheOutside(
+        found.stream().limit(LISTED_MENTIONS).map(this::toLatheLocation).toList(), found.size());
+  }
+
   private LatheReferences keptReferences(
       final List<ReferenceMatch> matches,
       final Set<LatheReference.Access> kept,
@@ -299,7 +334,8 @@ public final class LatheEngine {
         uses.size() > maxResults,
         uses.stream().limit(maxResults).map(this::toLatheReference).toList(),
         (int) filteredOut,
-        !matches.isEmpty());
+        !matches.isEmpty(),
+        matches.isEmpty() ? LatheOutside.NONE : outsideNaming(file, line, column));
   }
 
   private LatheReference toLatheReference(final ReferenceMatch match) {
@@ -795,7 +831,7 @@ public final class LatheEngine {
     final int generatedCount = renamed.leftInGenerated().size();
     if (textEdits.isEmpty()) {
       return new LatheRename(
-          newName, 0, List.of(), List.of(), 0, List.of(), 0, generated, generatedCount);
+          newName, 0, List.of(), List.of(), 0, LatheOutside.NONE, generated, generatedCount);
     }
 
     final Map<String, String> moves = RenameProvider.fileMoves(edit);
@@ -809,13 +845,8 @@ public final class LatheEngine {
           "the rename would edit files outside the reactor: %s".formatted(nonReactor));
     }
 
-    // Searched before the edits are written, so a failed walk leaves the workspace untouched. The
-    // roots and build directories are read together, from one manifest.
-    final Map.Entry<List<Path>, List<Path>> skipped =
-        query(
-            session -> Map.entry(session.verifier().sourceRoots(), session.verifier().buildDirs()));
-    final List<Location> outside =
-        OutsideSources.mentioning(workspaceRoot, skipped.getKey(), skipped.getValue(), oldName);
+    // Searched before the edits are written, so a failed walk leaves the workspace untouched.
+    final LatheOutside outside = outside(oldName);
 
     final List<LatheFileEdit> files =
         textEdits.entrySet().stream()
@@ -872,8 +903,7 @@ public final class LatheEngine {
         files,
         mentions.stream().limit(LISTED_MENTIONS).map(this::toLatheLocation).toList(),
         mentions.size(),
-        outside.stream().limit(LISTED_MENTIONS).map(this::toLatheLocation).toList(),
-        outside.size(),
+        outside,
         generated,
         generatedCount);
   }
@@ -1574,7 +1604,8 @@ public final class LatheEngine {
             production,
             test,
             List.copyOf(affectedModules),
-            List.copyOf(relevantTests)),
+            List.copyOf(relevantTests),
+            signature.isBlank() ? LatheOutside.NONE : outsideNaming(file, line, column)),
         read.notes());
   }
 
