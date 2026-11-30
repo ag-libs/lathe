@@ -86,6 +86,9 @@ Subsequent builds refresh the workspace according to the last phase they reach.
 | `mvn test`, `verify`, or `install` | The items above and each module's test launch when its test JVM starts |
 | `mvn test -Dlathe.capture.only=true` | The same information, skipping test execution |
 
+A compile error can stop a later build or sync before it picks up a dependency you just added, even when the error is in another file.
+Fix the error, or temporarily remove the code that causes it, then sync again.
+
 Git ignores `.lathe/` through the `.gitignore` that Lathe writes inside it.
 Exclude the directory from checks that scan the entire project tree.
 [Troubleshooting](troubleshooting.md#build-checks-and-compiler-settings)
