@@ -31,7 +31,6 @@ final class LatheModelInjector {
   private static final Logger LOG = LoggerFactory.getLogger(LatheModelInjector.class);
   private static final String COMPILER_ARTIFACT_ID = "lathe-compiler";
   private static final String PLUGIN_ARTIFACT_ID = "lathe-maven-plugin";
-  private static final String JUNIT_ARTIFACT_ID = "lathe-junit";
   private static final String COMPILER_ID = "lathe";
   private static final String MAVEN_COMPILER_ID_PROPERTY = "maven.compiler.compilerId";
   // Surefire's test selection, which replaces its includes and excludes, and the switch that lets
@@ -225,7 +224,7 @@ final class LatheModelInjector {
   }
 
   void injectCaptureDependency(final MavenProject project) {
-    putLatheDependency(project.getDependencies(), JUNIT_ARTIFACT_ID, "test");
+    putLatheDependency(project.getDependencies(), LatheLayout.JUNIT_ARTIFACT_ID, "test");
   }
 
   // A capture-only run needs one test JVM to start, not every test class: the launch is the same

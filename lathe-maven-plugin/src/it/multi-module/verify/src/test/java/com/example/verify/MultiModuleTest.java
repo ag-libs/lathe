@@ -177,6 +177,7 @@ class MultiModuleTest {
     assertThat(content).contains("\"dependencySources\"");
     assertThat(content).contains("\"org.junit.jupiter:junit-jupiter-api");
     assertThat(content).contains("\"org.opentest4j:opentest4j");
+    assertThat(content).doesNotContain("io.github.ag-libs:lathe-junit");
     assertThat(content).contains("\"PRESENT\"");
     assertThat(content).contains("\"typeIndex\"");
     assertThat(content).contains(Os.json(Path.of("type-index/jdks")));

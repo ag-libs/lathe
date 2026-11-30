@@ -114,6 +114,8 @@ public final class LatheLayout {
   // sync resolves for it, and the commons every JUnit Platform test classpath holds.
   public static final String JUNIT_PLATFORM_LAUNCHER = "junit-platform-launcher";
   public static final String JUNIT_PLATFORM_COMMONS = "junit-platform-commons";
+  // The jar that captures a test JVM's launch.
+  public static final String JUNIT_ARTIFACT_ID = "lathe-junit";
 
   // What users and agents run to refresh an already-synced workspace: the script the build wrote,
   // which knows the build tool. Every remediation below and the MCP instructions compose it.
