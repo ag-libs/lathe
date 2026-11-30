@@ -151,7 +151,7 @@ Workspace-wide data: `WorkspaceManifestData`.
 | `jdk` | JDK sources and type-index shard (`JdkSourceData`), or null |
 | `dependencySources` | per dependency jar: extracted sources dir, classpath, type-index shard (`DependencyData`) |
 | `buildFiles` | workspace-relative build files the server watches for changes (`BuildFileData`: `path` and an optional content `fingerprint`, size plus CRC32C). One with a fingerprint counts as changed only while its content differs from the synced one; one without, whenever it is touched |
-| `resourceRoots` | resource directories, their build output, and owning module (`ResourceRootData`) |
+| `resourceRoots` | resource directories, their build output, and owning module (`ResourceRootData`); never the module's own directory or one above it, as the server does not read includes and would copy everything there |
 | `outputs` | every build output that can appear on another module's classpath, and the mirror it stands for (`OutputData`) |
 | `buildTool` | absolute path of the tool that ran the last build (the one `lathe-sync.sh` runs); the formatter's `%MVN%` |
 
