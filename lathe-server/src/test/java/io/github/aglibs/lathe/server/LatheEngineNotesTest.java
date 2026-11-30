@@ -194,9 +194,9 @@ class LatheEngineNotesTest extends LatheEngineTestBase {
     assertThat(engine.diagnostics(fixed).notes().notCompiled()).isEmpty();
   }
 
-  // A sync cannot add a file outside a synced module's source roots, nor one in a module the
-  // build's profiles or JDK leave out, or in one whose Java the build compiles none of (MC-112: a
-  // Kotlin module's test-suite), which Lathe cannot tell apart.
+  // A sync adds a file outside a synced module's source roots only as the module's first test. It
+  // cannot add one in a module the build's profiles or JDK leave out, or in one whose Java the
+  // build compiles none of (MC-112: a Kotlin module's test-suite), which Lathe cannot tell apart.
   @Test
   void notes_fileNoModuleCompiles_notCheckedWithItsCause() throws Exception {
     TestCompiler.writeMirroredModule(
@@ -230,13 +230,66 @@ class LatheEngineNotesTest extends LatheEngineTestBase {
 
     assertThat(notes.notChecked())
         .containsExactly(
-            "%s is in no source root of module module, so a sync does not add it"
-                .formatted(Path.of("module/src/it/java/com/example/Probe.java")),
+            "%s is in no source root of module module; if it is the module's first test, run `%s`, otherwise a sync does not add it"
+                .formatted(
+                    Path.of("module/src/it/java/com/example/Probe.java"),
+                    LatheLayout.SYNC_SCRIPT_COMMAND),
             "%s is outside the modules the last build compiled (a profile may leave its module out, or its module has no Java the build compiles), so Lathe cannot check it"
                 .formatted(Path.of("newmodule/src/main/java/com/example/Fresh.java")),
             "%s is in no synced module — run `%s`"
                 .formatted(tmp.relativize(builtNotSynced), LatheLayout.SYNC_SCRIPT_COMMAND));
     assertThat(notes.syncRequired()).isEmpty();
+  }
+
+  // Maven's scoped sync leaves the manifest as it was, so a running server would not see the tree.
+  @Test
+  void notes_firstTestOfAModule_namesTheWholeSync() throws Exception {
+    final Path test = firstTestOf("module");
+    engine = new LatheEngine(tmp);
+
+    assertThat(engine.notes(List.of(test)).notChecked())
+        .singleElement()
+        .asString()
+        .contains("run `%s`,".formatted(LatheLayout.SYNC_SCRIPT_COMMAND));
+  }
+
+  @Test
+  void notes_fileOutsideTheRootsOfAModuleWithTests_namesNoSync() throws Exception {
+    firstTestOf("module");
+    TestCompiler.writeTestTreeParams(tmp, "module", tmp.resolve("module/src/test/java"), null);
+    final Path fixture =
+        TestCompiler.writeAt(
+            tmp.resolve("module/src/test/resources/Fixture.java"), "class Fixture {}", 1_000L);
+    engine = new LatheEngine(tmp);
+
+    assertThat(engine.notes(List.of(fixture)).notChecked())
+        .containsExactly(
+            "%s is in no source root of module module, so a sync does not add it"
+                .formatted(tmp.relativize(fixture)));
+  }
+
+  @Test
+  void notes_firstTestOfTheRootModule_namesTheWholeSync() throws Exception {
+    final Path test = firstTestOf("");
+    engine = new LatheEngine(tmp);
+
+    assertThat(engine.notes(List.of(test)).notChecked())
+        .singleElement()
+        .asString()
+        .contains("of module .;", "run `%s`,".formatted(LatheLayout.SYNC_SCRIPT_COMMAND));
+  }
+
+  private Path firstTestOf(final String module) throws Exception {
+    TestCompiler.writeMirroredModule(
+        tmp,
+        module,
+        Map.of("com/example/Sample.java", "package com.example; class Sample {}"),
+        List.of(),
+        1_000L);
+    return TestCompiler.writeAt(
+        tmp.resolve(module).resolve("src/test/java/com/example/SampleTest.java"),
+        "package com.example; class SampleTest {}",
+        1_000L);
   }
 
   // MC-103: a file the build's annotation processing wrote is not checked where the build put it;
