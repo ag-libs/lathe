@@ -728,9 +728,10 @@ final class ChangeVerifier {
         || (Files.notExists(file) && backToBuilt(file, new HashMap<>()));
   }
 
-  // A sync helps only a file of a module the build compiles that has no mirror yet: in a synced
-  // module (a sync writes each module it built a .lathe directory, one without sources too) the
-  // file is outside its source roots, and outside the built modules the build left it out.
+  // A sync helps only a file of a module the build compiles that has no mirror yet, or a synced
+  // module's first test: in a synced module (a sync writes each module it built a .lathe directory,
+  // one without sources too) any other file is outside its source roots, and outside the built
+  // modules the build left it out.
   private String notCheckedReason(final Path file) {
     if (!file.startsWith(state.root())) {
       return "%s is outside the workspace, so Lathe cannot check it".formatted(file);
@@ -766,14 +767,28 @@ final class ChangeVerifier {
         .map(
             moduleRel ->
                 Files.isDirectory(SourceLayout.moduleLatheDir(state.root(), moduleRel))
-                    ? "%s is in no source root of module %s, so a sync does not add it"
-                        .formatted(relative, LatheLayout.displayedModule(moduleRel))
+                    ? outsideSourceRoots(relative, moduleRel)
                     : "%s is in no synced module — run `%s`"
                         .formatted(relative, LatheLayout.SYNC_SCRIPT_COMMAND))
         .orElseGet(
             () ->
                 "%s is outside the modules the last build compiled (a profile may leave its module out, or its module has no Java the build compiles), so Lathe cannot check it"
                     .formatted(relative));
+  }
+
+  // A module has no test tree until a sync compiles its first test. The whole build's sync: Maven's
+  // scoped one leaves the manifest as it was, so a running server would not load the new tree.
+  private String outsideSourceRoots(final Path relative, final String moduleRel) {
+    final String module = LatheLayout.displayedModule(moduleRel);
+    final Path moduleDir = SourceLayout.moduleLatheDir(state.root(), moduleRel);
+    final boolean hasTests =
+        state.registry().allConfigs().stream()
+            .anyMatch(config -> config.isTestTree() && config.moduleDir().equals(moduleDir));
+    return hasTests
+        ? "%s is in no source root of module %s, so a sync does not add it"
+            .formatted(relative, module)
+        : "%s is in no source root of module %s; if it is the module's first test, run `%s`, otherwise a sync does not add it"
+            .formatted(relative, module, LatheLayout.SYNC_SCRIPT_COMMAND);
   }
 
   // What verify_change checks after a reconcile: the changed files (those named, or else everything
