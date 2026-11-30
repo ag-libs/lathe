@@ -38,6 +38,8 @@ import org.eclipse.aether.repository.RemoteRepository;
 public final class ReactorProjects {
 
   private static final String POM_XML = "pom.xml";
+  private static final String CAPTURE_GA =
+      "%s:%s".formatted(LatheLayout.Maven.LATHE_GROUP_ID, LatheLayout.JUNIT_ARTIFACT_ID);
   static final String POM_PACKAGING = "pom";
   private static final String TEST_JAR_CLASSIFIER = "tests";
   // The phase that switches off an inherited plugin execution.
@@ -145,6 +147,8 @@ public final class ReactorProjects {
     return result;
   }
 
+  // Without the capture jar: it is on each module's test path only while Lathe is on, so code that
+  // imports its types, its relocated Gson among them, does not compile without Lathe (on CI).
   public static Map<String, Artifact> externalArtifacts(final List<MavenProject> projects) {
     final Set<String> reactorProjects = reactorProjects(projects);
     return projects.stream()
@@ -152,6 +156,7 @@ public final class ReactorProjects {
         .filter(artifact -> artifact.getFile() != null)
         .filter(artifact -> FileUtil.isJarFile(artifact.getFile().toPath()))
         .filter(artifact -> !reactorProjects.contains(ga(artifact)))
+        .filter(artifact -> !CAPTURE_GA.equals(ga(artifact)))
         .collect(
             Collectors.toMap(
                 ReactorProjects::artifactKey,

@@ -130,6 +130,24 @@ class ReactorProjectsTest {
             org.assertj.core.groups.Tuple.tuple("org.example", "transitive", "2"));
   }
 
+  // Another project's artifact of that name is a dependency as any other.
+  @Test
+  void externalArtifacts_lathesCaptureJar_leftOutByItsExactCoordinates() {
+    final MavenProject app = project("com.example", "app", "1", tmp.resolve("app"));
+    app.setArtifacts(
+        Set.of(
+            artifact(
+                LatheLayout.Maven.LATHE_GROUP_ID,
+                LatheLayout.JUNIT_ARTIFACT_ID,
+                "1",
+                Artifact.SCOPE_TEST),
+            artifact("org.example", LatheLayout.JUNIT_ARTIFACT_ID, "1")));
+
+    assertThat(ReactorProjects.externalArtifacts(List.of(app)).values())
+        .extracting(Artifact::getGroupId)
+        .containsExactly("org.example");
+  }
+
   @Test
   void artifactClasspaths_recordsCompileAndProvidedExternalJars() {
     final MavenProject core = project("com.example", "core", "1", tmp.resolve("core"));

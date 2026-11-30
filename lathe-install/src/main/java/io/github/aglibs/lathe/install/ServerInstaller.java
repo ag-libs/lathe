@@ -67,7 +67,7 @@ public final class ServerInstaller {
   public static final String TEST_RUNNER_COORDINATES =
       latheCoordinates(PluginProps.TEST_RUNNER_ARTIFACT_ID);
   public static final String JUNIT_CAPTURE_COORDINATES =
-      latheCoordinates(PluginProps.JUNIT_ARTIFACT_ID);
+      latheCoordinates(LatheLayout.JUNIT_ARTIFACT_ID);
 
   private final ArtifactResolver artifacts;
 
