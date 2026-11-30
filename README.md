@@ -74,6 +74,7 @@ In Windows PowerShell, quote the property: `mvn clean test '-Dlathe.capture.only
 If the project uses the Maven build cache extension, add `-Dmaven.build.cache.enabled=false`.
 Otherwise the cache stores this run, whose tests were skipped, and your next build restores it and skips the tests too.
 Fix any compile errors first: a build that stops at one does not finish setting Lathe up.
+A later sync can stop at one too, before it picks up a new dependency; see [Initialize](docs/guide/maven.md#initialize).
 
 [Maven guide](docs/guide/maven.md)
 
@@ -94,6 +95,9 @@ plugins {
 ```sh
 ./gradlew latheSync -Plathe.capture.only=true --continue
 ```
+
+Fix any compile errors first: one can stop the build before it finishes setting Lathe up.
+A later sync can stop at one too, before it picks up a new dependency; see [Syncing](docs/guide/gradle.md#syncing).
 
 For Groovy settings files, Windows commands, or a personal init script, see the [Gradle guide](docs/guide/gradle.md#setup).
 

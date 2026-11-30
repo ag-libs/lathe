@@ -109,6 +109,9 @@ On Windows, use `.lathe\lathe-sync.cmd`.
 The script does not replay arbitrary `-P` or `-D` arguments from the original build.
 Put properties every build needs in `gradle.properties`.
 
+A compile error can stop the sync before it picks up a dependency you just added, even when the error is in another file.
+Fix the error, or temporarily remove the code that causes it, then sync again.
+
 ## Turning it off
 
 | Condition | Effect |
