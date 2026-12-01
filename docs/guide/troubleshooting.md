@@ -40,6 +40,11 @@ Run Lathe on a JDK at least that new: set `LATHE_JAVA_HOME` to it, or unset it s
 A running `mvnd` daemon keeps the Lathe extension it first loaded.
 Run `mvnd --stop`, then build again.
 
+**A Gradle build fails with `AssertionError (GSON 2.9.0)`.**
+Another settings plugin brings an old Gson that Lathe can't use.
+Put a newer Gson first on the settings classpath, or use the init script instead.
+[Gradle limits](gradle.md#known-limits)
+
 ## Navigation
 
 **Go to definition on a JDK type such as `String` goes nowhere.**
