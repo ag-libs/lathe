@@ -25,6 +25,19 @@
     </dependency>
   </dependencies>
   <build>
+    <!-- As commons-parent's: one file from the module's directory, which is the workspace root. -->
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <resource>
+        <directory>${basedir}</directory>
+        <targetPath>META-INF</targetPath>
+        <includes>
+          <include>lathe-style.json</include>
+        </includes>
+      </resource>
+    </resources>
     <!-- Pinned as a real project on Maven 3.6 must: its default bindings (compiler 3.1, Surefire
          2.12.4) cannot build a Java 17 project. -->
     <pluginManagement>

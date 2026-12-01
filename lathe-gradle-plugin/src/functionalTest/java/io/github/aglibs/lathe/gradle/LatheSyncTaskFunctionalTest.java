@@ -113,6 +113,47 @@ class LatheSyncTaskFunctionalTest {
     assertThat(Path.of(withSources.dir()).resolve("com/example/withsrc/Api.java")).exists();
   }
 
+  // A project may take a few resources, its license say, from its own directory or one above it:
+  // Gradle still copies them, and a sync their edits, but the directory is no resource root.
+  @Test
+  void sync_resourcesFromTheProjectDirectoryOrAbove_leavesTheDirectoryOut() throws Exception {
+    final String resources =
+        GradleFixture.JAVA + "sourceSets.main.resources { srcDir projectDir; include '%s' }\n";
+    final var fixture =
+        new GradleFixture(dir)
+            .file(
+                "settings.gradle",
+                "%sinclude(\"app\")\n%s"
+                    .formatted(
+                        GradleFixture.latheSettings("root"), GradleFixture.latheRepositories()))
+            .file("build.gradle", resources.formatted("LICENSE.txt"))
+            .file("LICENSE.txt", "root\n")
+            .file("src/main/java/com/example/Root.java", "package com.example; class Root {}\n")
+            .file(
+                "app/build.gradle",
+                resources.formatted("NOTICE.txt") + "sourceSets.main.resources.srcDir rootDir\n")
+            .file("app/NOTICE.txt", "app\n")
+            .file("app/src/main/java/com/example/App.java", "package com.example; class App {}\n");
+
+    fixture.runner("latheSync").build();
+
+    assertThat(workspace().resourceRoots())
+        .extracting(ResourceRootData::directory)
+        .containsExactlyInAnyOrder(
+            "src/main/resources",
+            "src/test/resources",
+            "app/src/main/resources",
+            "app/src/test/resources");
+    final Path lathe = dir.resolve(LatheLayout.LATHE_DIR);
+    assertThat(lathe.resolve("classes/LICENSE.txt")).hasContent("root");
+    assertThat(lathe.resolve("app/classes/NOTICE.txt")).hasContent("app");
+
+    fixture.file("app/NOTICE.txt", "edited\n");
+    fixture.runner("latheSync").build();
+
+    assertThat(lathe.resolve("app/classes/NOTICE.txt")).hasContent("edited");
+  }
+
   // A build that reads every resolvable configuration's dependencies while it is configured, as
   // Apache Kafka's does to find Mockito, and resolves its classpaths consistently: Lathe resolves
   // nothing then. Were it to resolve app's test classpath in app's afterEvaluate, the compile

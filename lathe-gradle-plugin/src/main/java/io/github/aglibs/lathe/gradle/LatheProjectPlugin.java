@@ -808,10 +808,15 @@ public class LatheProjectPlugin implements Plugin<Project> {
         false);
   }
 
+  // Not the project's own directory or one above it, declared for a few files: the server does not
+  // read the includes, so it would copy the sources, the build output and, from the root project,
+  // .lathe/ itself into .lathe/.
   private static Stream<ResourceRootData> resourceRoots(
       final Path root, final String module, final SourceSet sourceSet) {
     final String output = relative(root, sourceSet.getOutput().getResourcesDir());
+    final Path projectDir = root.resolve(module);
     return sourceSet.getResources().getSrcDirs().stream()
+        .filter(dir -> !insideRoot(dir.toPath(), projectDir))
         .map(dir -> new ResourceRootData(relative(root, dir), output, "", false, module));
   }
 

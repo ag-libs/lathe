@@ -33,7 +33,17 @@ final class ModuleResourcesReader {
       final List<Resource> resources,
       final String outputDirectory) {
     final String output = FileUtil.slashed(workspaceRoot.relativize(Path.of(outputDirectory)));
-    return resources.stream().map(resource -> toRoot(workspaceRoot, project, resource, output));
+    return resources.stream()
+        .filter(resource -> !holdsModule(project, resource))
+        .map(resource -> toRoot(workspaceRoot, project, resource, output));
+  }
+
+  // The module's own directory or one above it, declared for a few files (commons-parent's
+  // LICENSE.txt and NOTICE.txt): the server does not read the includes, so it would copy the
+  // sources, the build output and, from the workspace root, .lathe/ itself into .lathe/.
+  private static boolean holdsModule(final MavenProject project, final Resource resource) {
+    final Path basedir = project.getBasedir().toPath().normalize();
+    return basedir.startsWith(basedir.resolve(resource.getDirectory()).normalize());
   }
 
   private static ResourceRootData toRoot(

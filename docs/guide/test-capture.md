@@ -82,6 +82,11 @@ a different target path, or includes and excludes — the copy is the **raw sour
 substituted. To refresh filtered resources faithfully, run a normal build (`mvn process-test-classes`, or any
 Gradle build that processes resources), which processes them again.
 
+Saving does not copy a resource whose resource directory is the module's own directory or one above it, such as `${basedir}` in Maven or `projectDir` in Gradle.
+The build still copies these files.
+After editing one, run `.lathe/lathe-sync.sh` on Gradle.
+On Maven, the build has to recompile the module, for example with `mvn clean process-test-classes`.
+
 ## Requirements and current limits
 
 On every build:

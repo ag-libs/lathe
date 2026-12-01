@@ -27,6 +27,15 @@ class DeclaredFormatterSyncTest {
     assertThat(Files.readString(lathe("workspace.json"))).contains("\"lathe-style.json\"");
   }
 
+  // Maven still copies the file; only the server does not take the workspace as a resource root.
+  @Test
+  void sync_resourceFromTheWorkspaceRoot_leavesTheRootOut() throws IOException {
+    assertThat(ROOT.resolve("target/classes/META-INF/lathe-style.json")).exists();
+    assertThat(Files.readString(lathe("workspace.json")))
+        .contains("\"src/main/resources\"")
+        .doesNotContain("META-INF");
+  }
+
   private static Path lathe(final String file) {
     return ROOT.resolve(".lathe").resolve(file);
   }
