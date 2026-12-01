@@ -153,6 +153,21 @@ Keep jdtls from indexing `.lathe/`, as [Installing Lathe](installation.md#coexis
   A root project that applies the `io.spring.javaformat` plugin gets it at the plugin's release, unless Spotless is applied too ([spring-javaformat](installation.md#spring-javaformat)).
   Without a version there, the formatter is the default of the root project's Spotless, or of the Spotless release Lathe pins, chosen for the daemon's JDK; when only subprojects apply Spotless, or a toolchain compiles on an older JDK than the daemon runs, declare the version (the sync warns when the server's JDK cannot run the formatter).
   See [The formatter version](installation.md#the-formatter-version).
+- **Another settings plugin that bundles an old Gson.**
+  Gradle loads settings plugins on one classpath, and Lathe can't read its own files with a Gson as old as 2.9.0.
+  `compileJava` or `latheSync` then fails with `AssertionError (GSON 2.9.0)`.
+  Micronaut Core is one such build: its `io.micronaut.build.shared.settings` plugin (8.1.3) brings in `scan-gradle-plugin` 3.1.6, whose jar contains Gson 2.9.0.
+  Put a newer Gson first on that classpath: in the root settings file, add this block before `plugins` (and after `pluginManagement`, if there is one).
+  In an existing `buildscript` block, put the Gson line before the other `classpath` lines.
+
+  ```kotlin
+  buildscript {
+      repositories { mavenCentral() }
+      dependencies { classpath("com.google.code.gson:gson:2.15.0") }
+  }
+  ```
+
+  Or take Lathe out of the settings file and use the init script in [Setup](#setup), which loads it on a separate classpath.
 - **Composite builds:** only the main build's projects are covered; an included build of Java projects the editor should see is not yet.
 
 ## See also

@@ -26,7 +26,7 @@ On older JUnit, Lathe filters them out.
 **Maven.** Add `clean` for the first capture so every module compiles with Lathe.
 A build with `-DskipTests` skips the JVM that records the launch.
 If older JUnit and `failIfNoTests` cause the build to fail, add `-DfailIfNoTests=false`.
-On JUnit 4 without the vintage engine the tests run in full, and a failing one fails the build; see [Requirements](#requirements-and-current-limits).
+On JUnit 4 without the vintage engine, the tests can run in full, where a failing one fails the build, or Lathe can capture a launch it can't replay; see [Requirements](#requirements-and-current-limits).
 Skipped-test warnings are expected.
 During a multi-module build, Maven can also warn that a dependency belongs to the reactor while the root sync is waiting for that module to build.
 
@@ -97,10 +97,14 @@ On every build:
 - **JUnit Platform (JUnit 5/6, or JUnit 3/4 through the vintage engine).**
   Capture rides the JUnit Platform launcher; pure TestNG runs, and Gradle test tasks on `useJUnit()` or
   `useTestNG()`, are not captured.
-  On Maven, JUnit 4 without the vintage engine runs on Surefire's JUnit 4 provider, which capture-only mode cannot stop:
-  `mvn test -Dlathe.capture.only=true` (and `.lathe/lathe-sync.sh --tests`) runs the whole suite, fails the build on a failing test, and captures nothing.
-  To capture such a module, add `org.junit.vintage:junit-vintage-engine` as a test dependency; until then, a run of its tests from the editor or an agent says so.
   A JUnit 3 class that builds its tests in `suite()` shows no tests to run from the editor.
+  On Maven, add `org.junit.vintage:junit-vintage-engine` as a test dependency to each module with JUnit 4 tests, then capture its launch again.
+  Without it, what happens depends on the Surefire version:
+  - With Surefire 3.5.2, for example, the tests run on its JUnit 4 provider, which capture-only mode cannot stop.
+    `mvn test -Dlathe.capture.only=true` (and `.lathe/lathe-sync.sh --tests`) runs the whole suite, fails the build on a failing test, and captures nothing.
+    A run from the editor or an agent says to add the vintage engine.
+  - With Surefire 3.6.1, the tests run on its JUnit Platform provider, and Lathe captures a launch it can't replay.
+    The tests pass in the build, but an agent's run fails with `NoClassDefFoundError: org/junit/platform/engine/…`, and the editor can mark them as failed.
 - **A test JVM must start.**
   Skipping the test task entirely leaves the module without a new launch.
   Use [capture-only mode](#capture-without-running-tests) to record the launch without executing the tests.
