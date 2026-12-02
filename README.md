@@ -39,7 +39,7 @@ If the file already exists, add the `<extension>` entry inside its existing `<ex
   <extension>
     <groupId>io.github.ag-libs</groupId>
     <artifactId>lathe-maven-extension</artifactId>
-    <version>0.3.1</version>
+    <version>0.4.0</version>
   </extension>
 </extensions>
 ```
@@ -66,7 +66,7 @@ Add the plugin to the `plugins` block in your root settings file (`settings.grad
 
 ```kotlin
 plugins {
-    id("io.github.ag-libs.lathe") version "0.3.1"
+    id("io.github.ag-libs.lathe") version "0.4.0"
 }
 ```
 

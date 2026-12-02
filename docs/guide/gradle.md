@@ -24,7 +24,7 @@ If it already has a `plugins` block, add just the `id` line to that block.
 
 ```kotlin
 plugins {
-    id("io.github.ag-libs.lathe") version "0.3.1"
+    id("io.github.ag-libs.lathe") version "0.4.0"
 }
 ```
 
@@ -34,7 +34,7 @@ It applies to each build on your machine and respects the version in projects th
 ```kotlin
 initscript {
     repositories { gradlePluginPortal() }
-    dependencies { classpath("io.github.ag-libs:lathe-gradle-plugin:0.3.1") }
+    dependencies { classpath("io.github.ag-libs:lathe-gradle-plugin:0.4.0") }
 }
 
 settingsEvaluated {

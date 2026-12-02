@@ -30,7 +30,7 @@ As a **core extension**, in `.mvn/extensions.xml` at the reactor root (the direc
     <extension>
         <groupId>io.github.ag-libs</groupId>
         <artifactId>lathe-maven-extension</artifactId>
-        <version>0.3.1</version>
+        <version>0.4.0</version>
     </extension>
 </extensions>
 ```
@@ -44,7 +44,7 @@ It must live in the reactor-root (or parent) POM to cover every module:
         <extension>
             <groupId>io.github.ag-libs</groupId>
             <artifactId>lathe-maven-extension</artifactId>
-            <version>0.3.1</version>
+            <version>0.4.0</version>
         </extension>
     </extensions>
 </build>
@@ -112,7 +112,7 @@ Pin one version with a property:
 
 ```xml
 <properties>
-    <lathe.version>0.3.1</lathe.version>
+    <lathe.version>0.4.0</lathe.version>
 </properties>
 ```
 
