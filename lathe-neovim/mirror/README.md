@@ -48,6 +48,8 @@ The `ft = "java"` setting loads the plugin when you open a Java file.
 3. Once the workspace has loaded, use **Go to Definition** on a call to a method in your project.
    Neovim opens the method’s declaration.
 
+![Setting up spring-petclinic with :LatheInit, then completion and a test run, with the project unchanged](https://raw.githubusercontent.com/ag-libs/lathe/main/docs/nvim-init-6e51c380.gif)
+
 For Java indentation, install the Java Tree-sitter parser (`:TSInstall java` with nvim-treesitter).
 For keymaps, test results, and debugging, see the [Neovim guide](https://github.com/ag-libs/lathe/blob/main/docs/guide/editors/neovim.md).
 

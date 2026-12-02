@@ -19,3 +19,4 @@ lathe-gradle-plugin/build/
 /dev/reports/wip-*/
 # Neovim writes its log to the working directory when its state directory is not writable.
 nvim.log
+/docs/nvim-init.mp4

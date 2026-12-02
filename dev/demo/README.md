@@ -79,6 +79,8 @@ Re-run `prepare.sh` after changing the server, the client or the sample config.
 - `prepare.sh`: the one-off setup, including the warm clone's first build.
 - `record.sh`: renders, captions, stitches and publishes the GIF.
 
+A second, shorter demo for Neovim users, setting a project up with `:LatheInit`, is in [dev/demo-init](../demo-init/README.md); it shares `env.sh` and `prepare.sh`.
+
 ## Privacy
 
 Record only public projects (spring-petclinic, the repo's own fixtures), never a private validation workspace.
