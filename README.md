@@ -133,6 +133,11 @@ require("lathe").setup()
 In a project whose build registers Lathe, the server starts as soon as you open a Java file.
 Once the workspace has loaded, use **Go to Definition** on a method call to open its source, even in another module.
 For completion, type part of a name and invoke your usual completion command.
+
+To try Lathe on a project whose build doesn't register it, open a Java file and run `:LatheInit`.
+
+![Installing lathe.nvim, setting up spring-petclinic with :LatheInit, then completion and a test run, with the project unchanged](docs/nvim-init-6e51c380.gif)
+
 To run a `main` method, put the cursor inside it and type `:LatheRun`.
 
 Lathe picks up Java source edits automatically.

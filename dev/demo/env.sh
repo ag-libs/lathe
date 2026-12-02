@@ -12,8 +12,8 @@ export LATHE_NVIM_DIR="${LATHE_DEMO_CLIENT:-$R/lathe-neovim/runtime}" LATHE_CACH
 export LATHE_VERSION="${LATHE_VERSION:-0.1.0-SNAPSHOT}"
 export PETCLINIC_URL="https://github.com/spring-projects/spring-petclinic.git"
 export PETCLINIC_COMMIT="500158f732419217507c7656904b8e6aa1bcc0d6"
-# The clone prepare.sh sets up for beats 1-6; beat 0 clones it afresh to $PETCLINIC_FRESH, the path
-# its :LatheInit prompt shows on camera.
+# The clone prepare.sh sets up for beats 1-6; beat 0 clones it afresh to $PETCLINIC_FRESH, as does
+# dev/demo-init, whose :LatheInit prompt shows that path on camera.
 export PETCLINIC="$LATHE_DEMO_WORK/warm/spring-petclinic"
 export PETCLINIC_FRESH="$LATHE_DEMO_WORK/spring-petclinic"
 export PETCLINIC_MAIN="src/main/java/org/springframework/samples/petclinic/owner/Owner.java"
