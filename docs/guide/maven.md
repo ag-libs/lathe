@@ -78,6 +78,7 @@ Fix any compile errors before this build: one that stops at a compile error does
 [Test capture](test-capture.md#capture-without-running-tests)
 
 Open a source file in your [editor](../../README.md#editors).
+To move to a new Lathe version, see [Updating Lathe](#updating-lathe).
 Subsequent builds refresh the workspace according to the last phase they reach.
 
 | Command | What it refreshes |
@@ -94,6 +95,19 @@ Exclude the directory from checks that scan the entire project tree.
 [Troubleshooting](troubleshooting.md#build-checks-and-compiler-settings)
 You can use the Maven Daemon (`mvnd`) in place of `mvn`.
 After upgrading Lathe, run `mvnd --stop` so the daemon loads the new extension.
+
+## Updating Lathe
+
+Change the Lathe version in `.mvn/extensions.xml` or the `pom.xml`, then sync: `:LatheSync` in the editor, or a build that reaches `process-test-classes` (see the table above).
+The build installs the new server, which reads the compiler settings the old version recorded.
+Maven compiles only the modules that changed, so the others keep those settings until they compile again.
+
+To record every module with the new version, run the [first build](#initialize) again, `clean` included.
+A release whose server needs this says so in its notes.
+
+- With the Maven build cache extension, add `-Dmaven.build.cache.enabled=false` to that build: the cache would otherwise restore the modules without compiling them, even after `clean`.
+- With mvnd, run `mvnd --stop` first, so the daemon loads the new extension.
+- In Windows PowerShell, quote the property: `mvn clean test '-Dlathe.capture.only=true'`.
 
 ## What Lathe needs in the build
 
