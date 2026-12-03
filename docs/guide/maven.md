@@ -78,6 +78,7 @@ Fix any compile errors before this build: one that stops at a compile error does
 [Test capture](test-capture.md#capture-without-running-tests)
 
 Open a source file in your [editor](../../README.md#editors).
+After changing the Lathe version, run this build again, `clean` included: [Update Lathe](../../README.md#update-lathe).
 Subsequent builds refresh the workspace according to the last phase they reach.
 
 | Command | What it refreshes |

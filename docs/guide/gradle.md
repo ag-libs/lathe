@@ -63,6 +63,7 @@ On Windows, run the wrapper from PowerShell.
 ```
 
 Open a Java file in your [editor](../../README.md#editors).
+After changing the Lathe version, run this build again: [Update Lathe](../../README.md#update-lathe).
 Git ignores the generated `.lathe/` directory through the `.gitignore` that Lathe writes inside it.
 Exclude the directory from whole-project checks.
 [Troubleshooting](troubleshooting.md#build-checks-and-compiler-settings)

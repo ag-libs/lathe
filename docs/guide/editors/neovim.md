@@ -147,8 +147,9 @@ Dependency sources under it then still open read-only.
 ## Updating
 
 Update `lathe.nvim` through your plugin manager.
-For a server registered in Maven or Gradle, update the Lathe version in the build and run the build again.
+For a server registered in Maven or Gradle, update the Lathe version in the build and run the first build again.
 For a project set up only through `:LatheInit`, rerun that command after updating the client.
+[Update Lathe](../../../README.md#update-lathe)
 
 ## Verbose logging
 

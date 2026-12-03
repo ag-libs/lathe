@@ -95,6 +95,17 @@ mvn io.github.ag-libs:lathe-openjdk-maven-plugin:sync
 
 </details>
 
+### Update Lathe
+
+To move a project to a new Lathe version, change the version where you registered Lathe, then run the first build again.
+
+- **Maven:** change the version in `.mvn/extensions.xml` or the `pom.xml`, then run `mvn clean test -Dlathe.capture.only=true`.
+  Keep the `clean`: Maven skips the modules it finds up to date, and Lathe records a module's compiler settings only while it compiles it, so without it the new server keeps the settings the old version recorded.
+- **Gradle:** change the version in the settings file or your init script, then run `./gradlew latheSync -Plathe.capture.only=true --continue`.
+- **`:LatheInit`:** update lathe.nvim, then run `:LatheInit` again to set the project up with the new version.
+
+Update the editor client too: lathe.nvim through your plugin manager, the VS Code extension from the `.vsix` on the [releases page](https://github.com/ag-libs/lathe/releases), which also has the release notes.
+
 ## Editors
 
 [Neovim](#neovim) · [VS Code and Cursor](#vs-code-and-cursor) · [Emacs](docs/guide/editors/emacs.md) · [Zed](docs/guide/editors/zed.md)
