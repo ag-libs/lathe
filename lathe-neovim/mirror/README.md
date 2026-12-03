@@ -56,7 +56,7 @@ For keymaps, test results, and debugging, see the [Neovim guide](https://github.
 ## Updating
 
 Update the client through your plugin manager.
-To update a server registered in the build, bump the Lathe version in Maven or Gradle and run the first build again.
+To update a server registered in the build, bump the Lathe version in Maven or Gradle and run the [first build](https://github.com/ag-libs/lathe#set-up-a-project) again.
 For a project set up with `:LatheInit`, run it again after updating the plugin.
 [Update Lathe](https://github.com/ag-libs/lathe#update-lathe)
 
