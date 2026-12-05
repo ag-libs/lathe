@@ -452,6 +452,7 @@ reused):
   the archive of the reaction mechanics (batch FULL compile, startup reconciliation,
   live-watch/gitignore/Neovim analysis) the successor builds on.
 - [Shared Workspace Server](potential/lathe-shared-workspace-server.md) — **potential, reprioritized 2026-11-28** as the main feature of the release after the current one ([WS-58](gaps/gaps.md)): one server per workspace that the editor, the MCP engine and each agent session attach to; design review against the current implementation first.
+- [Groovy Support](potential/lathe-groovy-support.md) — **potential**, from issue #598 (2026-12-05): editing and running Spock tests and other `.groovy` sources from the build's own groovyc, embedded in the Lathe JVM in an isolated classloader and loaded only when a Groovy file needs it; no cross-language references or rename.
 - [Test Capture and Running on Java 8](potential/lathe-java8-test-capture.md) — **potential, deferred: not planned for now.**
   Capture, run and debug tests the build runs on a JDK older than 17: everything that loads in the test JVM (`lathe-junit`, `lathe-test-runner`, one small `lathe-core` class; shading kept) compiles with `--release 8`, `test-launch.json` keeps its format, and a classpath jar replaces the argfile on Java 8.
 - [External Content Directory](potential/lathe-external-content-dir.md) — opt-in redirection of the
