@@ -1,7 +1,6 @@
 package io.github.aglibs.lathe.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.aglibs.lathe.core.Json;
 import io.github.aglibs.lathe.core.LatheFlags;
@@ -109,18 +108,6 @@ class LatheMcpServerTest {
     final Path workspace = Files.createDirectories(logs.resolve("workspace"));
 
     sessionLeavesNoCompileTempDir(workspace, () -> writeWorkspace(workspace));
-  }
-
-  // Once the session ends, a tool call still running opens no engine nothing would close.
-  @Test
-  void awaitedEngine_closed_opensNone() throws Exception {
-    final Path workspace = Files.createDirectories(logs.resolve("workspace"));
-    writeWorkspace(workspace);
-    final var engine = new LatheMcpServer.AwaitedEngine(workspace);
-
-    engine.close();
-
-    assertThatThrownBy(engine::get).isInstanceOf(IllegalStateException.class);
   }
 
   // Answers one tool call on the file workspaceFile gives after the handshake, then closes stdin.

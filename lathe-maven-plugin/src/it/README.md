@@ -16,7 +16,7 @@ There are no Groovy or BeanShell verify scripts: a fixture proves what it tests 
 | `shaded` | A module shading Gson into its main jar and a module compiling against the relocated classes, with `lathe.sync.phase=package` in `.mvn/maven.config`: the editor sees the relocated classes (`ShadedTest`) and the sync script builds to `package`. |
 
 `multi-module` holds `core` and `app` (a plain dependency chain), `health` (a custom output directory), `jpms` (a named module), `shapes` (test shapes the editor replays, some failing on purpose) and `verify`.
-`verify` runs the checks: `MultiModuleTest` reads the sync output, `LspSmokeTest` drives the real language server and `McpSmokeTest` the MCP server.
+`verify` runs the checks: `MultiModuleTest` reads the sync output, `LspSmokeTest` drives the real language server, `McpSmokeTest` the MCP server, and `McpWorktreesTest` one MCP session asked about a sibling checkout and a nested worktree.
 Its first build seeds stale captures from `stale-captures/` (profile `seed-stale-captures`), which the sync must prune.
 
 ## Running

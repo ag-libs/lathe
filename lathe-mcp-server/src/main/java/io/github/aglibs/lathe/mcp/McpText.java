@@ -27,6 +27,7 @@ import io.github.aglibs.lathe.server.engine.LatheTestFailure;
 import io.github.aglibs.lathe.server.engine.LatheTestRun;
 import io.github.aglibs.lathe.server.engine.LatheVerifyChange;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -38,6 +39,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.IntFunction;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -47,6 +50,12 @@ import java.util.stream.Stream;
 final class McpText {
 
   private static final int LISTED_MODULES = 10;
+  // The last line of an answer: the checkout it is about, which its relative paths are in.
+  static final String CHECKOUT_LABEL = "Checkout:";
+  // A sync command as the server prints it, relative to its checkout; not the end of a longer path.
+  private static final Pattern SYNC_COMMAND =
+      Pattern.compile(
+          "(?<![\\w./\\\\-])%s".formatted(Pattern.quote(LatheLayout.SYNC_SCRIPT_COMMAND)));
   // Past this many declarations an outline is cut to the file's types, and one type's members lose
   // their code: whole, a 400-declaration file answered 57k characters, which the client saved to a
   // file instead of showing.
@@ -994,5 +1003,30 @@ final class McpText {
 
   static CallToolResult error(final String message) {
     return CallToolResult.builder().addTextContent(message).isError(true).build();
+  }
+
+  // An answer of one checkout's engine, in a session that may work in several: its sync commands
+  // name the checkout's script by its absolute path, so they run from any directory, and an answer
+  // that is not an error ends with the checkout, which its relative paths are in.
+  static CallToolResult inCheckout(final CallToolResult result, final Path root) {
+    if (result.content().size() != 1 || !(result.content().get(0) instanceof TextContent content)) {
+      return result;
+    }
+
+    final String text =
+        SYNC_COMMAND.matcher(content.text()).replaceAll(Matcher.quoteReplacement(syncScript(root)));
+    final String body =
+        Boolean.TRUE.equals(result.isError())
+            ? text
+            : String.join(
+                System.lineSeparator().repeat(2), text, "%s %s".formatted(CHECKOUT_LABEL, root));
+    // Text only, as every answer is (see result).
+    return CallToolResult.builder().addTextContent(body).isError(result.isError()).build();
+  }
+
+  // A checkout's sync script by its absolute path, quoted when the path holds a space.
+  static String syncScript(final Path root) {
+    final String script = root.resolve(LatheLayout.SYNC_SCRIPT_COMMAND).toString();
+    return script.chars().anyMatch(Character::isWhitespace) ? "\"%s\"".formatted(script) : script;
   }
 }

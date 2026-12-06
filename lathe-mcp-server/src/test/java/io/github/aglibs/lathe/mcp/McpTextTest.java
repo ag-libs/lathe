@@ -48,6 +48,56 @@ class McpTextTest {
 
   @TempDir private Path tmp;
 
+  // In a session working in several checkouts, an answer names its own, and a sync command it
+  // gives runs from any directory.
+  @Test
+  void inCheckout_answer_endsWithTheCheckoutAndGivesTheSyncScriptsAbsolutePath() {
+    final Path root = tmp.resolve("repo-feature");
+    final CallToolResult answer =
+        McpText.result(
+            "1 module(s); build them with `%s`, one with `%s app`."
+                .formatted(LatheLayout.SYNC_SCRIPT_COMMAND, LatheLayout.SYNC_SCRIPT_COMMAND),
+            McpText.NO_NOTES);
+
+    final String text = text(McpText.inCheckout(answer, root));
+
+    final String script = root.resolve(LatheLayout.SYNC_SCRIPT_COMMAND).toString();
+    assertThat(text)
+        .startsWith(
+            "1 module(s); build them with `%s`, one with `%s app`.".formatted(script, script))
+        .endsWith("%s %s".formatted(McpText.CHECKOUT_LABEL, root));
+  }
+
+  // An error keeps its exact text, which agents act on, apart from the sync command's path.
+  @Test
+  void inCheckout_error_noCheckoutLineButTheAbsoluteSyncScript() {
+    final Path root = tmp.resolve("repo");
+    final CallToolResult refused =
+        McpText.error("Sync required: run `%s`".formatted(LatheLayout.SYNC_SCRIPT_COMMAND));
+
+    final CallToolResult result = McpText.inCheckout(refused, root);
+
+    assertThat(result.isError()).isTrue();
+    assertThat(text(result))
+        .isEqualTo("Sync required: run `%s`".formatted(McpText.syncScript(root)));
+  }
+
+  // A path that already ends in the script, such as one the setup advice names, is left alone.
+  @Test
+  void inCheckout_scriptInsideALongerPath_leftAlone() {
+    final Path root = tmp.resolve("repo");
+    final String longer = tmp.resolve("other").resolve(LatheLayout.SYNC_SCRIPT_COMMAND).toString();
+
+    assertThat(text(McpText.inCheckout(McpText.error("run `%s`".formatted(longer)), root)))
+        .isEqualTo("run `%s`".formatted(longer));
+  }
+
+  @Test
+  void syncScript_pathWithASpace_quotedElseBare() {
+    assertThat(McpText.syncScript(tmp.resolve("my repo"))).startsWith("\"").endsWith("\"");
+    assertThat(McpText.syncScript(tmp.resolve("repo"))).doesNotContain("\"");
+  }
+
   @Test
   void definitionResult_emptyWithExplanation_showsIt_otherwiseNoneFound() {
     final var notes = LatheNotes.ofNotChecked(List.of());

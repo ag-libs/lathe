@@ -4,6 +4,7 @@ import io.github.aglibs.lathe.core.FileUtil;
 import io.github.aglibs.lathe.core.LatheLayout;
 import io.github.aglibs.lathe.core.LatheUri;
 import io.github.aglibs.lathe.core.Stopwatch;
+import io.github.aglibs.lathe.mcp.EngineRegistry.CheckoutEngine;
 import io.github.aglibs.lathe.server.LatheEngine;
 import io.github.aglibs.lathe.server.LatheEngine.CallDirection;
 import io.github.aglibs.lathe.server.LatheEngine.SymbolScope;
@@ -72,6 +73,12 @@ final class LatheMcpTools {
        "properties":{"file":{"type":"string",
          "description":"Absolute path to a .java file in this project."}}}""";
 
+  // The checkout a call without a file is about, for a session that works in several.
+  private static final String ROOT_PROPERTY =
+      """
+      "root":{"type":"string","description":"Optional absolute path of a directory in the checkout to ask about, for a session working in several (a main checkout and its worktrees); by default the checkout of the last call."}\
+      """;
+
   private LatheMcpTools() {}
 
   // The symbol-at-a-position input every position tool takes: a column, or the symbol's name on
@@ -93,13 +100,13 @@ final class LatheMcpTools {
         .formatted(POSITION_PROPERTIES, extraProperties);
   }
 
-  // The engine is taken when a tool is called: started where no .lathe/ is, there is none, and each
-  // tool answers why (NoWorkspaceException).
+  // The engine is taken when a tool is called, the one of the checkout the call is about: a
+  // checkout with no .lathe/ has none, and the tool answers why (NoWorkspaceException).
   static List<SyncToolSpecification> all(
-      final Supplier<LatheEngine> engine, final McpJsonMapper mapper) {
+      final Function<List<Path>, List<CheckoutEngine>> engines, final McpJsonMapper mapper) {
     return List.of(
         tool(
-            engine,
+            engines,
             mapper,
             "get_diagnostics",
             FILE_SCHEMA,
@@ -111,7 +118,7 @@ final class LatheMcpTools {
                 """,
             LatheMcpTools::handleDiagnostics),
         tool(
-            engine,
+            engines,
             mapper,
             "get_definition",
             positionSchema(""),
@@ -125,7 +132,7 @@ final class LatheMcpTools {
                 """,
             LatheMcpTools::handleDefinition),
         tool(
-            engine,
+            engines,
             mapper,
             "find_references",
             positionSchema(
@@ -156,7 +163,7 @@ final class LatheMcpTools {
                 """,
             LatheMcpTools::handleReferences),
         tool(
-            engine,
+            engines,
             mapper,
             "rename_symbol",
             """
@@ -186,7 +193,7 @@ final class LatheMcpTools {
                 """,
             LatheMcpTools::handleRename),
         tool(
-            engine,
+            engines,
             mapper,
             "run_test",
             """
@@ -211,7 +218,7 @@ final class LatheMcpTools {
                 .formatted(LatheLayout.captureTestsCommand("<module>")),
             LatheMcpTools::handleRunTest),
         tool(
-            engine,
+            engines,
             mapper,
             "call_hierarchy",
             positionSchema(
@@ -232,7 +239,7 @@ final class LatheMcpTools {
                 """,
             LatheMcpTools::handleCallHierarchy),
         tool(
-            engine,
+            engines,
             mapper,
             "describe_symbol",
             positionSchema(""),
@@ -244,7 +251,7 @@ final class LatheMcpTools {
                 """,
             LatheMcpTools::handleDescribe),
         tool(
-            engine,
+            engines,
             mapper,
             "search_symbols",
             """
@@ -252,8 +259,10 @@ final class LatheMcpTools {
                  "properties":{
                    "query":{"type":"string","description":"Type name or prefix, simple or qualified (java.util.Map.Entry, util.Duration); a binary name (Map$Entry) is read as Map.Entry; reactor types also match by CamelHumps (ASF finds AbstractServerFactory)."},
                    "scope":{"type":"string","enum":["reactor","all"],"description":"all (default) also finds JDK and dependency types, listed after the reactor's; reactor finds only the project's own."},
-                   "maxResults":{"type":"integer","minimum":1,"maximum":2147483647,"description":"Max symbols to return (default 50)."}}}\
-                """,
+                   "maxResults":{"type":"integer","minimum":1,"maximum":2147483647,"description":"Max symbols to return (default 50)."},
+                   %s}}\
+                """
+                .formatted(ROOT_PROPERTY),
             READ_ONLY,
             """
                 Find a type by name across the whole reactor, its dependencies, and the \
@@ -264,7 +273,7 @@ final class LatheMcpTools {
                 """,
             LatheMcpTools::handleSearchSymbols),
         tool(
-            engine,
+            engines,
             mapper,
             "find_implementations",
             positionSchema(
@@ -282,7 +291,7 @@ final class LatheMcpTools {
                 """,
             LatheMcpTools::handleFindImplementations),
         tool(
-            engine,
+            engines,
             mapper,
             "analyze_change",
             positionSchema(
@@ -302,14 +311,16 @@ final class LatheMcpTools {
                 scope a rename or signature change before making it.""",
             LatheMcpTools::handleAnalyzeChange),
         tool(
-            engine,
+            engines,
             mapper,
             "verify_change",
             """
                 {"type":"object",
                  "properties":{"files":{"type":"array","items":{"type":"string"},
-                   "description":"Optional absolute paths of changed .java files; omit to check what changed on disk plus what Lathe's tools wrote (e.g. rename_symbol) since the last check."}}}\
-                """,
+                   "description":"Optional absolute paths of changed .java files, all in one checkout; omit to check what changed on disk plus what Lathe's tools wrote (e.g. rename_symbol) since the last check."},
+                   %s}}\
+                """
+                .formatted(ROOT_PROPERTY),
             READ_ONLY,
             """
                 After editing Java files, recompile the changed files and their callers, in their \
@@ -323,7 +334,7 @@ final class LatheMcpTools {
                 """,
             LatheMcpTools::handleVerifyChange),
         tool(
-            engine,
+            engines,
             mapper,
             "format_file",
             FILE_SCHEMA,
@@ -336,7 +347,7 @@ final class LatheMcpTools {
                 """,
             LatheMcpTools::handleFormatFile),
         tool(
-            engine,
+            engines,
             mapper,
             "fix_imports",
             FILE_SCHEMA,
@@ -351,7 +362,7 @@ final class LatheMcpTools {
                 """,
             LatheMcpTools::handleFixImports),
         tool(
-            engine,
+            engines,
             mapper,
             "outline",
             """
@@ -372,11 +383,12 @@ final class LatheMcpTools {
                 .formatted(McpText.OUTLINE_MAX_DECLARATIONS),
             LatheMcpTools::handleOutline),
         tool(
-            engine,
+            engines,
             mapper,
             "workspace_summary",
             """
-                {"type":"object","properties":{}}""",
+                {"type":"object","properties":{%s}}"""
+                .formatted(ROOT_PROPERTY),
             READ_ONLY,
             """
                 The reactor at a glance: every module, the reactor modules it depends on, \
@@ -406,7 +418,7 @@ final class LatheMcpTools {
   }
 
   private static SyncToolSpecification tool(
-      final Supplier<LatheEngine> engine,
+      final Function<List<Path>, List<CheckoutEngine>> engines,
       final McpJsonMapper mapper,
       final String name,
       final String schema,
@@ -422,12 +434,12 @@ final class LatheMcpTools {
         .tool(tool)
         .callHandler(
             (exchange, request) ->
-                logged(name, request, () -> answer(engine, request, name, handler)))
+                logged(name, request, () -> answer(engines, request, name, handler)))
         .build();
   }
 
   private static CallToolResult answer(
-      final Supplier<LatheEngine> engine,
+      final Function<List<Path>, List<CheckoutEngine>> engines,
       final CallToolRequest request,
       final String tool,
       final ToolHandler handler) {
@@ -450,7 +462,52 @@ final class LatheMcpTools {
 
     // Guarded as a whole, so what fails before a handler's own guard (the engine's start, a path
     // the OS rejects) still reaches the agent as an isError result, not a protocol error.
-    return guarded(tool, argsSummary(request), () -> handler.handle(engine.get(), request, tool));
+    return guarded(tool, argsSummary(request), () -> routed(engines, request, tool, handler));
+  }
+
+  // The call answered by the engine of the checkout it is about. One engine answers a call, so
+  // files in several checkouts are refused.
+  private static CallToolResult routed(
+      final Function<List<Path>, List<CheckoutEngine>> engines,
+      final CallToolRequest request,
+      final String tool,
+      final ToolHandler handler) {
+    final List<CheckoutEngine> checkouts = engines.apply(routingPaths(request));
+    if (checkouts.size() > 1) {
+      return McpText.error(
+          "%s got files from %d checkouts (%s): call it once for each checkout"
+              .formatted(
+                  tool,
+                  checkouts.size(),
+                  checkouts.stream()
+                      .map(checkout -> checkout.root().toString())
+                      .collect(Collectors.joining(", "))));
+    }
+
+    final CheckoutEngine checkout = checkouts.get(0);
+    return McpText.inCheckout(handler.handle(checkout.engine(), request, tool), checkout.root());
+  }
+
+  // What a call is about: its file, its files, or the root it names. A file written as a location
+  // is routed by its path, so the tool can tell the agent how to pass it.
+  private static List<Path> routingPaths(final CallToolRequest request) {
+    final String file = stringArg(request, "file");
+    if (file != null) {
+      return List.of(routingPath(file));
+    }
+
+    final List<String> files = fileListStrings(request);
+    if (!files.isEmpty()) {
+      return files.stream().map(LatheMcpTools::routingPath).toList();
+    }
+
+    final String root = stringArg(request, "root");
+    return root == null ? List.of() : List.of(toPath(root));
+  }
+
+  private static Path routingPath(final String file) {
+    final Matcher location = LOCATION.matcher(file);
+    return toPath(location.matches() ? location.group(1) : file);
   }
 
   // No engine to answer with: the server started where no .lathe/ is. The message says why, and
