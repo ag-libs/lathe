@@ -1208,7 +1208,7 @@ None yet.
 
 ## WS-58 — Every editor and agent session starts its own server
 
-**Status: deferred** (filed 2026-11-28: the main feature of the release after the current one; accepted when the feature freeze ends)
+**Status: deferred** (2026-12-05: the next release serves every worktree from one MCP session first ([MC-87](#mc-87--one-mcp-server-answers-for-one-worktree-only)); a shared server follows only if daily use and the benchmark show that several sessions cost too much; filed 2026-11-28)
 
 **Kind: feature**
 
@@ -2170,7 +2170,11 @@ reactor dependencies already capped at ten; a smaller answer would drop the modu
 
 ## MC-87 — One MCP server answers for one worktree only
 
-**Status: deferred** (2026-11-15: bug fixes only for now; a new tool or view waits)
+**Status: accepted** (2026-12-05: the first part of the next release's theme, Lathe working for agents with nothing set up by hand; deferred 2026-11-15)
+
+**Value: high — Size: L**
+
+Signal: the maintainer starts one Claude Code session in a main checkout and builds several features in sibling worktrees (`git worktree add ../repo-feature-x`) from it, daily, on Lathe and private repositories.
 
 **Kind: feature**
 
@@ -2180,15 +2184,37 @@ Found by the comparison with [java-index](https://github.com/slgobinath/java-ind
 
 ### Gap
 
-An agent working across worktrees needs one Lathe MCP server per worktree, each with its own JVM and indexes.
+An MCP server takes its root from the directory it starts in and keeps it for the session.
+A session started in a main checkout refuses a sibling worktree's files ("… is outside the workspace and its dependency and JDK sources"), so each worktree needs its own session and its own first build.
+A worktree nested inside the checkout (Claude Code's `.claude/worktrees/`) is worse: the main checkout's server accepts its files and answers from the main checkout's `.lathe/`.
 
 ### Fix direction
 
-Design first; it overlaps [Shared Workspace Server](../potential/lathe-shared-workspace-server.md), which [WS-58](#ws-58--every-editor-and-agent-session-starts-its-own-server) takes up for the release after the current one.
+One MCP session serves every checkout it is asked about, in three PRs:
+
+1. **Routing.** The root comes from each call's file: the nearest `.lathe/`, never past a checkout boundary (the nearest `.git` file or directory).
+   One engine per root, created on first use.
+   `workspace_summary` and `search_symbols` take an optional `root` and otherwise use the last root used.
+   Every answer names its checkout, and sync commands are given as absolute paths, since `.lathe/lathe-sync.sh` is ambiguous across checkouts.
+   A checkout without `.lathe/` gets an answer that says so.
+2. **Seeding.** A checkout without `.lathe/` that shares its git directory with one that has it is seeded on its first call: `.lathe/` copied, the checkout path rewritten in its JSON files, and every source root that exists in the source checkout but not in the new one copied (the sources build plugins generate under `target/`).
+   Seeding is refused, with the reason, when the sync script relies on a file the new checkout lacks (an untracked `.mvn/extensions.xml`).
+   The server already recompiles only sources whose content differs from what was compiled, and reports `Sync required` when a build file differs from the one synced, so neither needs new code.
+3. **Lifecycle.** An engine closes after an idle period or when its checkout's directory is removed, and reopens on the next call.
+
+A server shared between sessions is [WS-58](#ws-58--every-editor-and-agent-session-starts-its-own-server), deferred until measured.
+
+A hand rehearsal on 2026-12-06 (Lathe 0.4.0) checked the seeding steps: on Helidon (355 source trees), a seeded worktree passed the MCP battery as the main checkout does (99 of 99), once the 100 generated source roots missing from it were copied; without them `verify_change` reported 170 errors.
+Seeding took under two seconds, the server found 2 stale sources of 4,053 after a source change, and the worktree's own sync left the main checkout's `.lathe/` untouched.
+
+### Not covered
+
+- A sync of named modules (`.lathe/lathe-sync.sh common/media-type`) updates their classpath but leaves `Sync required` in answers until a full sync; seen in the rehearsal, not checked on a main checkout.
 
 ### Regression targets
 
 None yet.
+Each PR: unit tests in `lathe-core` and `lathe-mcp-server`, an invoker fixture with two sibling checkouts driven through `McpSession`, and the battery on Helidon from a session started in another checkout.
 
 ---
 

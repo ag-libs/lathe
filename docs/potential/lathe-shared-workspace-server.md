@@ -1,6 +1,6 @@
 # Lathe — Shared Language Server Options
 
-Status: potential; reprioritized on 2026-11-28 as the main feature of the release after the current one ([WS-58](../gaps/gaps.md)).
+Status: potential; reprioritized on 2026-11-28 as the main feature of the release after the current one, then deferred on 2026-12-05 until measurements call for it ([WS-58](../gaps/gaps.md)): one MCP session serving every worktree ([MC-87](../gaps/gaps.md)) comes first.
 The detailed design below predates the MCP server and is reviewed against the current implementation before this document moves to `docs/planned/`.
 
 ## Overview
