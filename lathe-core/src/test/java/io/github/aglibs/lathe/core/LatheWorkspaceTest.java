@@ -161,6 +161,31 @@ final class LatheWorkspaceTest {
     assertThat(LatheWorkspace.worktreeRoot(Files.createDirectories(dir.resolve("src")))).isEmpty();
   }
 
+  @Test
+  void mainCheckout_siblingAndNestedWorktrees_returnTheMainCheckout() throws IOException {
+    final Path main = clone(tempDir.resolve("repo"));
+    final Path sibling = worktree(tempDir.resolve("repo-feature"), main, "repo-feature");
+    final Path nested = worktree(main.resolve(".claude/worktrees/x"), main, "x");
+
+    assertThat(LatheWorkspace.mainCheckout(sibling)).contains(main);
+    assertThat(LatheWorkspace.mainCheckout(nested)).contains(main);
+  }
+
+  // A clone is no worktree; a bare repository's worktree has no main checkout to seed from.
+  @Test
+  void mainCheckout_cloneOrBareRepositoryWorktree_returnsEmpty() throws IOException {
+    final Path main = clone(tempDir.resolve("repo"));
+    final Path bare = Files.createDirectories(tempDir.resolve("repo.git"));
+    final Path gitDir = Files.createDirectories(bare.resolve("worktrees/w"));
+    Files.writeString(gitDir.resolve("commondir"), "../..\n");
+    final Path worktree = Files.createDirectories(tempDir.resolve("w"));
+    Files.writeString(worktree.resolve(LatheLayout.GIT_DIR), "gitdir: %s\n".formatted(gitDir));
+
+    assertThat(LatheWorkspace.mainCheckout(main)).isEmpty();
+    assertThat(LatheWorkspace.worktreeRoot(worktree)).contains(worktree);
+    assertThat(LatheWorkspace.mainCheckout(worktree)).isEmpty();
+  }
+
   private static Path clone(final Path dir) throws IOException {
     Files.createDirectories(dir.resolve(LatheLayout.GIT_DIR));
     return dir;
