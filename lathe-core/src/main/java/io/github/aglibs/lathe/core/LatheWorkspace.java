@@ -59,7 +59,7 @@ public final class LatheWorkspace {
   public static Optional<Path> worktreeRoot(final Path startDir) {
     var current = startDir;
     while (current != null) {
-      if (isLinkedWorktree(current.resolve(LatheLayout.GIT_DIR))) {
+      if (worktreeGitDir(current).isPresent()) {
         return Optional.of(current);
       }
 
@@ -69,23 +69,50 @@ public final class LatheWorkspace {
     return Optional.empty();
   }
 
-  private static boolean isLinkedWorktree(final Path git) {
+  // The main checkout of the linked worktree at worktree: the directory whose .git is the git
+  // directory the worktree shares, which its commondir names. Empty for a worktree of a bare
+  // repository, which has no main checkout, and for any other directory.
+  public static Optional<Path> mainCheckout(final Path worktree) {
+    final Optional<Path> gitDir = worktreeGitDir(worktree);
+    if (gitDir.isEmpty()) {
+      return Optional.empty();
+    }
+
+    final String common;
+    try {
+      common = Files.readString(gitDir.get().resolve(COMMONDIR_FILE), StandardCharsets.UTF_8);
+    } catch (final IOException e) {
+      return Optional.empty();
+    }
+
+    final Path commonDir = gitDir.get().resolve(common.strip()).normalize();
+    final Path name = commonDir.getFileName();
+    return name != null && name.toString().equals(LatheLayout.GIT_DIR)
+        ? Optional.ofNullable(commonDir.getParent())
+        : Optional.empty();
+  }
+
+  // The git directory a linked worktree's .git file names, when it holds a commondir.
+  private static Optional<Path> worktreeGitDir(final Path dir) {
+    final Path git = dir.resolve(LatheLayout.GIT_DIR);
     if (!Files.isRegularFile(git)) {
-      return false;
+      return Optional.empty();
     }
 
     final String content;
     try {
       content = Files.readString(git, StandardCharsets.UTF_8).strip();
     } catch (final IOException e) {
-      return false;
+      return Optional.empty();
     }
 
     if (!content.startsWith(GITDIR_PREFIX)) {
-      return false;
+      return Optional.empty();
     }
 
-    final Path gitDir = git.getParent().resolve(content.substring(GITDIR_PREFIX.length()).strip());
-    return Files.isRegularFile(gitDir.resolve(COMMONDIR_FILE));
+    final Path gitDir = dir.resolve(content.substring(GITDIR_PREFIX.length()).strip());
+    return Files.isRegularFile(gitDir.resolve(COMMONDIR_FILE))
+        ? Optional.of(gitDir)
+        : Optional.empty();
   }
 }

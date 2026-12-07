@@ -67,21 +67,43 @@ class EngineRegistryTest {
     assertThat(route(feature).root()).isEqualTo(feature);
   }
 
-  // A linked worktree with no .lathe/ is refused with its name, never answered by the checkout it
-  // sits in.
+  // A new worktree is set up from its main checkout's .lathe/ and answered by an engine of its own,
+  // never by the checkout it sits in.
   @Test
-  void route_checkoutWithoutLathe_refusedNamingIt() throws IOException {
+  void route_worktreeWithoutLathe_seededFromItsMainCheckout() throws IOException {
     final Path main = checkout("repo");
-    final Path nested = Files.createDirectories(main.resolve(".claude/worktrees/x"));
-    final Path gitDir = Files.createDirectories(main.resolve(".git/worktrees/x"));
-    Files.writeString(gitDir.resolve("commondir"), "../..");
-    Files.writeString(nested.resolve(LatheLayout.GIT_DIR), "gitdir: %s%n".formatted(gitDir));
+    final Path nested = worktree(main, ".claude/worktrees/x");
     registry = new EngineRegistry(main);
+    final CheckoutEngine inMain = route(source(main));
+
+    final CheckoutEngine inNested = route(source(nested));
+
+    assertThat(inNested.root()).isEqualTo(nested);
+    assertThat(inNested.engine()).isNotSameAs(inMain.engine());
+    assertThat(nested.resolve(LatheLayout.LATHE_DIR)).isDirectory();
+  }
+
+  // A session started in a new worktree: its first call naming no file is about that worktree.
+  @Test
+  void route_noPathFromANewWorktree_seedsTheStartsWorktree() throws IOException {
+    final Path main = checkout("repo");
+    final Path nested = worktree(main, ".claude/worktrees/x");
+    registry = new EngineRegistry(nested);
+
+    assertThat(route(null).root()).isEqualTo(nested);
+    assertThat(nested.resolve(LatheLayout.LATHE_DIR)).isDirectory();
+  }
+
+  @Test
+  void route_worktreeOfACheckoutWithoutLathe_refusedNamingIt() throws IOException {
+    final Path main = Files.createDirectories(tmp.resolve("plain"));
+    Files.createDirectories(main.resolve(LatheLayout.GIT_DIR));
+    final Path nested = worktree(main, ".claude/worktrees/x");
+    registry = new EngineRegistry(checkout("repo"));
 
     assertThatThrownBy(() -> route(source(nested)))
         .isInstanceOf(LatheMcpTools.NoWorkspaceException.class)
-        .hasMessageContaining(nested.toString())
-        .hasMessageContaining(LatheLayout.LATHE_DIR);
+        .hasMessage(EngineRegistry.notSetUp(nested));
   }
 
   @Test
@@ -195,6 +217,16 @@ class EngineRegistryTest {
     final List<CheckoutEngine> routed = registry.route(path == null ? List.of() : List.of(path));
     assertThat(routed).hasSize(1);
     return routed.get(0);
+  }
+
+  // A linked worktree of main at name below it, as git worktree add writes one.
+  private static Path worktree(final Path main, final String name) throws IOException {
+    final Path dir = Files.createDirectories(main.resolve(name));
+    final Path gitDir =
+        Files.createDirectories(main.resolve(LatheLayout.GIT_DIR).resolve("worktrees/x"));
+    Files.writeString(gitDir.resolve("commondir"), "../..");
+    Files.writeString(dir.resolve(LatheLayout.GIT_DIR), "gitdir: %s%n".formatted(gitDir));
+    return dir;
   }
 
   // A clone's directory under tmp, with a .lathe/.

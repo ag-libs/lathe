@@ -59,6 +59,46 @@ final class FileUtilTest {
   }
 
   @Test
+  void copyLiveDir_tree_copiedButRejectedFilesLeftOut() throws IOException {
+    final Path src = tempDir.resolve("src");
+    final Path dest = tempDir.resolve("dest");
+    Files.createDirectories(src.resolve("app/classes/com/x"));
+    Files.writeString(src.resolve("app/classes/com/x/App.class"), "bytecode");
+    Files.writeString(src.resolve("app/.lathe-copy-1.tmp"), "half written");
+    Files.createDirectories(src.resolve("empty"));
+
+    FileUtil.copyLiveDir(src, dest, file -> !file.getFileName().toString().endsWith(".tmp"));
+
+    assertThat(dest.resolve("app/classes/com/x/App.class")).hasContent("bytecode");
+    assertThat(dest.resolve("app/.lathe-copy-1.tmp")).doesNotExist();
+    assertThat(dest.resolve("empty")).isDirectory();
+  }
+
+  @Test
+  void moveDirUnlessPresent_noTarget_movedIn() throws IOException {
+    final Path newDir = Files.createDirectories(tempDir.resolve("new"));
+    Files.writeString(newDir.resolve("a.txt"), "new");
+    final Path target = tempDir.resolve("target");
+
+    assertThat(FileUtil.moveDirUnlessPresent(newDir, target)).isTrue();
+    assertThat(target.resolve("a.txt")).hasContent("new");
+    assertThat(newDir).doesNotExist();
+  }
+
+  // Another caller moved its copy in first: that one stays, and the caller's is left to delete.
+  @Test
+  void moveDirUnlessPresent_targetThere_keptAndNewDirLeft() throws IOException {
+    final Path newDir = Files.createDirectories(tempDir.resolve("new"));
+    Files.writeString(newDir.resolve("a.txt"), "new");
+    final Path target = Files.createDirectories(tempDir.resolve("target"));
+    Files.writeString(target.resolve("a.txt"), "first");
+
+    assertThat(FileUtil.moveDirUnlessPresent(newDir, target)).isFalse();
+    assertThat(target.resolve("a.txt")).hasContent("first");
+    assertThat(newDir.resolve("a.txt")).hasContent("new");
+  }
+
+  @Test
   void copyMissing_keptFilesDestLacks_copiedExistingAndFilteredLeftAlone() throws IOException {
     final Path src = tempDir.resolve("src");
     final Path dest = tempDir.resolve("dest");

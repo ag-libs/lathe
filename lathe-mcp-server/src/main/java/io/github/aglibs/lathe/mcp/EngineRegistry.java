@@ -6,6 +6,7 @@ import io.github.aglibs.lathe.core.LatheWorkspace;
 import io.github.aglibs.lathe.core.Stopwatch;
 import io.github.aglibs.lathe.server.LatheEngine;
 import io.github.aglibs.validcheck.ValidCheck;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -88,26 +89,40 @@ final class EngineRegistry {
     }
   }
 
-  // A path in a linked worktree with no .lathe/ gets the reason, not the answer of the checkout it
-  // was made from; any other path with no .lathe/ above it (a file outside any build) is left to
-  // the last checkout's engine, which says whether it reads it.
+  // A path with no .lathe/ above it in any checkout (a file outside any build) is left to the last
+  // checkout's engine, which says whether it reads it.
   private CheckoutEngine forPath(final Path path) {
     final Path dir = Files.isDirectory(path) ? path : path.getParent();
     if (dir == null) {
       return lastOrStart();
     }
 
+    final Optional<CheckoutEngine> inCheckout = inCheckout(dir);
+    return inCheckout.isPresent() ? inCheckout.get() : lastOrStart();
+  }
+
+  // The engine of dir's workspace. In a linked worktree with no .lathe/, one seeded from its main
+  // checkout's, or the reason none can be: never the main checkout's engine. Empty when dir is in
+  // no workspace and no worktree.
+  private Optional<CheckoutEngine> inCheckout(final Path dir) {
     final Optional<Path> root = LatheWorkspace.rootInCheckout(dir);
     if (root.isPresent()) {
-      return open(root.get());
+      return Optional.of(open(root.get()));
     }
 
     final Optional<Path> worktree = LatheWorkspace.worktreeRoot(dir);
-    if (worktree.isPresent()) {
-      throw new LatheMcpTools.NoWorkspaceException(notSetUp(worktree.get()));
-    }
+    return worktree.isPresent() ? Optional.of(open(seeded(worktree.get(), dir))) : Optional.empty();
+  }
 
-    return lastOrStart();
+  // Under the lock, so parallel first calls about a new worktree seed it once.
+  private static Path seeded(final Path worktree, final Path dir) {
+    try {
+      return WorktreeSeed.seed(worktree, dir)
+          .orElseThrow(() -> new LatheMcpTools.NoWorkspaceException(notSetUp(worktree)));
+    } catch (final IOException e) {
+      LOG.log(Level.SEVERE, e, () -> "[seed] %s failed".formatted(worktree));
+      throw new LatheMcpTools.NoWorkspaceException(seedFailed(worktree, e));
+    }
   }
 
   private CheckoutEngine lastOrStart() {
@@ -115,10 +130,8 @@ final class EngineRegistry {
       return last;
     }
 
-    final Path root =
-        LatheWorkspace.rootInCheckout(startDir)
-            .orElseThrow(() -> new LatheMcpTools.NoWorkspaceException(noWorkspace(startDir)));
-    return open(root);
+    return inCheckout(startDir)
+        .orElseThrow(() -> new LatheMcpTools.NoWorkspaceException(noWorkspace(startDir)));
   }
 
   private CheckoutEngine open(final Path root) {
@@ -141,7 +154,13 @@ final class EngineRegistry {
   }
 
   static String notSetUp(final Path worktree) {
-    return "The worktree %s has no %s/, so Lathe has no build to analyze there. %s Once a build creates it, the tools use it without a restart."
+    return "The worktree %s has no %s/, and its main checkout has none to set it up from, so Lathe has no build to analyze there. %s Once a build creates it, the tools use it without a restart."
         .formatted(worktree, LatheLayout.LATHE_DIR, LatheLayout.SETUP_REMEDIATION);
+  }
+
+  static String seedFailed(final Path worktree, final IOException failure) {
+    return "Lathe could not set up the worktree %s from its main checkout's %s/ (%s). %s Once a build creates it, the tools use it without a restart."
+        .formatted(
+            worktree, LatheLayout.LATHE_DIR, failure.getMessage(), LatheLayout.SETUP_REMEDIATION);
   }
 }

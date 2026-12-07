@@ -11,10 +11,13 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileSystemException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.util.Arrays;
@@ -290,6 +293,93 @@ public final class FileUtil {
     try (final var walk = Files.walk(src)) {
       for (final var source : walk.toList()) {
         copyEntry(src, dest, source);
+      }
+    }
+  }
+
+  // A copy of a tree that others may write while it is copied (a server's write pass, a build):
+  // files keep rejects (their temporary files, their locks) are left out, and a file or directory
+  // that goes away before its turn (renamed into place, or deleted) is skipped. Windows refuses to
+  // open a file for a moment while another process replaces it, so a refused copy is retried.
+  public static void copyLiveDir(final Path src, final Path dest, final Predicate<Path> keep)
+      throws IOException {
+    Files.walkFileTree(
+        src,
+        new SimpleFileVisitor<>() {
+          @Override
+          public FileVisitResult preVisitDirectory(
+              final Path dir, final BasicFileAttributes attributes) throws IOException {
+            Files.createDirectories(dest.resolve(src.relativize(dir)));
+            return FileVisitResult.CONTINUE;
+          }
+
+          @Override
+          public FileVisitResult visitFile(final Path file, final BasicFileAttributes attributes)
+              throws IOException {
+            if (keep.test(file)) {
+              copyLive(file, dest.resolve(src.relativize(file)));
+            }
+
+            return FileVisitResult.CONTINUE;
+          }
+
+          @Override
+          public FileVisitResult visitFileFailed(final Path file, final IOException failure)
+              throws IOException {
+            if (failure instanceof NoSuchFileException) {
+              return FileVisitResult.CONTINUE;
+            }
+
+            throw failure;
+          }
+
+          @Override
+          public FileVisitResult postVisitDirectory(final Path dir, final IOException failure)
+              throws IOException {
+            if (failure != null && !(failure instanceof NoSuchFileException)) {
+              throw failure;
+            }
+
+            return FileVisitResult.CONTINUE;
+          }
+        });
+  }
+
+  private static void copyLive(final Path file, final Path target) throws IOException {
+    for (int attempt = 1; ; attempt++) {
+      try {
+        Files.copy(file, target, StandardCopyOption.REPLACE_EXISTING);
+        return;
+      } catch (final NoSuchFileException e) {
+        // Gone since the walk listed it.
+        return;
+      } catch (final FileSystemException e) {
+        pauseBeforeRetry(attempt, e);
+      }
+    }
+  }
+
+  /**
+   * Moves {@code newDir} to {@code target} by one rename unless a {@code target} is there: one
+   * another caller moved in first is kept, and {@code newDir} is left for the caller to delete.
+   * Returns whether {@code newDir} became {@code target}. Windows refuses the rename for a moment
+   * while another process (a virus scanner, an indexer) has a file in {@code newDir} open, so a
+   * refused rename is retried.
+   */
+  public static boolean moveDirUnlessPresent(final Path newDir, final Path target)
+      throws IOException {
+    for (int attempt = 1; ; attempt++) {
+      try {
+        Files.move(newDir, target, StandardCopyOption.ATOMIC_MOVE);
+        return true;
+      } catch (final FileSystemException e) {
+        // Linux reports a non-empty target as a plain FileSystemException, Windows as access
+        // denied: either way, one is there.
+        if (Files.isDirectory(target)) {
+          return false;
+        }
+
+        pauseBeforeRetry(attempt, e);
       }
     }
   }
