@@ -85,11 +85,12 @@ class McpWorktreesTest {
   // is refused, never answered from the outer checkout's.
   @Test
   void getDiagnostics_nestedWorktreeWithoutLathe_refusedNamingIt() throws Exception {
-    final Path nested = ROOT.resolve(".claude/worktrees/x");
-    Files.createDirectories(nested);
-    Files.writeString(
-        nested.resolve(".git"),
-        "gitdir: %s%n".formatted(ROOT.resolve(".git/worktrees/x").toString()));
+    final Path nested = Files.createDirectories(ROOT.resolve(".claude/worktrees/x"));
+    // The worktree's git directory, which git keeps in the main checkout's .git/worktrees/: here
+    // beside it, so the cleanup removes both.
+    final Path gitDir = Files.createDirectories(ROOT.resolve(".claude/git/worktrees/x"));
+    Files.writeString(gitDir.resolve("commondir"), "../..");
+    Files.writeString(nested.resolve(".git"), "gitdir: %s%n".formatted(gitDir));
     copyGreeter(nested);
     try {
       final String response = diagnostics(nested.resolve(GREETER));

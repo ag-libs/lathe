@@ -10,11 +10,8 @@ public final class LatheWorkspace {
 
   // A linked worktree's or submodule's .git file: one line naming its git directory.
   private static final String GITDIR_PREFIX = "gitdir:";
-  // Where git keeps a submodule's git directory, under the git directory of the repository that
-  // holds it: modules/<the submodule's path>, which may be several directories deep.
-  private static final String SUBMODULES_DIR = "modules";
-  // Where git keeps a linked worktree's git directory, under its repository's git directory.
-  private static final String WORKTREES_DIR = "worktrees";
+  // In a linked worktree's git directory: the path of the git directory it shares.
+  private static final String COMMONDIR_FILE = "commondir";
 
   private LatheWorkspace() {}
 
@@ -48,30 +45,21 @@ public final class LatheWorkspace {
     return Optional.empty();
   }
 
-  // The nearest root in startDir's own git checkout: a linked worktree, sibling or nested, never
-  // adopts the .lathe/ of the checkout it was made from. A clone with none of its own may be one of
-  // several that a build above it spans (an aggregator or a composite of clones), so its search
-  // goes on upward, as it does outside any checkout.
+  // The nearest root in startDir's own linked worktree: a worktree, sibling or nested, never
+  // adopts the .lathe/ of the checkout it was made from. Anywhere else the search is unbounded: a
+  // build may span submodules, and a build above several clones (an aggregator, a composite)
+  // writes the one .lathe/ they share.
   public static Optional<Path> rootInCheckout(final Path startDir) {
-    final Optional<Path> checkout = checkoutRoot(startDir);
-    final Optional<Path> bounded = nearestRoot(startDir, checkout.orElse(null));
-    if (bounded.isPresent()
-        || checkout.isEmpty()
-        || Files.isRegularFile(checkout.get().resolve(LatheLayout.GIT_DIR))) {
-      return bounded;
-    }
-
-    return nearestRoot(startDir, null);
+    return nearestRoot(startDir, worktreeRoot(startDir).orElse(null));
   }
 
-  // The directory of the git checkout holding startDir: the nearest one with a .git directory (a
-  // clone) or a .git file (a linked worktree). A submodule's .git file is passed over, as a build
-  // may span its submodules. Empty outside any checkout.
-  public static Optional<Path> checkoutRoot(final Path startDir) {
+  // The directory of the linked worktree holding startDir: the nearest one whose .git file names a
+  // git directory that holds a commondir file, which git writes for a linked worktree and never for
+  // a submodule. Empty outside any linked worktree.
+  public static Optional<Path> worktreeRoot(final Path startDir) {
     var current = startDir;
     while (current != null) {
-      final Path git = current.resolve(LatheLayout.GIT_DIR);
-      if (Files.isDirectory(git) || (Files.isRegularFile(git) && !isSubmodule(git))) {
+      if (isLinkedWorktree(current.resolve(LatheLayout.GIT_DIR))) {
         return Optional.of(current);
       }
 
@@ -81,13 +69,14 @@ public final class LatheWorkspace {
     return Optional.empty();
   }
 
-  // A .git file whose git directory sits under its repository's modules/ (a worktree of a
-  // submodule is a worktree): a submodule. A file that cannot be read counts as a checkout's edge,
-  // the safe side for a lookup that must not cross one.
-  private static boolean isSubmodule(final Path gitFile) {
+  private static boolean isLinkedWorktree(final Path git) {
+    if (!Files.isRegularFile(git)) {
+      return false;
+    }
+
     final String content;
     try {
-      content = Files.readString(gitFile, StandardCharsets.UTF_8).strip();
+      content = Files.readString(git, StandardCharsets.UTF_8).strip();
     } catch (final IOException e) {
       return false;
     }
@@ -96,22 +85,7 @@ public final class LatheWorkspace {
       return false;
     }
 
-    final Path gitDir =
-        gitFile.getParent().resolve(content.substring(GITDIR_PREFIX.length()).strip()).normalize();
-    final Path parent = gitDir.getParent();
-    if (parent == null || parent.getFileName().toString().equals(WORKTREES_DIR)) {
-      return false;
-    }
-
-    boolean inGitDir = false;
-    for (final Path name : parent) {
-      if (inGitDir && name.toString().equals(SUBMODULES_DIR)) {
-        return true;
-      }
-
-      inGitDir = inGitDir || name.toString().equals(LatheLayout.GIT_DIR);
-    }
-
-    return false;
+    final Path gitDir = git.getParent().resolve(content.substring(GITDIR_PREFIX.length()).strip());
+    return Files.isRegularFile(gitDir.resolve(COMMONDIR_FILE));
   }
 }

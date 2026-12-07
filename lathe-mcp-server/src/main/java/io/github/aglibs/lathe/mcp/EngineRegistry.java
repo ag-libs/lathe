@@ -88,9 +88,9 @@ final class EngineRegistry {
     }
   }
 
-  // A path in a checkout that finds no .lathe/ gets the reason, not another checkout's answer; a
-  // path in no checkout at all (a file outside any repository) is left to the last checkout's
-  // engine, which says whether it reads it.
+  // A path in a linked worktree with no .lathe/ gets the reason, not the answer of the checkout it
+  // was made from; any other path with no .lathe/ above it (a file outside any build) is left to
+  // the last checkout's engine, which says whether it reads it.
   private CheckoutEngine forPath(final Path path) {
     final Path dir = Files.isDirectory(path) ? path : path.getParent();
     if (dir == null) {
@@ -102,9 +102,9 @@ final class EngineRegistry {
       return open(root.get());
     }
 
-    final Optional<Path> checkout = LatheWorkspace.checkoutRoot(dir);
-    if (checkout.isPresent()) {
-      throw new LatheMcpTools.NoWorkspaceException(notSetUp(checkout.get()));
+    final Optional<Path> worktree = LatheWorkspace.worktreeRoot(dir);
+    if (worktree.isPresent()) {
+      throw new LatheMcpTools.NoWorkspaceException(notSetUp(worktree.get()));
     }
 
     return lastOrStart();
@@ -140,8 +140,8 @@ final class EngineRegistry {
         .formatted(LatheLayout.LATHE_DIR, dir, LatheLayout.SETUP_REMEDIATION);
   }
 
-  static String notSetUp(final Path checkout) {
-    return "The checkout %s has no %s/, so Lathe has no build to analyze there. %s Once a build creates it, the tools use it without a restart."
-        .formatted(checkout, LatheLayout.LATHE_DIR, LatheLayout.SETUP_REMEDIATION);
+  static String notSetUp(final Path worktree) {
+    return "The worktree %s has no %s/, so Lathe has no build to analyze there. %s Once a build creates it, the tools use it without a restart."
+        .formatted(worktree, LatheLayout.LATHE_DIR, LatheLayout.SETUP_REMEDIATION);
   }
 }

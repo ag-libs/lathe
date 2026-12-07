@@ -73,9 +73,9 @@ class EngineRegistryTest {
   void route_checkoutWithoutLathe_refusedNamingIt() throws IOException {
     final Path main = checkout("repo");
     final Path nested = Files.createDirectories(main.resolve(".claude/worktrees/x"));
-    Files.writeString(
-        nested.resolve(LatheLayout.GIT_DIR),
-        "gitdir: %s%n".formatted(main.resolve(".git/worktrees/x")));
+    final Path gitDir = Files.createDirectories(main.resolve(".git/worktrees/x"));
+    Files.writeString(gitDir.resolve("commondir"), "../..");
+    Files.writeString(nested.resolve(LatheLayout.GIT_DIR), "gitdir: %s%n".formatted(gitDir));
     registry = new EngineRegistry(main);
 
     assertThatThrownBy(() -> route(source(nested)))
