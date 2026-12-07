@@ -2200,7 +2200,8 @@ One MCP session serves every checkout it is asked about, in three PRs:
 2. **Seeding.** A linked worktree without `.lathe/` is seeded from its main checkout's on its first call, or when a session starts in it: `.lathe/` copied, the checkout path rewritten in its JSON files, and every generated source root (under a module's build directory) that exists in the main checkout but not in the worktree copied.
    Seeding writes only what git ignores: `.lathe/` and generated sources under build directories.
    The server already recompiles only sources whose content differs from what was compiled, and reports `Sync required` when a build file differs from the one synced, so neither needs new code.
-3. **Lifecycle.** An engine closes after an idle period or when its checkout's directory is removed, and reopens on the next call.
+3. **Lifecycle.** An engine whose checkout's directory was removed (`git worktree remove`) closes at the next call, and a call naming no file goes back to the checkout the session started in.
+   An idle engine needs nothing new: as in the editor, it releases its module sessions and pauses its scan once no request has come for five minutes.
 
 A server shared between sessions is [WS-58](#ws-58--every-editor-and-agent-session-starts-its-own-server), deferred until measured.
 
@@ -2211,6 +2212,7 @@ Seeding took under two seconds, the server found 2 stale sources of 4,053 after 
 
 - A sync of named modules (`.lathe/lathe-sync.sh common/media-type`) updates their classpath but leaves `Sync required` in answers until a full sync; seen in the rehearsal, not checked on a main checkout.
 - An untracked `.mvn/extensions.xml` that registers Lathe in the main checkout is not copied, so the worktree's own sync builds without Lathe; personal mode passes the extension in the sync script instead, which seeding copies.
+- An idle engine stays open: on Helidon (Lathe 0.4.0) one held 441 MB of live heap after a reference search and 147 MB once its module sessions were released, against 52 MB just after it started; closing it would save that and cost a reload on the next call.
 - `.lathe/` records absolute paths, so seeding rewrites the checkout's path in its JSON; paths relative to the workspace root would make the copy plain and keep a moved checkout working.
 
 ### Regression targets
