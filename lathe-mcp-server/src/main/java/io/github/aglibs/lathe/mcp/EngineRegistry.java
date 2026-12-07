@@ -9,7 +9,9 @@ import io.github.aglibs.validcheck.ValidCheck;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +22,8 @@ import java.util.logging.Logger;
 
 /**
  * The engines of one MCP session, one per checkout, each opened at the first call about a file in
- * it: one session serves the checkout it started in and every worktree the agent works in.
+ * it and closed once its checkout is removed: one session serves the checkout it started in and
+ * every worktree the agent works in.
  */
 final class EngineRegistry {
 
@@ -50,15 +53,38 @@ final class EngineRegistry {
   // leads) belongs to no checkout of its own; a call with no other path goes to the checkout of the
   // last call, before any call the one the session started in. More than one engine means the
   // caller refuses the call, so only a call one checkout answers becomes the last.
+  // The engines of checkouts removed meanwhile (git worktree remove) go first, closed outside the
+  // lock, as a close waits for the engine's loop and the calls about other checkouts need not.
+  // Between calls such an engine holds little: an engine releases its module sessions and pauses
+  // its scan once no request has come for a while. A call still running on it fails, its checkout
+  // being gone.
+  List<CheckoutEngine> route(final List<Path> paths) {
+    for (final CheckoutEngine removed : takeRemoved()) {
+      final var watch = Stopwatch.start();
+      closeEngine(removed);
+      LOG.info(
+          () ->
+              "[workspace] closed %s, its checkout was removed %dms"
+                  .formatted(removed.root(), watch.elapsedMs()));
+    }
+
+    return routeTo(paths);
+  }
+
+  // Each engine closes on its own, so one that fails leaves no other's compile temp dirs behind.
+  synchronized void close() {
+    closed = true;
+    for (final CheckoutEngine opened : engines.values()) {
+      closeEngine(opened);
+    }
+  }
+
   // Synchronized because the SDK runs each sync tool handler on Reactor's boundedElastic pool, so
   // an agent's parallel calls reach it on several threads, and two engines opened on one checkout
   // would each start a worker, a watcher and write passes. The lock covers only the lookup and an
   // engine's start, not the tool call.
-  synchronized List<CheckoutEngine> route(final List<Path> paths) {
-    if (closed) {
-      throw new IllegalStateException("the session has ended");
-    }
-
+  private synchronized List<CheckoutEngine> routeTo(final List<Path> paths) {
+    checkOpen();
     final Set<CheckoutEngine> routed = new LinkedHashSet<>();
     for (final Path path : paths) {
       if (!path.startsWith(LatheLayout.userCacheRoot())) {
@@ -77,15 +103,37 @@ final class EngineRegistry {
     return List.copyOf(routed);
   }
 
-  // Each engine closes on its own, so one that fails leaves no other's compile temp dirs behind.
-  synchronized void close() {
-    closed = true;
-    for (final CheckoutEngine opened : engines.values()) {
-      try {
-        opened.engine().close();
-      } catch (final RuntimeException e) {
-        LOG.log(Level.SEVERE, e, () -> "[workspace] closing %s failed".formatted(opened.root()));
+  // Only a checkout known to be gone: an I/O error on a live one must not close its engine.
+  private synchronized List<CheckoutEngine> takeRemoved() {
+    checkOpen();
+    final List<CheckoutEngine> removed = new ArrayList<>();
+    final Iterator<CheckoutEngine> opened = engines.values().iterator();
+    while (opened.hasNext()) {
+      final CheckoutEngine checkout = opened.next();
+      if (Files.notExists(checkout.root())) {
+        opened.remove();
+        removed.add(checkout);
       }
+    }
+
+    if (removed.contains(last)) {
+      last = null;
+    }
+
+    return List.copyOf(removed);
+  }
+
+  private void checkOpen() {
+    if (closed) {
+      throw new IllegalStateException("the session has ended");
+    }
+  }
+
+  private static void closeEngine(final CheckoutEngine opened) {
+    try {
+      opened.engine().close();
+    } catch (final RuntimeException e) {
+      LOG.log(Level.SEVERE, e, () -> "[workspace] closing %s failed".formatted(opened.root()));
     }
   }
 
