@@ -6,7 +6,6 @@ import io.github.aglibs.lathe.core.LatheFlags;
 import io.github.aglibs.lathe.core.LatheLayout;
 import io.github.aglibs.lathe.core.LatheWorkspace;
 import io.github.aglibs.lathe.server.ChildProcesses;
-import io.github.aglibs.lathe.server.LatheEngine;
 import io.github.aglibs.lathe.server.LatheLogging;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.McpJsonMapper;
@@ -29,14 +28,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * MCP server entry point. Resolves the reactor root from the working directory (walking up to the
- * nearest {@code .lathe/}), opens a {@link LatheEngine}, and serves the tool surface over the SDK
- * stdio transport. One process per agent session.
+ * MCP server entry point. Serves the tool surface over the SDK stdio transport, each call answered
+ * by the engine of the checkout it is about ({@link EngineRegistry}); the checkout of the working
+ * directory opens at startup. One process per agent session.
  */
 public final class LatheMcpServer {
 
@@ -58,7 +56,9 @@ public final class LatheMcpServer {
       """
       Lathe provides javac-accurate, cross-module code intelligence for this multi-module Java build \
       — precise where text search is ambiguous. In an unfamiliar project, call workspace_summary \
-      first: the modules, what each depends on, and the sync command. Choose by task:
+      first: the modules, what each depends on, and the sync command. One session serves every \
+      checkout with a .lathe/ (a main checkout and its worktrees): pass absolute paths, and each \
+      answer ends with the checkout it is about. Choose by task:
 
       - Renaming or removing a symbol: ALWAYS use rename_symbol. It rewrites the true declaration, \
       every override/implementation, and all call sites across modules, and nothing that merely \
@@ -115,31 +115,26 @@ public final class LatheMcpServer {
             "[startup] %s pid=%d cwd=%s log=%s%s"
                 .formatted(LatheBuildInfo.summary(LatheMcpServer.class), pid, cwd, logFile, agent));
 
-    final Optional<Path> workspaceRoot = LatheWorkspace.nearestRoot(cwd, null);
+    final Optional<Path> workspaceRoot = LatheWorkspace.rootInCheckout(cwd);
 
     // stdout is the MCP JSON-RPC channel: hand the transport the real stdout and redirect
     // System.out to stderr so a stray print in the engine cannot corrupt the protocol.
     final var protocolOut = System.out;
     System.setOut(System.err);
     final var clientGone = new CountDownLatch(1);
-    final Runnable closeEngine;
+    final var engines = new EngineRegistry(cwd);
     try {
       // With no .lathe/ the server still answers, so the agent learns why from the instructions and
-      // from any tool, instead of a server that failed to connect.
-      final Supplier<LatheEngine> engine;
+      // from any tool, instead of a server that failed to connect. With one, its engine starts now,
+      // so the first call finds it warm.
       final String instructions;
       if (workspaceRoot.isPresent()) {
         LOG.info(() -> "[startup] workspace=%s".formatted(workspaceRoot.get()));
-        final var workspaceEngine = new LatheEngine(workspaceRoot.get());
-        engine = () -> workspaceEngine;
-        closeEngine = workspaceEngine::close;
+        engines.route(List.of());
         instructions = INSTRUCTIONS;
       } else {
-        instructions = noWorkspace(cwd);
+        instructions = EngineRegistry.noWorkspace(cwd);
         LOG.warning(() -> "[startup] %s".formatted(instructions));
-        final var awaited = new AwaitedEngine(cwd);
-        engine = awaited;
-        closeEngine = awaited::close;
       }
 
       final McpJsonMapper mapper = McpJsonDefaults.getMapper();
@@ -150,7 +145,7 @@ public final class LatheMcpServer {
           .serverInfo("lathe", version())
           .capabilities(ServerCapabilities.builder().tools(true).build())
           .instructions(instructions)
-          .tools(LatheMcpTools.all(engine, mapper))
+          .tools(LatheMcpTools.all(engines::route, mapper))
           .build();
     } catch (final RuntimeException e) {
       LOG.log(Level.SEVERE, e, () -> "[startup] lathe-mcp-server failed to start");
@@ -161,10 +156,10 @@ public final class LatheMcpServer {
     LOG.info(() -> "[startup] ready");
     clientGone.await();
     LOG.info(() -> "[shutdown] stdin closed by the client exiting");
-    // As the editor's server on shutdown: closing the engine deletes its compile temp dirs. A close
+    // As the editor's server on shutdown: closing an engine deletes its compile temp dirs. A close
     // that fails must not keep the process running after its client has gone.
     try {
-      closeEngine.run();
+      engines.close();
     } finally {
       System.exit(0);
     }
@@ -318,53 +313,6 @@ public final class LatheMcpServer {
   private static String fileNamePart(final String sessionId) {
     final String safe = sessionId.replaceAll("[^A-Za-z0-9]", "");
     return safe.substring(0, Math.min(SESSION_TAG_LENGTH, safe.length()));
-  }
-
-  // Started where no .lathe/ is: each call looks again, so the build that creates it is picked up
-  // without restarting the agent's session. get is synchronized because the SDK runs each sync tool
-  // handler on Reactor's boundedElastic pool, so an agent's parallel calls reach it on several
-  // threads, and two engines opened on one workspace would each start a worker, a watcher and write
-  // passes. The lock covers only the lookup, not the tool call: once found it is an uncontended
-  // check.
-  static final class AwaitedEngine implements Supplier<LatheEngine> {
-
-    private final Path cwd;
-    private LatheEngine engine;
-    // A tool call still running when the session ends must not open an engine nothing will close.
-    private boolean closed;
-
-    AwaitedEngine(final Path cwd) {
-      this.cwd = cwd;
-    }
-
-    @Override
-    public synchronized LatheEngine get() {
-      if (closed) {
-        throw new IllegalStateException("the session has ended");
-      }
-
-      if (engine == null) {
-        final Path root =
-            LatheWorkspace.nearestRoot(cwd, null)
-                .orElseThrow(() -> new LatheMcpTools.NoWorkspaceException(noWorkspace(cwd)));
-        LOG.info(() -> "[workspace] found %s".formatted(root));
-        engine = new LatheEngine(root);
-      }
-
-      return engine;
-    }
-
-    synchronized void close() {
-      closed = true;
-      if (engine != null) {
-        engine.close();
-      }
-    }
-  }
-
-  static String noWorkspace(final Path cwd) {
-    return "Lathe found no %s/ in %s or any directory above it, so it has no build to analyze. %s Once a build creates it, the tools use it without a restart."
-        .formatted(LatheLayout.LATHE_DIR, cwd, LatheLayout.SETUP_REMEDIATION);
   }
 
   private static String version() {

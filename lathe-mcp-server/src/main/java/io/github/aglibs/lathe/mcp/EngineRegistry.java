@@ -1,0 +1,147 @@
+package io.github.aglibs.lathe.mcp;
+
+import io.github.aglibs.lathe.core.IOUtil;
+import io.github.aglibs.lathe.core.LatheLayout;
+import io.github.aglibs.lathe.core.LatheWorkspace;
+import io.github.aglibs.lathe.core.Stopwatch;
+import io.github.aglibs.lathe.server.LatheEngine;
+import io.github.aglibs.validcheck.ValidCheck;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+/**
+ * The engines of one MCP session, one per checkout, each opened at the first call about a file in
+ * it: one session serves the checkout it started in and every worktree the agent works in.
+ */
+final class EngineRegistry {
+
+  private static final Logger LOG = Logger.getLogger(EngineRegistry.class.getName());
+
+  // A checkout's root and the engine that answers for it.
+  record CheckoutEngine(Path root, LatheEngine engine) {
+    CheckoutEngine {
+      ValidCheck.check().notNull(root, "root").notNull(engine, "engine").validate();
+    }
+  }
+
+  private final Path startDir;
+  // By real root, so two spellings of one checkout never open two engines on it.
+  private final Map<Path, CheckoutEngine> engines = new HashMap<>();
+  // The checkout of the last call, which a call naming no file goes to.
+  private CheckoutEngine last;
+  // A tool call still running when the session ends must not open an engine nothing will close.
+  private boolean closed;
+
+  EngineRegistry(final Path startDir) {
+    this.startDir = startDir;
+  }
+
+  // The engines of the checkouts a call is about, from its paths: files, or a directory it names
+  // as its root. A file in Lathe's cache (a dependency's or the JDK's sources, where a definition
+  // leads) belongs to no checkout of its own; a call with no other path goes to the checkout of the
+  // last call, before any call the one the session started in. More than one engine means the
+  // caller refuses the call, so only a call one checkout answers becomes the last.
+  // Synchronized because the SDK runs each sync tool handler on Reactor's boundedElastic pool, so
+  // an agent's parallel calls reach it on several threads, and two engines opened on one checkout
+  // would each start a worker, a watcher and write passes. The lock covers only the lookup and an
+  // engine's start, not the tool call.
+  synchronized List<CheckoutEngine> route(final List<Path> paths) {
+    if (closed) {
+      throw new IllegalStateException("the session has ended");
+    }
+
+    final Set<CheckoutEngine> routed = new LinkedHashSet<>();
+    for (final Path path : paths) {
+      if (!path.startsWith(LatheLayout.userCacheRoot())) {
+        routed.add(forPath(path));
+      }
+    }
+
+    if (routed.isEmpty()) {
+      routed.add(lastOrStart());
+    }
+
+    if (routed.size() == 1) {
+      last = routed.iterator().next();
+    }
+
+    return List.copyOf(routed);
+  }
+
+  // Each engine closes on its own, so one that fails leaves no other's compile temp dirs behind.
+  synchronized void close() {
+    closed = true;
+    for (final CheckoutEngine opened : engines.values()) {
+      try {
+        opened.engine().close();
+      } catch (final RuntimeException e) {
+        LOG.log(Level.SEVERE, e, () -> "[workspace] closing %s failed".formatted(opened.root()));
+      }
+    }
+  }
+
+  // A path in a linked worktree with no .lathe/ gets the reason, not the answer of the checkout it
+  // was made from; any other path with no .lathe/ above it (a file outside any build) is left to
+  // the last checkout's engine, which says whether it reads it.
+  private CheckoutEngine forPath(final Path path) {
+    final Path dir = Files.isDirectory(path) ? path : path.getParent();
+    if (dir == null) {
+      return lastOrStart();
+    }
+
+    final Optional<Path> root = LatheWorkspace.rootInCheckout(dir);
+    if (root.isPresent()) {
+      return open(root.get());
+    }
+
+    final Optional<Path> worktree = LatheWorkspace.worktreeRoot(dir);
+    if (worktree.isPresent()) {
+      throw new LatheMcpTools.NoWorkspaceException(notSetUp(worktree.get()));
+    }
+
+    return lastOrStart();
+  }
+
+  private CheckoutEngine lastOrStart() {
+    if (last != null) {
+      return last;
+    }
+
+    final Path root =
+        LatheWorkspace.rootInCheckout(startDir)
+            .orElseThrow(() -> new LatheMcpTools.NoWorkspaceException(noWorkspace(startDir)));
+    return open(root);
+  }
+
+  private CheckoutEngine open(final Path root) {
+    final Path real = IOUtil.unchecked(() -> root.toRealPath());
+    final CheckoutEngine opened = engines.get(real);
+    if (opened != null) {
+      return opened;
+    }
+
+    final var watch = Stopwatch.start();
+    final var engine = new CheckoutEngine(root, new LatheEngine(root));
+    engines.put(real, engine);
+    LOG.info(() -> "[workspace] opened %s %dms".formatted(root, watch.elapsedMs()));
+    return engine;
+  }
+
+  static String noWorkspace(final Path dir) {
+    return "Lathe found no %s/ in %s or any directory above it, so it has no build to analyze. %s Once a build creates it, the tools use it without a restart."
+        .formatted(LatheLayout.LATHE_DIR, dir, LatheLayout.SETUP_REMEDIATION);
+  }
+
+  static String notSetUp(final Path worktree) {
+    return "The worktree %s has no %s/, so Lathe has no build to analyze there. %s Once a build creates it, the tools use it without a restart."
+        .formatted(worktree, LatheLayout.LATHE_DIR, LatheLayout.SETUP_REMEDIATION);
+  }
+}

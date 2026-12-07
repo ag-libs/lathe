@@ -98,4 +98,84 @@ final class LatheWorkspaceTest {
 
     assertThat(LatheWorkspace.findRoot(workspace)).isEmpty();
   }
+
+  @Test
+  void rootInCheckout_siblingWorktrees_eachFindsItsOwnRoot() throws IOException {
+    final Path main = clone(tempDir.resolve("repo"));
+    final Path feature = worktree(tempDir.resolve("repo-feature"), main, "repo-feature");
+    Files.createDirectories(main.resolve(LatheLayout.LATHE_DIR));
+    Files.createDirectories(feature.resolve(LatheLayout.LATHE_DIR));
+
+    assertThat(LatheWorkspace.rootInCheckout(Files.createDirectories(main.resolve("app/src"))))
+        .contains(main);
+    assertThat(LatheWorkspace.rootInCheckout(Files.createDirectories(feature.resolve("app/src"))))
+        .contains(feature);
+  }
+
+  // Claude Code's worktrees sit inside the checkout they come from: one without .lathe/ of its own
+  // must not take the outer checkout's.
+  @Test
+  void rootInCheckout_nestedWorktreeWithoutLathe_returnsEmpty() throws IOException {
+    final Path main = clone(tempDir.resolve("repo"));
+    Files.createDirectories(main.resolve(LatheLayout.LATHE_DIR));
+    final Path nested = worktree(main.resolve(".claude/worktrees/x"), main, "x");
+    final Path module = Files.createDirectories(nested.resolve("app/src"));
+
+    assertThat(LatheWorkspace.worktreeRoot(module)).contains(nested);
+    assertThat(LatheWorkspace.rootInCheckout(module)).isEmpty();
+  }
+
+  // A build may span its submodules: their modules belong to the workspace around them. git keeps
+  // the submodule at third_party/foo in .git/modules/third_party/foo, with no commondir.
+  @Test
+  void rootInCheckout_submodule_returnsTheEnclosingRoot() throws IOException {
+    final Path main = clone(tempDir.resolve("repo"));
+    Files.createDirectories(main.resolve(LatheLayout.LATHE_DIR));
+    Files.createDirectories(main.resolve(".git/modules/third_party/foo"));
+    final Path submodule = Files.createDirectories(main.resolve("third_party/foo"));
+    Files.writeString(
+        submodule.resolve(LatheLayout.GIT_DIR), "gitdir: ../../.git/modules/third_party/foo\n");
+    final Path module = Files.createDirectories(submodule.resolve("src"));
+
+    assertThat(LatheWorkspace.worktreeRoot(module)).isEmpty();
+    assertThat(LatheWorkspace.rootInCheckout(module)).contains(main);
+  }
+
+  // A build above several clones (an aggregator, a composite) writes the one .lathe/ they share.
+  @Test
+  void rootInCheckout_cloneUnderAWorkspace_returnsTheWorkspace() throws IOException {
+    final Path workspace = tempDir.resolve("workspace");
+    Files.createDirectories(workspace.resolve(LatheLayout.LATHE_DIR));
+    final Path module = Files.createDirectories(clone(workspace.resolve("repo-a")).resolve("src"));
+
+    assertThat(LatheWorkspace.worktreeRoot(module)).isEmpty();
+    assertThat(LatheWorkspace.rootInCheckout(module)).contains(workspace);
+  }
+
+  // A .git file that names no git directory, or one without a commondir, is no worktree's.
+  @Test
+  void worktreeRoot_gitFileWithoutGitdir_isNoWorktree() throws IOException {
+    final Path dir = Files.createDirectories(tempDir.resolve("odd"));
+    Files.writeString(dir.resolve(LatheLayout.GIT_DIR), "not a gitdir line");
+
+    assertThat(LatheWorkspace.worktreeRoot(Files.createDirectories(dir.resolve("src")))).isEmpty();
+  }
+
+  private static Path clone(final Path dir) throws IOException {
+    Files.createDirectories(dir.resolve(LatheLayout.GIT_DIR));
+    return dir;
+  }
+
+  // A linked worktree, as git worktree add writes it: a .git file naming a git directory that holds
+  // commondir.
+  private static Path worktree(final Path dir, final Path main, final String name)
+      throws IOException {
+    Files.createDirectories(dir);
+    final Path gitDir =
+        Files.createDirectories(
+            main.resolve(LatheLayout.GIT_DIR).resolve("worktrees").resolve(name));
+    Files.writeString(gitDir.resolve("commondir"), "../..\n");
+    Files.writeString(dir.resolve(LatheLayout.GIT_DIR), "gitdir: %s\n".formatted(gitDir));
+    return dir;
+  }
 }

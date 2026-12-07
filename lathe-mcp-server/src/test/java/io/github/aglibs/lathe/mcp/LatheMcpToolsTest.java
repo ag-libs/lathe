@@ -4,6 +4,7 @@ import static io.github.aglibs.lathe.mcp.McpFixtures.text;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.aglibs.lathe.core.LatheLayout;
+import io.github.aglibs.lathe.mcp.EngineRegistry.CheckoutEngine;
 import io.github.aglibs.lathe.server.LatheEngine;
 import io.github.aglibs.lathe.server.LatheEngine.TestScope;
 import io.modelcontextprotocol.json.McpJsonDefaults;
@@ -39,7 +40,9 @@ class LatheMcpToolsTest {
   @BeforeEach
   void setUp() {
     engine = new LatheEngine(tmp);
-    specs = LatheMcpTools.all(() -> engine, McpJsonDefaults.getMapper());
+    specs =
+        LatheMcpTools.all(
+            paths -> List.of(new CheckoutEngine(tmp, engine)), McpJsonDefaults.getMapper());
   }
 
   @AfterEach
@@ -176,7 +179,7 @@ class LatheMcpToolsTest {
   void integerArguments_overflowOrFraction_rejectedBeforeTheEngineStarts() {
     specs =
         LatheMcpTools.all(
-            () -> {
+            path -> {
               throw new AssertionError("Invalid integers must not start the engine");
             },
             McpJsonDefaults.getMapper());
@@ -626,31 +629,63 @@ class LatheMcpToolsTest {
   @Test
   void all_noWorkspace_everyToolAnswersWhereItLookedAndTheSetup_untilABuildCreatesIt(
       @TempDir final Path bare) throws Exception {
-    final String noWorkspace = LatheMcpServer.noWorkspace(bare);
-    final var awaited = new LatheMcpServer.AwaitedEngine(bare);
+    final String noWorkspace = EngineRegistry.noWorkspace(bare);
+    final var registry = new EngineRegistry(bare);
     final List<SyncToolSpecification> unconfigured =
-        LatheMcpTools.all(awaited, McpJsonDefaults.getMapper());
-
-    assertThat(noWorkspace).contains(".lathe/", bare.toString(), "lathe-maven-extension");
-    assertThat(unconfigured)
-        .hasSameSizeAs(specs)
-        .allSatisfy(
-            spec -> {
-              final CallToolResult result =
-                  spec.callHandler()
-                      .apply(
-                          null,
-                          CallToolRequest.builder(spec.tool().name()).arguments(Map.of()).build());
-              assertThat(result.isError()).isTrue();
-              assertThat(text(result)).isEqualTo(noWorkspace);
-            });
-
-    Files.createDirectories(bare.resolve(LatheLayout.LATHE_DIR));
-    final LatheEngine found = awaited.get();
+        LatheMcpTools.all(registry::route, McpJsonDefaults.getMapper());
     try {
-      assertThat(awaited.get()).isSameAs(found);
+      assertThat(noWorkspace).contains(".lathe/", bare.toString(), "lathe-maven-extension");
+      assertThat(unconfigured)
+          .hasSameSizeAs(specs)
+          .allSatisfy(
+              spec -> {
+                final CallToolResult result =
+                    spec.callHandler()
+                        .apply(
+                            null,
+                            CallToolRequest.builder(spec.tool().name())
+                                .arguments(Map.of())
+                                .build());
+                assertThat(result.isError()).isTrue();
+                assertThat(text(result)).isEqualTo(noWorkspace);
+              });
+
+      Files.createDirectories(bare.resolve(LatheLayout.LATHE_DIR));
+      final List<CheckoutEngine> found = registry.route(List.of());
+      assertThat(registry.route(List.of())).isEqualTo(found);
     } finally {
-      found.close();
+      registry.close();
+    }
+  }
+
+  // One call is answered by one checkout's engine: files from two are refused, naming both.
+  @Test
+  void verifyChange_filesInTwoCheckouts_refusedNamingBoth(@TempDir final Path repos)
+      throws Exception {
+    final Path main = Files.createDirectories(repos.resolve("repo"));
+    final Path feature = Files.createDirectories(repos.resolve("repo-feature"));
+    for (final Path checkout : List.of(main, feature)) {
+      Files.createDirectories(checkout.resolve(LatheLayout.GIT_DIR));
+      Files.createDirectories(checkout.resolve(LatheLayout.LATHE_DIR));
+    }
+
+    final var registry = new EngineRegistry(main);
+    try {
+      specs = LatheMcpTools.all(registry::route, McpJsonDefaults.getMapper());
+      final CallToolResult result =
+          call(
+              "verify_change",
+              Map.of(
+                  "files",
+                  List.of(
+                      main.resolve("A.java").toString(), feature.resolve("B.java").toString())));
+
+      assertThat(result.isError()).isTrue();
+      assertThat(text(result))
+          .startsWith("verify_change got files from 2 checkouts")
+          .contains(main.toString(), feature.toString());
+    } finally {
+      registry.close();
     }
   }
 

@@ -15,6 +15,8 @@ public final class LatheLayout {
   public static final int MIN_JAVA_VERSION = 17;
 
   public static final String LATHE_DIR = ".lathe";
+  // A git checkout's marker: the clone's directory, or a linked worktree's or submodule's file.
+  public static final String GIT_DIR = ".git";
   public static final String CACHE_DIR = ".cache";
   public static final String CACHE_LATHE_DIR = "lathe";
   public static final String CACHE_DEPS_DIR = "deps";
