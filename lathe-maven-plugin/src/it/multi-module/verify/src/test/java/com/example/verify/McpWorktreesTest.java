@@ -9,8 +9,7 @@ import io.github.aglibs.lathe.itsupport.Os;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.Comparator;
-import java.util.stream.Stream;
+import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -19,9 +18,10 @@ import org.junit.jupiter.api.Timeout.ThreadMode;
 
 /**
  * One MCP session, started in the fixture as an agent starts it in a main checkout, asked about a
- * sibling checkout and a worktree nested inside the fixture: each call is answered by the engine of
- * the file's own checkout, and names it. Its own session, as a call naming no file goes to the
- * checkout of the last call, which the smoke test's calls must not see.
+ * sibling checkout and a worktree nested inside the fixture, which it sets up from the fixture's
+ * .lathe/: each call is answered by the engine of the file's own checkout, and names it. Its own
+ * session, as a call naming no file goes to the checkout of the last call, which the smoke test's
+ * calls must not see.
  */
 @Timeout(value = 60, unit = SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
 class McpWorktreesTest {
@@ -50,8 +50,12 @@ class McpWorktreesTest {
       mcp.stop();
     }
 
-    if (sibling != null && Files.exists(sibling)) {
-      deleteTree(sibling);
+    // After the session, which held the nested worktree's engine open: Os.deleteTree waits out a
+    // Windows JVM that still holds its files for a moment.
+    for (final Path made : List.of(sibling, ROOT.resolve(".claude"), ROOT.resolve(".git"))) {
+      if (made != null && Files.exists(made)) {
+        Os.deleteTree(made);
+      }
     }
   }
 
@@ -81,27 +85,26 @@ class McpWorktreesTest {
     assertThat(feature).contains("Checkout: %s".formatted(Os.json(sibling)));
   }
 
-  // Claude Code's worktrees sit inside the checkout they come from: one without its own .lathe/
-  // is refused, never answered from the outer checkout's.
+  // Claude Code's worktrees sit inside the checkout they come from: one without its own .lathe/ is
+  // set up from the fixture's on its first call, and answered by an engine of its own.
   @Test
-  void getDiagnostics_nestedWorktreeWithoutLathe_refusedNamingIt() throws Exception {
+  void getDiagnostics_nestedWorktreeWithoutLathe_seededFromTheMainCheckout() throws Exception {
     final Path nested = Files.createDirectories(ROOT.resolve(".claude/worktrees/x"));
-    // The worktree's git directory, which git keeps in the main checkout's .git/worktrees/: here
-    // beside it, so the cleanup removes both.
-    final Path gitDir = Files.createDirectories(ROOT.resolve(".claude/git/worktrees/x"));
+    // The fixture as a main checkout, which git worktree add would leave this way.
+    final Path gitDir = Files.createDirectories(ROOT.resolve(".git/worktrees/x"));
     Files.writeString(gitDir.resolve("commondir"), "../..");
     Files.writeString(nested.resolve(".git"), "gitdir: %s%n".formatted(gitDir));
     copyGreeter(nested);
-    try {
-      final String response = diagnostics(nested.resolve(GREETER));
 
-      assertThat(response)
-          .contains("\"isError\":true")
-          .contains("has no .lathe/")
-          .contains(Os.json(nested));
-    } finally {
-      deleteTree(ROOT.resolve(".claude"));
-    }
+    final String response = diagnostics(nested.resolve(GREETER));
+
+    assertThat(response)
+        .doesNotContain("\"isError\":true")
+        .contains("Checkout: %s".formatted(Os.json(nested)));
+    assertThat(nested.resolve(".lathe").resolve("workspace.json"))
+        .content()
+        .contains(Os.json(nested))
+        .doesNotContain(Os.json(ROOT.resolve("core")));
   }
 
   private static String diagnostics(final Path file) throws Exception {
@@ -112,13 +115,5 @@ class McpWorktreesTest {
     final Path copy = checkout.resolve(GREETER);
     Files.createDirectories(copy.getParent());
     Files.copy(ROOT.resolve(GREETER), copy, StandardCopyOption.REPLACE_EXISTING);
-  }
-
-  private static void deleteTree(final Path dir) throws Exception {
-    try (final Stream<Path> paths = Files.walk(dir)) {
-      for (final Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
-        Files.delete(path);
-      }
-    }
   }
 }
