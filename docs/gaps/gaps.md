@@ -2197,8 +2197,8 @@ One MCP session serves every checkout it is asked about, in three PRs:
    `workspace_summary` and `search_symbols` take an optional `root` and otherwise use the last root used.
    Every answer names its checkout, and sync commands are given as absolute paths, since `.lathe/lathe-sync.sh` is ambiguous across checkouts.
    A checkout without `.lathe/` gets an answer that says so.
-2. **Seeding.** A checkout without `.lathe/` that shares its git directory with one that has it is seeded on its first call: `.lathe/` copied, the checkout path rewritten in its JSON files, and every source root that exists in the source checkout but not in the new one copied (the sources build plugins generate under `target/`).
-   Seeding is refused, with the reason, when the sync script relies on a file the new checkout lacks (an untracked `.mvn/extensions.xml`).
+2. **Seeding.** A linked worktree without `.lathe/` is seeded from its main checkout's on its first call, or when a session starts in it: `.lathe/` copied, the checkout path rewritten in its JSON files, and every generated source root (under a module's build directory) that exists in the main checkout but not in the worktree copied.
+   Seeding writes only what git ignores: `.lathe/` and generated sources under build directories.
    The server already recompiles only sources whose content differs from what was compiled, and reports `Sync required` when a build file differs from the one synced, so neither needs new code.
 3. **Lifecycle.** An engine closes after an idle period or when its checkout's directory is removed, and reopens on the next call.
 
@@ -2210,6 +2210,8 @@ Seeding took under two seconds, the server found 2 stale sources of 4,053 after 
 ### Not covered
 
 - A sync of named modules (`.lathe/lathe-sync.sh common/media-type`) updates their classpath but leaves `Sync required` in answers until a full sync; seen in the rehearsal, not checked on a main checkout.
+- An untracked `.mvn/extensions.xml` that registers Lathe in the main checkout is not copied, so the worktree's own sync builds without Lathe; personal mode passes the extension in the sync script instead, which seeding copies.
+- `.lathe/` records absolute paths, so seeding rewrites the checkout's path in its JSON; paths relative to the workspace root would make the copy plain and keep a moved checkout working.
 
 ### Regression targets
 
