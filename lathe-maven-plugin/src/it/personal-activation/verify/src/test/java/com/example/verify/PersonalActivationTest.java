@@ -9,8 +9,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
-// The build ran with Lathe on -Dmaven.ext.class.path and failOnError off (invoker.properties), and
-// core does not compile.
+// lathe:personal fetched the jars, then the build ran with Lathe on -Dmaven.ext.class.path and
+// failOnError off (invoker.properties), and core does not compile.
 class PersonalActivationTest {
 
   private static final Path LATHE = Path.of(System.getProperty("user.dir")).resolveSibling(".lathe");
@@ -35,6 +35,22 @@ class PersonalActivationTest {
         .contains("gson-")
         .contains("-Dmaven.compiler.failOnError=false")
         .contains("it brought Lathe into this build");
+  }
+
+  // What a client puts on -Dmaven.ext.class.path: the extension with its runtime dependencies.
+  @Test
+  void personal_projectWithoutLathe_fetchesTheExtensionAndItsDependencies() {
+    final Path lib =
+        Path.of(System.getProperty("lathe.cache"))
+            .resolve("bootstrap")
+            .resolve(System.getProperty("lathe.version"))
+            .resolve("lib");
+    final String version = System.getProperty("lathe.version");
+
+    assertThat(lib.resolve("lathe-maven-extension-%s.jar".formatted(version))).isRegularFile();
+    assertThat(lib.resolve("lathe-core-%s.jar".formatted(version))).isRegularFile();
+    assertThat(lib).isDirectoryContaining("glob:**/gson-*.jar");
+    assertThat(lib).isDirectoryContaining("glob:**/validcheck-*.jar");
   }
 
   @Test

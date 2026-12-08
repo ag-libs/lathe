@@ -80,6 +80,7 @@ class LatheLayoutTest {
         .isEqualTo("%s --tests".formatted(LatheLayout.SYNC_SCRIPT_COMMAND));
     // No script exists before the first sync, so setup names each front-end's first command.
     assertThat(LatheLayout.SETUP_REMEDIATION)
+        .contains("`mvn -N io.github.ag-libs:lathe-maven-plugin:personal` and the first build")
         .contains("`mvn clean test -Dlathe.capture.only=true`")
         .contains(
             "`io.github.ag-libs.lathe` settings plugin and run `./gradlew latheSync -Plathe.capture.only=true --continue`")

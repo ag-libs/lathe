@@ -9,6 +9,7 @@ import java.util.stream.IntStream;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
+import org.apache.maven.execution.MavenSession;
 import org.apache.maven.project.MavenProject;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -34,6 +35,16 @@ final class LatheRegistration {
       "http://apache.org/xml/features/nonvalidating/load-external-dtd";
 
   private LatheRegistration() {}
+
+  // Read from where Maven read .mvn/ for this build: its multiModuleProjectDirectory, else the
+  // root.
+  static boolean registersLathe(final MavenSession session) {
+    final MavenProject rootProject = session.getTopLevelProject();
+    final var multiModuleDir = session.getRequest().getMultiModuleProjectDirectory();
+    final Path mavenProjectDir =
+        multiModuleDir == null ? rootProject.getBasedir().toPath() : multiModuleDir.toPath();
+    return registersLathe(mavenProjectDir, rootProject);
+  }
 
   // mavenProjectDir is where Maven reads .mvn/ from (its multiModuleProjectDirectory), which a
   // build started with -f on a module still finds above it.

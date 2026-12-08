@@ -31,6 +31,11 @@ public final class LatheLayout {
   // The lock JUL's FileHandler keeps beside its file; a server killed outright leaves it behind.
   public static final String LOG_LOCK_SUFFIX = ".lck";
   public static final String SERVERS_DIR = "servers";
+  // What brings Lathe into a Maven build that does not register it, on -Dmaven.ext.class.path:
+  // lathe-maven-extension and its runtime dependencies, in bootstrap/<version>/lib. lathe:personal
+  // fills it and the clients read it (Neovim's :LatheInit fills the same one).
+  public static final String BOOTSTRAP_DIR = "bootstrap";
+  public static final String BOOTSTRAP_LIB_DIR = "lib";
   // Under a module compiler's temp tree: other modules' sources it attributes with its own files.
   public static final String FOREIGN_SOURCES_DIR = "foreign-sources";
 
@@ -157,8 +162,9 @@ public final class LatheLayout {
   // built — so this remediation covers both rather than assuming a build alone will fix it. No sync
   // script exists yet, so it names each front-end's first command instead.
   public static final String SETUP_REMEDIATION =
-      "If this project is not set up for Lathe yet: for Maven, add the lathe-maven-extension and run `%s`; for Gradle, apply the `%s` settings plugin and run `%s`; for an OpenJDK checkout, run `%s %s:%s:%s`. Each generates %s."
+      "If this project is not set up for Lathe yet: for Maven, run `%s` and the first build it prints, which change nothing in the project, or add the lathe-maven-extension and run `%s`; for Gradle, apply the `%s` settings plugin and run `%s`; for an OpenJDK checkout, run `%s %s:%s:%s`. Each generates %s."
           .formatted(
+              Maven.PERSONAL_SETUP_COMMAND,
               Maven.FIRST_BUILD_COMMAND,
               Gradle.PLUGIN_ID,
               Gradle.FIRST_BUILD_COMMAND,
@@ -194,19 +200,25 @@ public final class LatheLayout {
 
     public static final String LATHE_GROUP_ID = "io.github.ag-libs";
     public static final String OPENJDK_PLUGIN_ARTIFACT_ID = "lathe-openjdk-maven-plugin";
+    public static final String PLUGIN_ARTIFACT_ID = "lathe-maven-plugin";
     public static final String EXTENSION_ARTIFACT_ID = "lathe-maven-extension";
     public static final String MAVEN_COMPILER_PLUGIN_GROUP_ID = "org.apache.maven.plugins";
     public static final String MAVEN_COMPILER_PLUGIN_ARTIFACT_ID = "maven-compiler-plugin";
     public static final String SYNC_GOAL = "sync";
     public static final String MAIN_LAUNCH_GOAL = "main-launch";
 
-    static final String MVN = "mvn";
+    public static final String MVN = "mvn";
     // A test run that captures the tests without running them.
     public static final String CAPTURE_ONLY_ARG = "-D%s=true".formatted(LatheFlags.CAPTURE_ONLY);
     // A project's first build: clean, so every module compiles through Lathe, and a capture-only
     // test run. A sync refreshes after that.
     public static final String FIRST_BUILD_COMMAND =
         "%s clean test %s".formatted(MVN, CAPTURE_ONLY_ARG);
+    public static final String PERSONAL_GOAL = "personal";
+    // Sets a project up without a change to it: the goal fetches the jars that bring Lathe in and
+    // prints the first build with them. -N runs it once, at the root.
+    public static final String PERSONAL_SETUP_COMMAND =
+        "%s -N %s:%s:%s".formatted(MVN, LATHE_GROUP_ID, PLUGIN_ARTIFACT_ID, PERSONAL_GOAL);
     static final String MVND = "mvnd";
     // Every sync script's Maven run: no download progress in the output the user reads.
     public static final String NO_TRANSFER_PROGRESS = "--no-transfer-progress";
@@ -267,6 +279,10 @@ public final class LatheLayout {
     }
 
     return Path.of(System.getProperty("user.home"), CACHE_DIR, CACHE_LATHE_DIR);
+  }
+
+  public static Path bootstrapLibDir(final String version) {
+    return userCacheRoot().resolve(BOOTSTRAP_DIR).resolve(version).resolve(BOOTSTRAP_LIB_DIR);
   }
 
   public static Path serverVersionDir(final String version) {
