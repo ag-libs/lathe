@@ -6,6 +6,8 @@ Once connected through the Model Context Protocol (MCP), the agent discovers the
 ## Connect Claude Code
 
 1. If your project is new to Lathe, start with the [first build](../../README.md#set-up-a-project).
+   To leave the project unchanged, set up only your checkout: on [Maven](maven.md#set-up-without-changing-the-project) with `mvn -N io.github.ag-libs:lathe-maven-plugin:personal` and the build it prints, on [Gradle](gradle.md#setup) with a personal init script.
+   For an OpenJDK checkout, run [Lathe's OpenJDK sync](openjdk.md#setup).
    If you already use Lathe in your editor, your project has the MCP launcher in `.lathe/`.
 2. From the project root, register the launcher for your platform.
 

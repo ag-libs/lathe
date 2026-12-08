@@ -44,6 +44,13 @@ settingsEvaluated {
 }
 ```
 
+**For one project only**, save the same script outside the project, for example as `~/.cache/lathe/lathe.init.gradle.kts`, and pass it to the [first build](#run-the-first-build) with `--init-script`.
+Your usual builds then run without Lathe; refresh the workspace with the sync script, `.lathe/lathe-sync.sh`, which passes the same init script.
+
+```sh
+./gradlew --init-script ~/.cache/lathe/lathe.init.gradle.kts latheSync -Plathe.capture.only=true --continue
+```
+
 ### Run the first build
 
 Run the command from the folder containing the settings file.

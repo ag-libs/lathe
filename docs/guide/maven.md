@@ -6,6 +6,7 @@ Later builds refresh the parts they compile or test.
 
 Use the [Maven extension](#method-1--maven-extension-recommended) even if your project already configures `maven-compiler-plugin`, then run the [first build](#initialize).
 Choose the [manual POM setup](#method-2--manual-pom-configuration) if you want to declare Lathe’s compiler, sync goals, and test dependency yourself.
+To try Lathe on your own checkout first, [set it up without changing the project](#set-up-without-changing-the-project).
 
 ## Requirements
 
@@ -96,7 +97,33 @@ Exclude the directory from checks that scan the entire project tree.
 You can use the Maven Daemon (`mvnd`) in place of `mvn`.
 After upgrading Lathe, run `mvnd --stop` so the daemon loads the new extension.
 
+## Set up without changing the project
+
+Run this goal at the root of a build that does not register Lathe.
+It fetches the Lathe extension and its dependencies through your Maven settings, mirrors and credentials included, into `~/.cache/lathe/bootstrap/<version>/lib`, and prints the first build that brings them in.
+
+```bash
+mvn -N io.github.ag-libs:lathe-maven-plugin:personal
+```
+
+Then run the command it prints, which on Linux or macOS looks like this:
+
+```bash
+./mvnw '-Dmaven.ext.class.path=…/lib/gson-2.15.0.jar:…' -Dlathe.capture.only=true -DfailIfNoTests=false -Dmaven.compiler.failOnError=false clean test
+```
+
+It runs the project's Maven wrapper when it has one, else `mvn`; on Windows the paths are separated by `;` and the property is in double quotes.
+It is the [first build](#initialize) with compile errors kept from stopping it, so a project that does not compile yet is still set up.
+Nothing in the project changes, and git ignores `.lathe/`.
+
+Your usual builds run without Lathe, so refresh the workspace with the sync script, `.lathe/lathe-sync.sh` (`.lathe\lathe-sync.cmd` on Windows), which brings Lathe in the same way.
+If the cache folder is deleted, the sync script stops and asks you to set the project up again: run the goal and the build it prints again.
+A build that already registers Lathe gets a message naming its own first build instead.
+In Neovim, `:LatheInit` does all of this for you.
+
 ## Updating Lathe
+
+If you set the project up [without changing it](#set-up-without-changing-the-project), run the goal and the build it prints again: the goal fetches the newest release.
 
 Change the Lathe version in `.mvn/extensions.xml` or the `pom.xml`, then sync: `:LatheSync` in the editor, or a build that reaches `process-test-classes` (see the table above).
 The build installs the new server, which reads the compiler settings the old version recorded.
