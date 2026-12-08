@@ -58,6 +58,36 @@ class EngineRegistryTest {
     assertThat(route(null).root()).isEqualTo(feature);
   }
 
+  // A worktree removed (git worktree remove): its engine is closed at the next call, which no
+  // longer goes there, and a checkout made again at its place gets an engine of its own. Moved
+  // away rather than deleted, in one step the open engine cannot interfere with.
+  @Test
+  void route_lastCheckoutRemoved_engineClosedAndTheStartsCheckoutUsed() throws IOException {
+    final Path main = checkout("repo");
+    final Path feature = checkout("repo-feature");
+    registry = new EngineRegistry(main);
+    final CheckoutEngine removed = route(source(feature));
+
+    Files.move(feature, tmp.resolve("removed"));
+
+    assertThat(route(null).root()).isEqualTo(main);
+    assertThatThrownBy(() -> removed.engine().modules()).isInstanceOf(RuntimeException.class);
+    checkout("repo-feature");
+    assertThat(route(source(feature)).engine()).isNotSameAs(removed.engine());
+  }
+
+  @Test
+  void route_checkoutStillThere_engineKept() throws IOException {
+    final Path main = checkout("repo");
+    final Path feature = checkout("repo-feature");
+    registry = new EngineRegistry(main);
+    final CheckoutEngine kept = route(source(feature));
+
+    route(source(main));
+
+    assertThat(route(source(feature))).isSameAs(kept);
+  }
+
   @Test
   void route_rootDirectory_routesToItsCheckout() throws IOException {
     final Path main = checkout("repo");
