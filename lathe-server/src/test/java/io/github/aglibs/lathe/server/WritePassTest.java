@@ -326,6 +326,21 @@ class WritePassTest extends ServiceTestBase {
     assertThat(moduleStamps()).containsEntry(Path.of("com/example/Foo.java"), 5_000L);
   }
 
+  // A checkout removed under a running engine (git worktree remove): its scan sees every source
+  // gone, and must not create .lathe/ again, or the folder stays and the path cannot be reused.
+  @Test
+  void reconcileNow_latheDirectoryRemoved_writesNothingBack() throws Exception {
+    writeStaleModule(1_000L, 1_000L);
+    host.initialize(tmp);
+    awaitStartup();
+
+    FileUtil.deleteDir(tmp.resolve(LatheLayout.LATHE_DIR));
+    FileUtil.deleteDir(tmp.resolve("module"));
+    reconcileNow(false).get(TIMEOUT_S, TimeUnit.SECONDS);
+
+    assertThat(tmp.resolve(LatheLayout.LATHE_DIR)).doesNotExist();
+  }
+
   @Test
   void reconcileNow_sealedRootAndNewPermittedSubtypeChangedExternally_recompilesBothInOneBatch()
       throws Exception {

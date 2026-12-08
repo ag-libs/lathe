@@ -264,11 +264,19 @@ final class WritePass {
   // Two servers writing one module at once can read each other's half-written classes and record a
   // sound file as failed. So a pass runs under .lathe/'s write lock, taken before it scans: after
   // the other server's pass, its stamps show what it wrote as current, and this one skips it.
+  // A .lathe/ that is gone (its checkout removed by git worktree remove, or the folder deleted) is
+  // not written again: taking the lock would create it, and the pass would fill it, so the removed
+  // checkout's folder would come back and the path could not be checked out again.
   private void runLocked(final boolean eager, final CompletableFuture<List<Path>> pass) {
     try {
-      final Optional<Closeable> lock =
-          LatheLock.tryExclusive(
-              LatheLayout.writeLockFile(state.root().resolve(LatheLayout.LATHE_DIR)));
+      final Path latheDir = state.root().resolve(LatheLayout.LATHE_DIR);
+      if (Files.notExists(latheDir)) {
+        LOG.fine(() -> "[reconcile] %s skipped, it is gone".formatted(latheDir));
+        pass.complete(List.of());
+        return;
+      }
+
+      final Optional<Closeable> lock = LatheLock.tryExclusive(LatheLayout.writeLockFile(latheDir));
       // The other server's pass can run for minutes (a branch switch); trying again only as often
       // as the change scan keeps an editor's idle server from waking more while it waits. During a
       // query's grace it tries sooner, so the query waits about as long as the other pass runs.
