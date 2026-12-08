@@ -103,6 +103,12 @@ Restart the server after changing them.
 Use `LATHE_JVM_OPTS` for additional JVM options.
 [Server JVM settings](installation.md#tuning-the-server-jvm-lathe_jvm_opts)
 
+**The server exits soon after it starts, on a project with Error Prone or another javac plugin.**
+A javac plugin supports only some JDKs, and on another it fails with an error such as `NoSuchFieldError`, which stops the Lathe server.
+The project's own build fails on that JDK too, unless it runs with `-Dmaven.compiler.failOnError=false`, as the first build `lathe:personal` prints does.
+Run the build and Lathe on a JDK the plugin supports: set `LATHE_JAVA_HOME` to it, or unset it so Lathe runs on the build's JDK.
+[Choose the server JDK](installation.md#choosing-the-server-jdk-lathe_java_home)
+
 ## Lombok
 
 **A generated getter or builder is missing.**
