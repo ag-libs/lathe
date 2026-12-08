@@ -1235,6 +1235,46 @@ None yet.
 
 ---
 
+## WS-59 — On Maven, only Neovim sets a project up without changing it
+
+**Status: accepted** (2026-12-08: the release that evaluates Lathe through MCP assumes a project set up by hand, so every editor and agent user needs a way that changes nothing in the project; filed 2026-12-08)
+
+**Kind: feature**
+
+**Value: high — Size: S**
+
+**Affects: setting up a Maven project for MCP or any editor other than Neovim, without the extension in its POM or `.mvn/extensions.xml`.**
+
+Found while planning how a user new to Lathe connects Claude Code (2026-12-08).
+
+### Gap
+
+A Maven build gets Lathe without a change to the project only through `-Dmaven.ext.class.path`, which takes jars on disk: the extension and its runtime dependencies, five jars.
+Only Neovim's `:LatheInit` fetches them, through a bootstrap POM and `copy-dependencies`; anyone else has to register the extension in the project.
+Gradle and OpenJDK need nothing new: Gradle's init script resolves the plugin itself, and the OpenJDK goal runs without a project.
+
+### Fix direction
+
+A `lathe:personal` goal in `lathe-maven-plugin`, run with `-N` at the reactor root:
+it resolves `lathe-maven-extension` and its runtime dependencies through the build's own repository session, so mirrors and credentials apply, into `~/.cache/lathe/bootstrap/<version>/lib`, and prints the first build with those jars as `-Dmaven.ext.class.path`.
+The directory is the contract a client reads (`:LatheInit` uses it already); the printed command is for people.
+It fills a temporary folder renamed into place, so an interrupted fetch never looks complete, fetches a snapshot every time, and refuses a build that already registers Lathe, naming its own first build.
+The goal does not run the build: the user's `mvnw`, mvnd, profiles and settings stay theirs.
+The guides document it: `maven.md` beside the extension, `gradle.md` an init script for one project through `--init-script`, and `ai-agents.md` step 1 pointing at both and at OpenJDK.
+
+### Not covered
+
+- `:LatheInit` keeps its own fetch; switching it to the goal is a later change.
+- VS Code, a release-bundled setup script and a Claude Code plugin, which would run the same goal, are left to a later release.
+- The nohttp warning `:LatheInit` gives.
+- A Gradle init script cannot follow a mirror of the Gradle Plugin Portal; a user whose network blocks it edits the repository line of their copy.
+
+### Regression targets
+
+An invoker fixture with no Lathe in it, set up by `lathe:personal` and the printed build: `.lathe/` written, git status clean, the sync script replays the activation.
+
+---
+
 ## WS-27 — On Gradle, included builds are not covered
 
 **Status: deferred** (2026-11-15: feature freeze)
