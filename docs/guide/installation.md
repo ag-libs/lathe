@@ -6,7 +6,7 @@ The client starts the server that belongs to the project you open.
 
 | Your build | First setup |
 |---|---|
-| Maven 3.6.3+ | [Register the extension](maven.md#method-1--maven-extension-recommended), then [run the first build](maven.md#initialize). |
+| Maven 3.6.3+ | [Register the extension](maven.md#method-1--maven-extension-recommended), then [run the first build](maven.md#initialize); or [set up without changing the project](maven.md#set-up-without-changing-the-project). |
 | Gradle 8.8+ | [Apply the settings plugin or use a personal init script](gradle.md#setup), then [run the first build](gradle.md#run-the-first-build). |
 | OpenJDK | [Build the JDK and sync the checkout](openjdk.md#setup). |
 

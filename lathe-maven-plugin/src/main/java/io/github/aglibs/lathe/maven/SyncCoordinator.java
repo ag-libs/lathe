@@ -204,11 +204,7 @@ final class SyncCoordinator {
       return List.of();
     }
 
-    final var multiModuleDir = session.getRequest().getMultiModuleProjectDirectory();
-    final Path mavenProjectDir = multiModuleDir == null ? workspaceRoot : multiModuleDir.toPath();
-    return LatheRegistration.registersLathe(mavenProjectDir, session.getTopLevelProject())
-        ? List.of()
-        : activation;
+    return LatheRegistration.registersLathe(session) ? List.of() : activation;
   }
 
   private boolean isPartialReactor() {

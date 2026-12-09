@@ -22,8 +22,8 @@ Commit the registration, and every checkout and worktree of the project gets Lat
 The build installs the language server and creates the `.lathe/` workspace that your editor or coding agent uses.
 Your usual builds then keep that workspace current, and Lathe writes a `.gitignore` inside it, so git ignores it.
 
-In Neovim you can instead try Lathe without changing the build: open a Java file and run `:LatheInit`.
-It sets up only the checkout you run it in, and only `:LatheSync` refreshes it; a plain `mvn` or `gradle` run does not.
+You can instead try Lathe without changing the build: on Maven, run `mvn -N io.github.ag-libs:lathe-maven-plugin:personal` and then the first build it prints ([details](docs/guide/maven.md#set-up-without-changing-the-project)); on Gradle, pass a [personal init script](docs/guide/gradle.md#setup); in Neovim, open a Java file and run `:LatheInit`, which does either for you.
+It sets up only the checkout you run it in, and only its sync script (`.lathe/lathe-sync.sh`, or `:LatheSync` in Neovim) refreshes it; a plain `mvn` or `gradle` run does not.
 
 The first build compiles every module and records how your tests launch without running them, so the editor can run and debug them later.
 

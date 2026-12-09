@@ -24,4 +24,20 @@
       <scope>test</scope>
     </dependency>
   </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <!-- Where lathe:personal put the jars it fetched. -->
+          <systemPropertyVariables>
+            <lathe.version>@project.version@</lathe.version>
+            <lathe.cache>${lathe.cache}</lathe.cache>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
 </project>

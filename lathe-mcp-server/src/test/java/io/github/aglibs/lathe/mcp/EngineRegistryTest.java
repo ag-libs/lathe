@@ -7,6 +7,7 @@ import io.github.aglibs.lathe.core.LatheFlags;
 import io.github.aglibs.lathe.core.LatheLayout;
 import io.github.aglibs.lathe.mcp.EngineRegistry.CheckoutEngine;
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -20,6 +21,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class EngineRegistryTest {
+
+  private static final int MOVE_ATTEMPTS = 50;
+  private static final long MOVE_RETRY_MS = 100L;
 
   @TempDir private Path tmp;
   private EngineRegistry registry;
@@ -60,7 +64,7 @@ class EngineRegistryTest {
 
   // A worktree removed (git worktree remove): its engine is closed at the next call, which no
   // longer goes there, and a checkout made again at its place gets an engine of its own. Moved
-  // away rather than deleted, in one step the open engine cannot interfere with.
+  // away rather than deleted, in one step.
   @Test
   void route_lastCheckoutRemoved_engineClosedAndTheStartsCheckoutUsed() throws IOException {
     final Path main = checkout("repo");
@@ -68,7 +72,7 @@ class EngineRegistryTest {
     registry = new EngineRegistry(main);
     final CheckoutEngine removed = route(source(feature));
 
-    Files.move(feature, tmp.resolve("removed"));
+    moveAway(feature, tmp.resolve("removed"));
 
     assertThat(route(null).root()).isEqualTo(main);
     assertThatThrownBy(() -> removed.engine().modules()).isInstanceOf(RuntimeException.class);
@@ -265,6 +269,31 @@ class EngineRegistryTest {
     Files.createDirectories(dir.resolve(LatheLayout.GIT_DIR));
     Files.createDirectories(dir.resolve(LatheLayout.LATHE_DIR));
     return dir;
+  }
+
+  // The engine holds .lathe/'s write lock open during a pass, and Windows renames no folder with a
+  // file open inside: the move is tried again, as a git worktree remove would be.
+  private static void moveAway(final Path dir, final Path target) throws IOException {
+    for (int attempt = 1; ; attempt++) {
+      try {
+        Files.move(dir, target);
+        return;
+      } catch (final AccessDeniedException e) {
+        if (attempt == MOVE_ATTEMPTS) {
+          throw e;
+        }
+
+        pause();
+      }
+    }
+  }
+
+  private static void pause() {
+    try {
+      Thread.sleep(MOVE_RETRY_MS);
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
   }
 
   private static void restoreCacheRoot(final String before) {
