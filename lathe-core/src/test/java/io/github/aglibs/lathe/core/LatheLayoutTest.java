@@ -83,7 +83,8 @@ class LatheLayoutTest {
         .contains("`mvn -N io.github.ag-libs:lathe-maven-plugin:personal` and the first build")
         .contains("`mvn clean test -Dlathe.capture.only=true`")
         .contains(
-            "`io.github.ag-libs.lathe` settings plugin and run `./gradlew latheSync -Plathe.capture.only=true --continue`")
+            "run `./gradlew latheSync -Plathe.capture.only=true --continue` with `--init-script` and the personal init script from https://github.com/ag-libs/lathe/blob/main/docs/guide/gradle.md#setup, which change nothing in the project")
+        .contains("`io.github.ag-libs.lathe` settings plugin and run that build")
         .contains("`mvn io.github.ag-libs:lathe-openjdk-maven-plugin:sync`")
         .doesNotContain("lathe-sync.sh");
   }

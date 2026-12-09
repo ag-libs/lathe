@@ -162,12 +162,13 @@ public final class LatheLayout {
   // built — so this remediation covers both rather than assuming a build alone will fix it. No sync
   // script exists yet, so it names each front-end's first command instead.
   public static final String SETUP_REMEDIATION =
-      "If this project is not set up for Lathe yet: for Maven, run `%s` and the first build it prints, which change nothing in the project, or add the lathe-maven-extension and run `%s`; for Gradle, apply the `%s` settings plugin and run `%s`; for an OpenJDK checkout, run `%s %s:%s:%s`. Each generates %s."
+      "If this project is not set up for Lathe yet: for Maven, run `%s` and the first build it prints, which change nothing in the project, or add the lathe-maven-extension and run `%s`; for Gradle, run `%s` with `--init-script` and the personal init script from %s, which change nothing in the project, or apply the `%s` settings plugin and run that build; for an OpenJDK checkout, run `%s %s:%s:%s`. Each generates %s."
           .formatted(
               Maven.PERSONAL_SETUP_COMMAND,
               Maven.FIRST_BUILD_COMMAND,
-              Gradle.PLUGIN_ID,
               Gradle.FIRST_BUILD_COMMAND,
+              Gradle.SETUP_GUIDE,
+              Gradle.PLUGIN_ID,
               Maven.MVN,
               Maven.LATHE_GROUP_ID,
               Maven.OPENJDK_PLUGIN_ARTIFACT_ID,
@@ -268,6 +269,10 @@ public final class LatheLayout {
     // goes on past a test task a build fails for its skipped tests, so every one is captured.
     public static final String FIRST_BUILD_COMMAND =
         "./gradlew %s %s --continue".formatted(SYNC_TASK, CAPTURE_ONLY_ARG);
+    // Where the setup message sends a Gradle user for the personal init script: the script names
+    // the plugin's version, so it is the guide's to give, not the message's.
+    public static final String SETUP_GUIDE =
+        "https://github.com/ag-libs/lathe/blob/main/docs/guide/gradle.md#setup";
 
     private Gradle() {}
   }
