@@ -109,6 +109,7 @@ For OpenJDK, Lathe reads the output of the JDK build.
 
 The agent discovers these tools when it connects to the project’s MCP launcher.
 [Connect an agent](guide/ai-agents.md)
+One session serves every git checkout it is asked about: each call goes to the checkout of the file it names, and a call naming no file goes to the last one used; a new worktree is set up from its main checkout's `.lathe/` on its first call.
 
 | Tool | What it does |
 | --- | --- |

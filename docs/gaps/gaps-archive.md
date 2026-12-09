@@ -16909,6 +16909,72 @@ nothing (WARN) when the list is empty.
 
 # MCP / Agent Facade (resolved)
 
+## MC-87 — One MCP server answers for one worktree only — done
+
+**Status: done** (2026-12-08; accepted 2026-12-05: the first part of the next release's theme, Lathe working for agents with nothing set up by hand; deferred 2026-11-15)
+
+**Value: high — Size: L**
+
+Signal: the maintainer starts one Claude Code session in a main checkout and builds several features in sibling worktrees (`git worktree add ../repo-feature-x`) from it, daily, on Lathe and private repositories.
+
+**Kind: feature**
+
+**Affects: MCP, with several git worktrees.**
+
+Found by the comparison with [java-index](https://github.com/slgobinath/java-index) (2026-11-05), whose tools all take an optional `worktree` path and share one daemon per repository.
+
+### Gap
+
+An MCP server takes its root from the directory it starts in and keeps it for the session.
+A session started in a main checkout refuses a sibling worktree's files ("… is outside the workspace and its dependency and JDK sources"), so each worktree needs its own session and its own first build.
+A worktree nested inside the checkout (Claude Code's `.claude/worktrees/`) is worse: the main checkout's server accepts its files and answers from the main checkout's `.lathe/`.
+
+### Fix direction
+
+One MCP session serves every checkout it is asked about, in three PRs:
+
+1. **Routing.** The root comes from each call's file: the nearest `.lathe/`, never past a checkout boundary (the nearest `.git` file or directory).
+   One engine per root, created on first use.
+   `workspace_summary` and `search_symbols` take an optional `root` and otherwise use the last root used.
+   Every answer names its checkout, and sync commands are given as absolute paths, since `.lathe/lathe-sync.sh` is ambiguous across checkouts.
+   A checkout without `.lathe/` gets an answer that says so.
+2. **Seeding.** A linked worktree without `.lathe/` is seeded from its main checkout's on its first call, or when a session starts in it: `.lathe/` copied, the checkout path rewritten in its JSON files, and every generated source root (under a module's build directory) that exists in the main checkout but not in the worktree copied.
+   Seeding writes only what git ignores: `.lathe/` and generated sources under build directories.
+   The server already recompiles only sources whose content differs from what was compiled, and reports `Sync required` when a build file differs from the one synced, so neither needs new code.
+3. **Lifecycle.** An engine whose checkout's directory was removed (`git worktree remove`) closes at the next call, and a call naming no file goes back to the checkout the session started in.
+   An idle engine needs nothing new: as in the editor, it releases its module sessions and pauses its scan once no request has come for five minutes.
+
+A server shared between sessions is [WS-58](gaps.md#ws-58--every-editor-and-agent-session-starts-its-own-server), deferred until measured.
+
+A hand rehearsal on 2026-12-06 (Lathe 0.4.0) checked the seeding steps: on Helidon (355 source trees), a seeded worktree passed the MCP battery as the main checkout does (99 of 99), once the 100 generated source roots missing from it were copied; without them `verify_change` reported 170 errors.
+Seeding took under two seconds, the server found 2 stale sources of 4,053 after a source change, and the worktree's own sync left the main checkout's `.lathe/` untouched.
+
+### Not covered
+
+- A sync of named modules (`.lathe/lathe-sync.sh common/media-type`) updates their classpath but leaves `Sync required` in answers until a full sync; seen in the rehearsal, not checked on a main checkout.
+- An untracked `.mvn/extensions.xml` that registers Lathe in the main checkout is not copied, so the worktree's own sync builds without Lathe; personal mode passes the extension in the sync script instead, which seeding copies.
+- An idle engine stays open: on Helidon (Lathe 0.4.0) one held 441 MB of live heap after a reference search and 147 MB once its module sessions were released, against 52 MB just after it started; closing it would save that and cost a reload on the next call.
+- `.lathe/` records absolute paths, so seeding rewrites the checkout's path in its JSON; paths relative to the workspace root would make the copy plain and keep a moved checkout working.
+- On Windows, `git worktree remove` during a write pass fails, as the pass holds `.lathe/write.lock` open; trying again works.
+
+### Resolution
+
+One MCP session routes each call to the checkout of the file it names, with one engine per checkout and the last one used for a call that names no file (#603).
+A linked worktree without `.lathe/` is seeded from its main checkout's on its first call (#604).
+An engine whose checkout was removed closes at the next call (#605), and its write pass no longer creates the removed folder again (#608).
+Checked on Helidon in one session (sibling and nested worktrees seeded in about 0.6 s, every tool answering, a two-checkout call refused, `Sync required` for a changed POM, remove and re-add), and by an agent session in Claude Code.
+
+### Regression targets
+
+- `EngineRegistryTest`: `route_siblingCheckouts_oneEngineForEach`, `route_noPath_lastCheckoutUsedElseTheStartsCheckout`, `route_twoCheckouts_bothReturnedAndTheLastKept`, `route_parallelFirstCalls_openOneEngine`, `route_worktreeWithoutLathe_seededFromItsMainCheckout`, `route_lastCheckoutRemoved_engineClosedAndTheStartsCheckoutUsed`, `route_checkoutStillThere_engineKept`.
+- `LatheWorkspaceTest`: `rootInCheckout_siblingWorktrees_eachFindsItsOwnRoot`, `rootInCheckout_nestedWorktreeWithoutLathe_returnsEmpty`, `rootInCheckout_submodule_returnsTheEnclosingRoot`, `mainCheckout_siblingAndNestedWorktrees_returnTheMainCheckout`.
+- `WorktreeSeedTest`: `seed_newWorktree_copiesTheLatheDirWithItsPathsMoved`, `seed_generatedRootMissing_copiedButARemovedSourceRootIsNot`, `seed_mainCheckoutBeingWritten_locksAndTempFilesLeftOut`.
+- `LatheMcpToolsTest.verifyChange_filesInTwoCheckouts_refusedNamingBoth`; `McpTextTest.inCheckout_answer_endsWithTheCheckoutAndGivesTheSyncScriptsAbsolutePath`.
+- `WritePassTest.reconcileNow_latheDirectoryRemoved_writesNothingBack`.
+- The `multi-module` invoker fixture's `McpWorktreesTest`: `getDiagnostics_mainAndSiblingCheckout_eachAnsweredByItsOwn`, `workspaceSummary_root_answersForThatCheckout`, `getDiagnostics_nestedWorktreeWithoutLathe_seededFromTheMainCheckout`.
+
+---
+
 ## MC-104 — `call_hierarchy` reads a snippet for every call site, then keeps only `maxResults` of them — done
 
 **Status: done** (2026-11-28; deferred 2026-11-23: the answer was right, only the work was wasted)

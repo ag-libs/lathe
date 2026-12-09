@@ -1208,7 +1208,7 @@ None yet.
 
 ## WS-58 — Every editor and agent session starts its own server
 
-**Status: deferred** (2026-12-05: the next release serves every worktree from one MCP session first ([MC-87](#mc-87--one-mcp-server-answers-for-one-worktree-only)); a shared server follows only if daily use and the benchmark show that several sessions cost too much; filed 2026-11-28)
+**Status: deferred** (2026-12-05: the next release serves every worktree from one MCP session first ([MC-87](gaps-archive.md#mc-87--one-mcp-server-answers-for-one-worktree-only--done)); a shared server follows only if daily use and the benchmark show that several sessions cost too much; filed 2026-11-28)
 
 **Kind: feature**
 
@@ -1227,7 +1227,7 @@ The memory complaint users raise most about jdtls is one instance per root or pe
 
 One server per canonical workspace, which the editor, the MCP engine and each agent session attach to, each with its own connection and unsaved documents: Option A of [Shared Workspace Server](../potential/lathe-shared-workspace-server.md), extended to MCP sessions.
 Design review first, against the current server components; the review decides how an MCP session attaches and which session owns the server's lifetime.
-It overlaps [MC-87](#mc-87--one-mcp-server-answers-for-one-worktree-only), one MCP server per worktree.
+It overlaps [MC-87](gaps-archive.md#mc-87--one-mcp-server-answers-for-one-worktree-only--done), one MCP server per worktree.
 
 ### Regression targets
 
@@ -2165,60 +2165,6 @@ reactor dependencies already capped at ten; a smaller answer would drop the modu
 - `LibrarySourcesTest.originLabel_reactorModuleOnTheModulePath_namesTheBuildModule` (`describe_symbol`'s `source:` names a reactor module alike from every caller; fixed 2026-11-15)
 - `LatheEngineEditTest.fixImports_supertypeNestsAName_importsTheSupertypeOnly` and `fixImports_genericUse_onlyTheTypeTakingItsTypeArguments` (`fix_imports` picks the inherited nested type and the generic type; fixed 2026-11-15)
 - `TextMentionsTest.inStringLiterals_literalNamingIt_notCodeProseOrALongerWord` (a rename's text mention points at the name, in a text block on its own line; fixed 2026-11-15)
-
----
-
-## MC-87 — One MCP server answers for one worktree only
-
-**Status: accepted** (2026-12-05: the first part of the next release's theme, Lathe working for agents with nothing set up by hand; deferred 2026-11-15)
-
-**Value: high — Size: L**
-
-Signal: the maintainer starts one Claude Code session in a main checkout and builds several features in sibling worktrees (`git worktree add ../repo-feature-x`) from it, daily, on Lathe and private repositories.
-
-**Kind: feature**
-
-**Affects: MCP, with several git worktrees.**
-
-Found by the comparison with [java-index](https://github.com/slgobinath/java-index) (2026-11-05), whose tools all take an optional `worktree` path and share one daemon per repository.
-
-### Gap
-
-An MCP server takes its root from the directory it starts in and keeps it for the session.
-A session started in a main checkout refuses a sibling worktree's files ("… is outside the workspace and its dependency and JDK sources"), so each worktree needs its own session and its own first build.
-A worktree nested inside the checkout (Claude Code's `.claude/worktrees/`) is worse: the main checkout's server accepts its files and answers from the main checkout's `.lathe/`.
-
-### Fix direction
-
-One MCP session serves every checkout it is asked about, in three PRs:
-
-1. **Routing.** The root comes from each call's file: the nearest `.lathe/`, never past a checkout boundary (the nearest `.git` file or directory).
-   One engine per root, created on first use.
-   `workspace_summary` and `search_symbols` take an optional `root` and otherwise use the last root used.
-   Every answer names its checkout, and sync commands are given as absolute paths, since `.lathe/lathe-sync.sh` is ambiguous across checkouts.
-   A checkout without `.lathe/` gets an answer that says so.
-2. **Seeding.** A linked worktree without `.lathe/` is seeded from its main checkout's on its first call, or when a session starts in it: `.lathe/` copied, the checkout path rewritten in its JSON files, and every generated source root (under a module's build directory) that exists in the main checkout but not in the worktree copied.
-   Seeding writes only what git ignores: `.lathe/` and generated sources under build directories.
-   The server already recompiles only sources whose content differs from what was compiled, and reports `Sync required` when a build file differs from the one synced, so neither needs new code.
-3. **Lifecycle.** An engine whose checkout's directory was removed (`git worktree remove`) closes at the next call, and a call naming no file goes back to the checkout the session started in.
-   An idle engine needs nothing new: as in the editor, it releases its module sessions and pauses its scan once no request has come for five minutes.
-
-A server shared between sessions is [WS-58](#ws-58--every-editor-and-agent-session-starts-its-own-server), deferred until measured.
-
-A hand rehearsal on 2026-12-06 (Lathe 0.4.0) checked the seeding steps: on Helidon (355 source trees), a seeded worktree passed the MCP battery as the main checkout does (99 of 99), once the 100 generated source roots missing from it were copied; without them `verify_change` reported 170 errors.
-Seeding took under two seconds, the server found 2 stale sources of 4,053 after a source change, and the worktree's own sync left the main checkout's `.lathe/` untouched.
-
-### Not covered
-
-- A sync of named modules (`.lathe/lathe-sync.sh common/media-type`) updates their classpath but leaves `Sync required` in answers until a full sync; seen in the rehearsal, not checked on a main checkout.
-- An untracked `.mvn/extensions.xml` that registers Lathe in the main checkout is not copied, so the worktree's own sync builds without Lathe; personal mode passes the extension in the sync script instead, which seeding copies.
-- An idle engine stays open: on Helidon (Lathe 0.4.0) one held 441 MB of live heap after a reference search and 147 MB once its module sessions were released, against 52 MB just after it started; closing it would save that and cost a reload on the next call.
-- `.lathe/` records absolute paths, so seeding rewrites the checkout's path in its JSON; paths relative to the workspace root would make the copy plain and keep a moved checkout working.
-
-### Regression targets
-
-None yet.
-Each PR: unit tests in `lathe-core` and `lathe-mcp-server`, an invoker fixture with two sibling checkouts driven through `McpSession`, and the battery on Helidon from a session started in another checkout.
 
 ---
 

@@ -206,8 +206,9 @@ when cut. Items are grouped, not ordered.
 
 ### AI coding agents
 
-Accepted on 2026-12-05 as the theme of the next release: Lathe works for most Java developers who use Claude Code, with nothing set up by hand.
-First, one MCP session serves every git worktree it is asked about ([MC-87](gaps/gaps.md)); then a launcher that fetches Lathe through the project's own build, setup the agent can start, and a Claude Code plugin; then tuning from daily use and the benchmark against grep and jdtls.
+Accepted on 2026-12-05 as the theme of the next release, and narrowed on 2026-12-08: the release evaluates Lathe for agents through MCP, with Lathe installed and the MCP server configured by hand.
+One MCP session serves every git worktree it is asked about ([MC-87](gaps/gaps-archive.md)), and a project can be set up without changing it ([WS-59](gaps/gaps-archive.md)).
+Then, from daily use: a launcher that fetches Lathe through the project's own build, setup the agent can start, a Claude Code plugin, and the benchmark against grep and jdtls.
 A server shared between sessions ([WS-58](gaps/gaps.md)) waits until measurements call for it.
 
 - The scaled MCP-value benchmark run (the local pilot has run; see
