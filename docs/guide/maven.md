@@ -106,6 +106,7 @@ It fetches the Lathe extension and its dependencies through your Maven settings,
 mvn -N io.github.ag-libs:lathe-maven-plugin:personal
 ```
 
+In a project with a Maven wrapper, `./mvnw` runs it as well, with no Maven installed.
 Then run the command it prints, which on Linux or macOS looks like this:
 
 ```bash

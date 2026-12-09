@@ -57,13 +57,13 @@ Run the command from the folder containing the settings file.
 It compiles the project and starts the test JVMs to record their launches, skipping test execution.
 The `--continue` option lets Gradle capture other projects if a task rejects skipped tests.
 
-On Linux or macOS, use the project's Gradle wrapper.
+On Linux or macOS, use the project's Gradle wrapper, or `gradle` if it has none.
 
 ```sh
 ./gradlew latheSync -Plathe.capture.only=true --continue
 ```
 
-On Windows, run the wrapper from PowerShell.
+On Windows, run the wrapper from PowerShell, or `gradle` if the project has none.
 
 ```powershell
 .\gradlew.bat latheSync '-Plathe.capture.only=true' --continue
