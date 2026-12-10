@@ -132,8 +132,11 @@ public final class LatheCompiler implements Compiler {
       final ModuleConfigData moduleConfig = MavenModuleConfig.of(config);
       CompileCapture.writeParams(moduleDir, moduleConfig);
       // Maven empties its output before a full recompile, so a failed one leaves nothing to mirror:
-      // keep the last good capture and stamps, so changed sources stay stale for the server.
+      // keep the last good capture and stamps, so changed sources stay stale for the server. The
+      // extension is told, as Maven counts the module built when failOnError is off.
+      final String failed = LatheLayout.Maven.compileFailedProperty(config.getOutputLocation());
       if (!result.isSuccess()) {
+        System.setProperty(failed, Boolean.TRUE.toString());
         if (result.getCompilerMessages().isEmpty()) {
           LOG.warn(
               "[lathe] {} javac failed with no diagnostics; kept the last good capture", moduleRel);
@@ -144,6 +147,7 @@ public final class LatheCompiler implements Compiler {
         return;
       }
 
+      System.clearProperty(failed);
       CompileCapture.mirror(moduleDir, moduleConfig, List.of(), mtimesBeforeCompile);
       LOG.info(
           "[lathe] {} {} capture complete {}ms",

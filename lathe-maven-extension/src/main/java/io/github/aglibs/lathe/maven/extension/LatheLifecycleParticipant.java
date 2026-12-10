@@ -265,8 +265,9 @@ public final class LatheLifecycleParticipant extends AbstractMavenLifecycleParti
 
   // A module Maven found up to date compiled nothing, so its stamps lack what the build compiled
   // (a fresh .lathe, or one an older Lathe wrote) and a touch or a revert there reads as a change.
-  // For a module the build completed, its sources hold that content now. Best-effort, like the
-  // late outputs.
+  // For a module the build completed, its sources hold that content now. Not a tree whose compile
+  // failed in this build, which Maven counts as built when failOnError is off: its sources are not
+  // what the build compiled. Best-effort, like the late outputs.
   static void recordBuilt(final Path workspaceRoot, final List<Path> moduleBasedirs) {
     final Path latheDir = workspaceRoot.resolve(LatheLayout.LATHE_DIR);
     moduleBasedirs.forEach(
@@ -279,9 +280,14 @@ public final class LatheLifecycleParticipant extends AbstractMavenLifecycleParti
           .forEach(
               params ->
                   IOUtil.unchecked(
-                      () ->
-                          CompiledStamps.recordBuiltIfMissing(
-                              moduleDir, Json.read(params, ModuleConfigData.class))));
+                      () -> {
+                        final ModuleConfigData config = Json.read(params, ModuleConfigData.class);
+                        if (System.getProperty(
+                                LatheLayout.Maven.compileFailedProperty(config.outputDir()))
+                            == null) {
+                          CompiledStamps.recordBuiltIfMissing(moduleDir, config);
+                        }
+                      }));
     } catch (final IOException | RuntimeException e) {
       LOG.debug("[stamps] built content not recorded under {}", moduleDir, e);
     }

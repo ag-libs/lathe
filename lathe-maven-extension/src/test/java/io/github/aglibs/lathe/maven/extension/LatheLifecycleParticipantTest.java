@@ -364,6 +364,25 @@ class LatheLifecycleParticipantTest {
     assertThat(root.resolve(LatheLayout.LATHE_DIR).resolve("docs")).doesNotExist();
   }
 
+  // A personal setup builds with failOnError off, so Maven counts a module whose compile failed as
+  // built: the shim marked the failure, and its sources, never compiled, get no built record.
+  @Test
+  void recordBuilt_compileFailedInThisBuild_noBuiltRecord(@TempDir final Path root)
+      throws IOException {
+    final Path foo = Path.of("com", "example", "Foo.java");
+    final Path appDir = moduleWithSource(root, "app", foo);
+    final String failed =
+        LatheLayout.Maven.compileFailedProperty(root.resolve("app/target/classes").toString());
+    System.setProperty(failed, Boolean.TRUE.toString());
+    try {
+      LatheLifecycleParticipant.recordBuilt(root, List.of(root.resolve("app")));
+    } finally {
+      System.clearProperty(failed);
+    }
+
+    assertThat(CompiledStamps.loadBuilt(appDir, LatheLayout.CLASSES_DIR)).isEmpty();
+  }
+
   private static Path moduleWithSource(final Path root, final String module, final Path source)
       throws IOException {
     final Path sourceRoot = root.resolve(module).resolve("src/main/java");

@@ -73,6 +73,35 @@ final class LatheCompilerSyncOutputTest {
                     100L, ContentFingerprint.of("x".getBytes(StandardCharsets.UTF_8)))));
   }
 
+  // With failOnError off Maven counts the module built: a failed compile tells the extension, which
+  // must not record its sources as compiled, and a good one takes that back.
+  @Test
+  void syncOutput_failedThenGoodCompile_marksTheOutputFailedThenClearsIt() throws Exception {
+    final var module = module();
+    final String failedProperty =
+        LatheLayout.Maven.compileFailedProperty(module.config().getOutputLocation());
+    try {
+      LatheCompiler.syncOutput(
+          module.config(),
+          module.latheDir(),
+          Path.of("module-a"),
+          new CompilerResult(
+              false, List.of(new CompilerMessage("broken", CompilerMessage.Kind.ERROR))),
+          Map.of());
+      assertThat(System.getProperty(failedProperty)).as("after the failure").isNotNull();
+
+      LatheCompiler.syncOutput(
+          module.config(),
+          module.latheDir(),
+          Path.of("module-a"),
+          new CompilerResult(true, List.of()),
+          Map.of());
+      assertThat(System.getProperty(failedProperty)).as("after a good compile").isNull();
+    } finally {
+      System.clearProperty(failedProperty);
+    }
+  }
+
   // A module whose last good compile is mirrored (Old.class, OldGen.java, a stamp for Foo.java at
   // mtime 1), and whose source Foo.java has since changed (mtime 100). Maven's output starts empty.
   private Module module() throws Exception {

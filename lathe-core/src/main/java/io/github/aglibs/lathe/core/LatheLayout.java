@@ -254,6 +254,15 @@ public final class LatheLayout {
       return BUILD_DIR_PROPERTY_PREFIX + FileUtil.absolute(outputDirectory);
     }
 
+    // Set by the shim when a compile into the output directory failed in this build, for the
+    // extension: with -Dmaven.compiler.failOnError=false (a personal setup's builds) Maven still
+    // counts the module built, but its sources are not what the build compiled.
+    private static final String COMPILE_FAILED_PROPERTY_PREFIX = "lathe.compileFailed:";
+
+    public static String compileFailedProperty(final String outputDirectory) {
+      return COMPILE_FAILED_PROPERTY_PREFIX + FileUtil.absolute(outputDirectory);
+    }
+
     private Maven() {}
   }
 
