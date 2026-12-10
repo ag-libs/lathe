@@ -528,7 +528,19 @@ final class ChangeVerifier {
   // What an MCP answer cannot vouch for after its pass: files whose write failed and that are
   // unchanged since (fixed in code, retried on their next edit), and what only a sync can fix.
   LatheNotes notes(final List<Path> files, final boolean buildFilesPending) {
-    final List<String> notCompiled = stillFailing().map(this::failedLine).sorted().toList();
+    final Map<ModuleSourceConfig, Boolean> neverCompiled = new HashMap<>();
+    final List<String> changeFailures = new ArrayList<>();
+    final List<Path> sinceSync = new ArrayList<>();
+    for (final Map.Entry<Path, WritePass.FailedWrite> entry : stillFailing().toList()) {
+      if (failingSinceSync(entry.getKey(), neverCompiled)) {
+        sinceSync.add(entry.getKey());
+      } else {
+        changeFailures.add(failedLine(entry));
+      }
+    }
+
+    final List<String> notCompiled =
+        Stream.concat(changeFailures.stream().sorted(), sinceSyncLines(sinceSync)).toList();
     final Stream<String> pendingBuildFiles =
         buildFilesPending
             ? Stream.of("build files changed — run `%s`".formatted(LatheLayout.SYNC_SCRIPT_COMMAND))
@@ -713,6 +725,67 @@ final class ChangeVerifier {
     return "%s:%s".formatted(state.root().relativize(entry.getKey()), entry.getValue().error());
   }
 
+  // A file the build fails too, so no change of the agent's: it still fails to compile, in a tree
+  // that neither the build nor Lathe has ever compiled a file of (a test module that needs the
+  // packaged jar, say), and it is older than the last sync, which wrote its tree's params. An edit
+  // makes it a change again. A tree with any compiled file is checked file by file, as before. The
+  // OpenJDK build records no classes, so there every failure counts.
+  private boolean failingSinceSync(
+      final Path file, final Map<ModuleSourceConfig, Boolean> neverCompiled) {
+    final Optional<ModuleSourceConfig> config = state.registry().moduleSourceFor(file);
+    if (config.isEmpty()
+        || config.get().sourceRootOf(file).isEmpty()
+        || config.get().externalOutput()
+        || !writePass.failedCompiles().containsKey(file)
+        || Files.notExists(file)) {
+      return false;
+    }
+
+    final ModuleSourceConfig tree = config.get();
+    if (!neverCompiled.computeIfAbsent(tree, ChangeVerifier::neverCompiled)) {
+      return false;
+    }
+
+    final Path params = tree.moduleDir().resolve(LatheLayout.paramsFileName(tree.sourceTree()));
+    return Files.exists(params) && WritePass.mtimeMillis(file) < WritePass.mtimeMillis(params);
+  }
+
+  private List<Path> withoutSinceSync(
+      final List<Path> files, final Map<ModuleSourceConfig, Boolean> neverCompiled) {
+    final List<Path> kept = new ArrayList<>();
+    for (final Path file : files) {
+      if (!failingSinceSync(file, neverCompiled)) {
+        kept.add(file);
+      }
+    }
+
+    return List.copyOf(kept);
+  }
+
+  private static boolean neverCompiled(final ModuleSourceConfig tree) {
+    return CompiledStamps.loadBuilt(tree.moduleDir(), tree.sourceTree()).isEmpty()
+        && CompiledStamps.load(tree.moduleDir(), tree.sourceTree()).isEmpty();
+  }
+
+  // The files failing since the last sync, one line for each source tree, so a module the build
+  // cannot compile is named once rather than file by file.
+  private Stream<String> sinceSyncLines(final List<Path> files) {
+    final Map<String, Long> byTree =
+        files.stream()
+            .map(state.registry()::moduleSourceFor)
+            .flatMap(Optional::stream)
+            .collect(
+                Collectors.groupingBy(
+                    tree -> "%s (%s)".formatted(state.layout().moduleRel(tree), tree.sourceTree()),
+                    TreeMap::new,
+                    Collectors.counting()));
+    return byTree.entrySet().stream()
+        .map(
+            tree ->
+                "%s: %d file(s) the build does not compile either, unchanged since the last sync; not checked"
+                    .formatted(tree.getKey(), tree.getValue()));
+  }
+
   // A module compiles it, or it is among a dependency's or the JDK's extracted sources.
   boolean routed(final Path file) {
     final CompilerRoute route = router.routeCompiler(LatheUri.fromPath(file));
@@ -798,12 +871,18 @@ final class ChangeVerifier {
       return new VerifyPlan(outcome, List.of(), Map.of(), List.of(), 0, Map.of(), List.of());
     }
 
+    // A file the build fails too is no change of the agent's: the startup pass and every later one
+    // fail it again, so without this every check reported it.
+    final Map<ModuleSourceConfig, Boolean> neverCompiled = new HashMap<>();
     final List<Path> touched =
         files.isEmpty()
-            ? Stream.of(outcome.reacted(), writePass.takeWrittenSinceVerify(), changedSinceBuild())
-                .flatMap(List::stream)
-                .distinct()
-                .toList()
+            ? withoutSinceSync(
+                Stream.of(
+                        outcome.reacted(), writePass.takeWrittenSinceVerify(), changedSinceBuild())
+                    .flatMap(List::stream)
+                    .distinct()
+                    .toList(),
+                neverCompiled)
             : files;
     final List<Path> changed = differingFromBuild(touched);
     final List<Path> leftCallers = files.isEmpty() ? stillLeftByRename() : List.of();
@@ -812,10 +891,17 @@ final class ChangeVerifier {
     }
 
     final Map<Path, List<Path>> referrers = referrersOf(changed, moduleDir -> true);
+    // A caller the build fails too is not checked: its errors are the build's, and a new one the
+    // change adds there cannot be told from them (the notes name the tree as not checked).
+    final Map<Path, List<Path>> checkedReferrers = new HashMap<>();
+    for (final Map.Entry<Path, List<Path>> entry : referrers.entrySet()) {
+      checkedReferrers.put(entry.getKey(), withoutSinceSync(entry.getValue(), neverCompiled));
+    }
+
     return new VerifyPlan(
         outcome,
         changed,
-        verifyTargetsByModule(changed, referrers, leftCallers),
+        verifyTargetsByModule(changed, Map.copyOf(checkedReferrers), leftCallers),
         downstreamModuleRels(changed, referrers),
         reactorModuleCount(),
         failedWrites(changed),

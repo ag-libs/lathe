@@ -538,6 +538,106 @@ class LatheEngineVerifyTest extends LatheEngineTestBase {
     assertThat(engine.verifyChange(List.of()).perModule()).as("restored").isEmpty();
   }
 
+  // A module the build cannot compile either (a test module that needs the packaged jar, say) is no
+  // change of the agent's: verify_change leaves it out and the notes name it once, until a file of
+  // it is edited after the sync, which is checked and reported as any change is.
+  @Test
+  void verifyChange_moduleTheBuildFailsToo_leftOutAndNamedOnce_untilEdited() throws Exception {
+    final Path sourceRoot = tmp.resolve("broken/src/main/java");
+    TestCompiler.writeModuleParams(tmp, "broken", sourceRoot, null);
+    final long synced =
+        Files.getLastModifiedTime(
+                tmp.resolve(LatheLayout.LATHE_DIR)
+                    .resolve("broken")
+                    .resolve(LatheLayout.paramsFileName("classes")))
+            .toMillis();
+    final Path first =
+        TestCompiler.writeAt(
+            sourceRoot.resolve("com/example/First.java"),
+            "package com.example; class First { Missing m; }",
+            synced - 60_000L);
+    TestCompiler.writeAt(
+        sourceRoot.resolve("com/example/Second.java"),
+        "package com.example; class Second { Missing m; }",
+        synced - 60_000L);
+    engine = new LatheEngine(tmp);
+
+    assertThat(engine.verifyChange(List.of()).perModule()).as("the build's failure").isEmpty();
+    assertThat(engine.notes(List.of()).notCompiled())
+        .containsExactly(
+            "broken (classes): 2 file(s) the build does not compile either, unchanged since the last sync; not checked");
+
+    TestCompiler.writeAt(
+        first, "package com.example; class First { AlsoMissing m; }", synced + 60_000L);
+    assertThat(engine.verifyChange(List.of()).perModule())
+        .singleElement()
+        .satisfies(
+            module ->
+                assertThat(module.diagnostics())
+                    .anyMatch(d -> d.message().contains("AlsoMissing")));
+    assertThat(engine.notes(List.of()).notCompiled())
+        .hasSize(2)
+        .anyMatch(line -> line.startsWith("broken (classes): 1 file(s)"))
+        .anyMatch(
+            line ->
+                line.startsWith(
+                    "%s:".formatted(Path.of("broken/src/main/java/com/example/First.java"))));
+  }
+
+  // A caller of the change in a module the build fails too is not checked: its errors are the
+  // build's, so only the caller the change breaks is reported.
+  @Test
+  void verifyChange_callerTheBuildFailsToo_onlyTheCallerTheChangeBreaksReported() throws Exception {
+    final Path api = apiReactor(List.of("app"), List.of());
+    final Path sourceRoot = tmp.resolve("broken/src/main/java");
+    TestCompiler.writeModuleParams(
+        tmp, "broken", sourceRoot, null, List.of(tmp.resolve("api/target/classes")));
+    final long synced =
+        Files.getLastModifiedTime(
+                tmp.resolve(LatheLayout.LATHE_DIR)
+                    .resolve("broken")
+                    .resolve(LatheLayout.paramsFileName("classes")))
+            .toMillis();
+    TestCompiler.writeAt(
+        sourceRoot.resolve("com/example/broken/Use.java"),
+        "package com.example.broken;\n"
+            + "class Use { int u() { return new com.example.api.Api().a(); } Missing m; }\n",
+        synced - 60_000L);
+    engine = new LatheEngine(tmp);
+
+    TestCompiler.writeAt(api, API_SOURCE.replace("a()", "b()"), synced + 60_000L);
+
+    assertThat(engine.verifyChange(List.of()).perModule())
+        .extracting(LatheModuleDiagnostics::module)
+        .containsExactly("app");
+  }
+
+  // A broken file older than the sync in a module the build compiles is not the build's failure: a
+  // file the agent added there in an earlier session, say. It is reported as any change is.
+  @Test
+  void verifyChange_oldBrokenFileInAModuleTheBuildCompiles_reported() throws Exception {
+    apiReactor(List.of("app"), List.of());
+    final long synced =
+        Files.getLastModifiedTime(
+                tmp.resolve(LatheLayout.LATHE_DIR)
+                    .resolve("app")
+                    .resolve(LatheLayout.paramsFileName("classes")))
+            .toMillis();
+    TestCompiler.writeAt(
+        tmp.resolve("app/src/main/java/com/example/app/Added.java"),
+        "package com.example.app;\nclass Added { Missing m; }\n",
+        synced - 60_000L);
+    engine = new LatheEngine(tmp);
+
+    assertThat(engine.verifyChange(List.of()).perModule())
+        .singleElement()
+        .satisfies(
+            module -> {
+              assertThat(module.module()).isEqualTo("app");
+              assertThat(module.diagnostics()).anyMatch(d -> d.message().contains("Missing"));
+            });
+  }
+
   @Test
   void verifyChange_noExternalChange_reportsNoDiagnostics() throws Exception {
     final GreetFixture fx = greetFixture();

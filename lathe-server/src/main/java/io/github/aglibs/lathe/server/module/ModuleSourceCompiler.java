@@ -178,8 +178,8 @@ public final class ModuleSourceCompiler implements JavaSourceCompiler, AutoClose
               .filter(diagnostic -> uriByTempFile.containsKey(sourcePathOf(diagnostic)))
               .collect(
                   Collectors.groupingBy(diagnostic -> uriByTempFile.get(sourcePathOf(diagnostic))));
-      // An error with no source (-Werror's "warnings found") fails the whole task: javac wrote no
-      // class, so every source carries it, or the batch would look clean.
+      // An error of no source file (-Werror's "warnings found", a bad class in a jar) fails the
+      // whole task: javac wrote no class, so every source carries it, or the batch looks clean.
       final List<Diagnostic<? extends JavaFileObject>> taskErrors =
           result.diagnostics().stream().filter(ModuleSourceCompiler::isTaskError).toList();
       return new BatchWrite(
@@ -286,13 +286,18 @@ public final class ModuleSourceCompiler implements JavaSourceCompiler, AutoClose
   }
 
   private static boolean isTaskError(final Diagnostic<? extends JavaFileObject> diagnostic) {
-    return diagnostic.getSource() == null && diagnostic.getKind() == Diagnostic.Kind.ERROR;
+    return diagnostic.getKind() == Diagnostic.Kind.ERROR && sourcePathOf(diagnostic) == null;
   }
 
+  // javac can report on a class file in a jar: that has no source file, so no source path,
+  // rather than a request that fails.
   private static Path sourcePathOf(final Diagnostic<? extends JavaFileObject> diagnostic) {
-    return diagnostic.getSource() == null
-        ? null
-        : Path.of(diagnostic.getSource().toUri()).normalize();
+    if (diagnostic.getSource() == null) {
+      return null;
+    }
+
+    final String uri = diagnostic.getSource().toUri().toString();
+    return LatheUri.isFileUri(uri) ? Path.of(diagnostic.getSource().toUri()).normalize() : null;
   }
 
   // Write each source to a temp file, keyed by normalized temp path -> original uri, so callers can
