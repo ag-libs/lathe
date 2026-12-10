@@ -46,7 +46,7 @@
     "@types/vscode": "1.84.0",
     "@vscode/vsce": "4.1.1",
     "esbuild": "0.28.2",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "typescript": "5.9.3"
   }
 }
