@@ -8,7 +8,9 @@ import io.github.aglibs.lathe.core.schema.ModuleConfigData;
 import io.github.aglibs.lathe.install.CompileCapture;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.codehaus.plexus.compiler.CompilerConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -159,6 +161,43 @@ class MavenModuleConfigTest {
             latheModuleDir.resolve(LatheLayout.paramsFileName("classes")), ModuleConfigData.class);
     assertThat(result.compilerArgs())
         .containsExactly("--module-version", "27.0.0-SNAPSHOT", "-Werror");
+  }
+
+  // The compile's excludes are the tree's: Gson leaves module-info.java to ModiTect. Its includes
+  // are not kept, as a second execution's would narrow the whole tree.
+  @Test
+  void of_excludes_recordedSortedAndIncludesLeftOut() {
+    final var config = new CompilerConfiguration();
+    config.setOutputLocation(tmp.resolve("target/classes").toString());
+    config.setIncludes(Set.of("module-info.java"));
+    config.setExcludes(Set.of("module-info.java", "com/example/Legacy.java"));
+
+    final ModuleConfigData filtered = MavenModuleConfig.of(config);
+
+    assertThat(filtered.excludes()).containsExactly("com/example/Legacy.java", "module-info.java");
+  }
+
+  // Gson's test module excludes ${excludeTestCompilation}, an empty property: Maven passes a null
+  // pattern, which excludes nothing and must not fail the compile.
+  @Test
+  void of_nullAndBlankExcludes_droppedNotFailing() {
+    final var config = new CompilerConfiguration();
+    config.setOutputLocation(tmp.resolve("target/classes").toString());
+    final Set<String> excludes = new HashSet<>();
+    excludes.add(null);
+    excludes.add(" ");
+    excludes.add("module-info.java");
+    config.setExcludes(excludes);
+
+    assertThat(MavenModuleConfig.of(config).excludes()).containsExactly("module-info.java");
+  }
+
+  @Test
+  void of_noExcludes_recordsNone() {
+    final var config = new CompilerConfiguration();
+    config.setOutputLocation(tmp.resolve("target/classes").toString());
+
+    assertThat(MavenModuleConfig.of(config).excludes()).isEmpty();
   }
 
   // Without a release, Maven passes javac its source and target beside the custom args, and

@@ -45,7 +45,9 @@ record TreeState(
         config.sourceRoots().stream()
             .collect(
                 Collectors.toMap(
-                    root -> root, TreeState::javaSourceMtimes, (first, ignored) -> first));
+                    root -> root,
+                    root -> javaSourceMtimes(root, config),
+                    (first, ignored) -> first));
     final Map<Path, SourceStamp> stamps =
         CompiledStamps.load(config.moduleDir(), config.sourceTree());
     return new TreeState(config, sourcesByRoot, stamps, touched(sourcesByRoot, stamps));
@@ -105,9 +107,12 @@ record TreeState(
     }
   }
 
-  // Stamped sources no longer on disk: their classes are left in the mirror.
+  // Stamped sources no longer on disk: their classes are left in the mirror. A file the compile's
+  // excludes leave out is no orphan: the build stamps every file under the roots, and its classes,
+  // as module-info.class from another plugin, stay where the build put them.
   Set<Path> orphans() {
     return stamps.keySet().stream()
+        .filter(rel -> config.sourceFilter().accepts(rel))
         .filter(
             rel ->
                 sourcesByRoot.entrySet().stream()
@@ -115,9 +120,13 @@ record TreeState(
         .collect(Collectors.toUnmodifiableSet());
   }
 
-  private static Map<Path, Long> javaSourceMtimes(final Path root) {
+  // The tree's sources under root: the Java files its compile takes, not those its filter leaves
+  // out.
+  private static Map<Path, Long> javaSourceMtimes(
+      final Path root, final ModuleSourceConfig config) {
     try {
-      return ServerFiles.fileMtimes(root, FileUtil::isJavaFile);
+      return ServerFiles.fileMtimes(
+          root, file -> FileUtil.isJavaFile(file) && !config.leavesOut(file));
     } catch (final IOException e) {
       LOG.log(Level.WARNING, e, () -> "[watcher] source scan failed under %s".formatted(root));
       return Map.of();

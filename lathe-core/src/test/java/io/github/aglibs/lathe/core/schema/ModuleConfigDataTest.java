@@ -3,6 +3,7 @@ package io.github.aglibs.lathe.core.schema;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.aglibs.lathe.core.Json;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -52,6 +53,16 @@ class ModuleConfigDataTest {
     return new ModuleConfigData(
         tree, "/out", null, List.of(), List.of(), List.of(), List.of(), null, null, false, false,
         null, null, null, false, testCode, null);
+  }
+
+  // Params written before the excludes existed read as excluding nothing: every Java file.
+  @Test
+  void read_paramsWithoutExcludes_excludeNothing() {
+    final ModuleConfigData data =
+        Json.fromJson(
+            "{\"sourceTree\":\"classes\",\"outputDir\":\"/out\"}", ModuleConfigData.class);
+
+    assertThat(data.excludes()).isEmpty();
   }
 
   @Test

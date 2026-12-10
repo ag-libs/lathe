@@ -401,6 +401,34 @@ class LatheCaptureTaskFunctionalTest {
     assertThat(app.compilerArgs()).doesNotContain("--module-path");
   }
 
+  // A source set that leaves files out of its compile: its filter is the tree's, as Maven's
+  // <excludes> are, so the server neither compiles nor indexes what the build does not.
+  @Test
+  void capture_sourceSetExcludesAFile_recordsTheFilter() throws Exception {
+    final var fixture =
+        new GradleFixture(dir)
+            .file(
+                "settings.gradle",
+                "%sinclude(\"app\")\n%s".formatted(SETTINGS, GradleFixture.latheRepositories()))
+            .file(
+                "app/build.gradle",
+                """
+                plugins { id 'java' }
+                sourceSets { main { java { exclude 'com/example/app/Legacy.java' } } }
+                """)
+            .file(
+                "app/src/main/java/com/example/app/App.java",
+                "package com.example.app; class App {}\n")
+            .file(
+                "app/src/main/java/com/example/app/Legacy.java",
+                "package com.example.app; class Legacy { Missing m; }\n");
+
+    fixture.runner(":app:classes").build();
+
+    final var app = params("app", LatheLayout.CLASSES_DIR);
+    assertThat(app.excludes()).containsExactly("com/example/app/Legacy.java");
+  }
+
   // A build that runs its tests in another directory than the project's, as Lucene's runs them in
   // build/tests-cwd: the launch is still the module's, and replays in that directory.
   @Test

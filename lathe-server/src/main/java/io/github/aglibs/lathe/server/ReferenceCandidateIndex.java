@@ -8,6 +8,7 @@ import io.github.aglibs.lathe.server.module.ModuleSourceConfig;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -58,19 +59,19 @@ final class ReferenceCandidateIndex {
                 .filter(ModuleSourceConfig::isTestTree)
                 .flatMap(config -> config.searchRoots().stream())
                 .collect(Collectors.toUnmodifiableSet()));
-    allConfigs.stream()
-        .flatMap(
-            config ->
-                config.searchRoots().stream()
-                    .map(root -> Map.entry(root, !config.isGenerated(root))))
-        .filter(root -> Files.isDirectory(root.getKey()))
-        .collect(
-            Collectors.toMap(
-                Map.Entry::getKey,
-                Map.Entry::getValue,
-                (first, ignored) -> first,
-                LinkedHashMap::new))
-        .forEach(index::indexRoot);
+    // Each root once, with every tree that lists it: a file is left out only when all their
+    // compiles exclude it. Synced as its first tree reads it.
+    final Map<Path, List<ModuleSourceConfig>> treesByRoot = new LinkedHashMap<>();
+    for (final ModuleSourceConfig config : allConfigs) {
+      for (final Path root : config.searchRoots()) {
+        if (Files.isDirectory(root)) {
+          treesByRoot.computeIfAbsent(root, key -> new ArrayList<>()).add(config);
+        }
+      }
+    }
+
+    treesByRoot.forEach(
+        (root, trees) -> index.indexRoot(root, !trees.get(0).isGenerated(root), trees));
     LOG.fine(
         () ->
             "[candidate-index] built: %d file(s), %d token(s) %dms"
@@ -152,9 +153,15 @@ final class ReferenceCandidateIndex {
     return tokenToUris.getOrDefault(token, Set.of());
   }
 
-  private void indexRoot(final Path root, final boolean synced) {
+  private void indexRoot(
+      final Path root, final boolean synced, final List<ModuleSourceConfig> trees) {
     try {
-      final List<Path> files = FileUtil.walkFiles(root, FileUtil::isJavaFile);
+      final List<Path> files =
+          FileUtil.walkFiles(
+              root,
+              file ->
+                  FileUtil.isJavaFile(file)
+                      && trees.stream().anyMatch(tree -> !tree.leavesOut(file)));
       files.forEach(this::indexFromDisk);
       if (!synced) {
         files.forEach(diskMtimes::remove);

@@ -511,6 +511,42 @@ public final class TestCompiler {
         manifestFile);
   }
 
+  // Gives a tree its compile's own excludes, as the capture records Maven's <excludes>.
+  public static void recordExcludes(
+      final Path workspaceRoot,
+      final String moduleName,
+      final String sourceTree,
+      final List<String> excludes)
+      throws IOException {
+    final Path paramsFile =
+        workspaceRoot
+            .resolve(LatheLayout.LATHE_DIR)
+            .resolve(moduleName)
+            .resolve(LatheLayout.paramsFileName(sourceTree));
+    final ModuleConfigData params = Json.read(paramsFile, ModuleConfigData.class);
+    Json.write(
+        new ModuleConfigData(
+            params.sourceTree(),
+            params.outputDir(),
+            params.generatedSourcesDir(),
+            params.sourceRoots(),
+            params.classpath(),
+            params.modulepath(),
+            params.processorPath(),
+            params.release(),
+            params.encoding(),
+            params.parameters(),
+            params.enablePreview(),
+            params.proc(),
+            params.compilerArgs(),
+            params.analysisMode(),
+            params.externalOutput(),
+            params.testCode(),
+            params.buildDir(),
+            excludes),
+        paramsFile);
+  }
+
   public static void writeModuleParams(
       final Path workspaceRoot,
       final String moduleName,

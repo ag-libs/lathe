@@ -104,6 +104,11 @@ public abstract class LatheCaptureTask extends DefaultTask {
   @Input
   public abstract ListProperty<String> getCompilerArgs();
 
+  // The source set's own excludes (`java { exclude ... }`), as Ant patterns relative to a source
+  // root: a file they match is no source of the tree, as on Maven.
+  @Input
+  public abstract ListProperty<String> getExcludes();
+
   @Input
   @Optional
   public abstract Property<String> getRelease();
@@ -259,7 +264,8 @@ public abstract class LatheCaptureTask extends DefaultTask {
         AnalysisMode.CLASSPATH,
         false,
         getTestCode().get(),
-        getBuildDir().get().getAsFile().getPath());
+        getBuildDir().get().getAsFile().getPath(),
+        getExcludes().get().stream().sorted().toList());
   }
 
   // The task's entries keep their place ahead of the arguments', as javac searches the classpath in

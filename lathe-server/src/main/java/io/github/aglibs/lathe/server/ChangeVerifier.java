@@ -305,9 +305,14 @@ final class ChangeVerifier {
     final Optional<Path> moduleDir = moduleDirOf(descriptor);
     return state.registry().allConfigs().stream()
         .filter(config -> moduleDir.filter(config.moduleDir()::equals).isPresent())
-        .flatMap(config -> config.searchRoots().stream())
         .flatMap(
-            root -> IOUtil.unchecked(() -> FileUtil.walkFiles(root, FileUtil::isJavaFile)).stream())
+            config ->
+                config.searchRoots().stream()
+                    .flatMap(
+                        root ->
+                            IOUtil.unchecked(() -> FileUtil.walkFiles(root, FileUtil::isJavaFile))
+                                .stream())
+                    .filter(file -> !config.leavesOut(file)))
         .toList();
   }
 
@@ -818,6 +823,12 @@ final class ChangeVerifier {
 
     if (Files.notExists(file)) {
       return "%s does not exist, and the last build did not compile it".formatted(relative);
+    }
+
+    if (state.registry().leavingOut(file).isPresent()
+        && router.routeCompiler(LatheUri.fromPath(file))
+            instanceof final CompilerRoute.Missing leftOut) {
+      return "%s: %s".formatted(relative, leftOut.message());
     }
 
     final Optional<Path> mirror =

@@ -638,6 +638,57 @@ class LatheEngineVerifyTest extends LatheEngineTestBase {
             });
   }
 
+  // A file the build's compile leaves out (Gson's module-info.java, which ModiTect compiles) is no
+  // source of its tree: Lathe neither compiles it nor checks it as a caller, and says why when
+  // asked about it.
+  @Test
+  void verifyChange_fileTheCompileExcludes_neitherCompiledNorChecked() throws Exception {
+    final Path api = apiReactor(List.of("app"), List.of());
+    final Path legacy =
+        TestCompiler.writeAt(
+            api.resolveSibling("Legacy.java"),
+            "package com.example.api;\nclass Legacy { int x = new Api().a(); Missing m; }\n",
+            1_000L);
+    TestCompiler.recordExcludes(tmp, "api", LatheLayout.CLASSES_DIR, List.of("**/Legacy.java"));
+    engine = new LatheEngine(tmp);
+
+    TestCompiler.writeAt(api, API_SOURCE.replace("a()", "b()"), 10_000L);
+
+    assertThat(engine.verifyChange(List.of()).perModule())
+        .extracting(LatheModuleDiagnostics::module)
+        .containsExactly("app");
+    assertThat(engine.notes(List.of()).notCompiled()).as("never compiled").isEmpty();
+    assertThat(engine.notes(List.of(legacy)).notChecked())
+        .singleElement()
+        .asString()
+        .contains("leaves this file out of api's compile");
+  }
+
+  // The build stamps every file under its roots, the excluded too, and their classes come from
+  // elsewhere (module-info.class from ModiTect): the write pass must not take an excluded file's
+  // stamp for a deleted source and remove its class.
+  @Test
+  void writePass_excludedFileTheBuildStamped_itsClassKept() throws Exception {
+    final Path api = apiReactor(List.of(), List.of());
+    TestCompiler.writeMirroredModule(
+        tmp,
+        "api",
+        Map.of(
+            "com/example/api/Api.java",
+            API_SOURCE,
+            "com/example/api/Legacy.java",
+            "package com.example.api;\nclass Legacy {}\n"),
+        List.of(),
+        1_000L);
+    TestCompiler.recordExcludes(tmp, "api", LatheLayout.CLASSES_DIR, List.of("**/Legacy.java"));
+    engine = new LatheEngine(tmp);
+
+    TestCompiler.writeAt(api, API_SOURCE.replace("a()", "b()"), 10_000L);
+    engine.verifyChange(List.of());
+
+    assertThat(tmp.resolve(".lathe/api/classes/com/example/api/Legacy.class")).isRegularFile();
+  }
+
   @Test
   void verifyChange_noExternalChange_reportsNoDiagnostics() throws Exception {
     final GreetFixture fx = greetFixture();

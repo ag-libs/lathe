@@ -177,7 +177,14 @@ public final class WorkspaceModuleRegistry implements AutoCloseable {
 
   private static boolean holds(final ModuleSourceConfig module, final Path filePath) {
     return module.sourceRoots().stream().anyMatch(filePath::startsWith)
+            && !module.leavesOut(filePath)
         || filePath.startsWith(module.generatedSourcesDir());
+  }
+
+  // The tree whose roots hold the file but whose compile leaves it out (its own <excludes>): the
+  // build never compiles it, so neither does Lathe.
+  public Optional<ModuleSourceConfig> leavingOut(final Path filePath) {
+    return moduleSources.stream().filter(module -> module.leavesOut(filePath)).findFirst();
   }
 
   // The worker of the module whose sources hold the file.

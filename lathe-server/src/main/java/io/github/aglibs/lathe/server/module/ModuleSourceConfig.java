@@ -40,7 +40,9 @@ public record ModuleSourceConfig(
     // Maps sibling modules' build outputs on the paths above to their .lathe/ mirrors.
     ReactorRewrite reactorRewrite,
     // The build tool's output directory, when the capture recorded it.
-    Path buildDir) {
+    Path buildDir,
+    // The compile's own source filter: a file under a root it leaves out is no source of the tree.
+    SourceFilter sourceFilter) {
 
   public ModuleSourceConfig {
     // Older maven-compiler-plugin versions list their processor output among the source locations;
@@ -59,8 +61,53 @@ public record ModuleSourceConfig(
     compilerArgs = compilerArgs != null ? List.copyOf(compilerArgs) : List.of();
     analysisMode = analysisMode != null ? analysisMode : AnalysisMode.CLASSPATH;
     reactorRewrite = reactorRewrite != null ? reactorRewrite : ReactorRewrite.none();
+    sourceFilter = sourceFilter != null ? sourceFilter : SourceFilter.NONE;
     testCode =
         Objects.requireNonNullElse(testCode, LatheLayout.TEST_CLASSES_DIR.equals(sourceTree));
+  }
+
+  // A tree with no source filter of its own: every Java file under its roots.
+  public ModuleSourceConfig(
+      final Path moduleDir,
+      final String sourceTree,
+      final Path outputDir,
+      final Path originalGenSourcesDir,
+      final List<Path> sourceRoots,
+      final List<Path> classpath,
+      final List<Path> modulepath,
+      final List<Path> processorPath,
+      final String release,
+      final String encoding,
+      final boolean parameters,
+      final boolean enablePreview,
+      final String proc,
+      final List<String> compilerArgs,
+      final AnalysisMode analysisMode,
+      final boolean externalOutput,
+      final Boolean testCode,
+      final ReactorRewrite reactorRewrite,
+      final Path buildDir) {
+    this(
+        moduleDir,
+        sourceTree,
+        outputDir,
+        originalGenSourcesDir,
+        sourceRoots,
+        classpath,
+        modulepath,
+        processorPath,
+        release,
+        encoding,
+        parameters,
+        enablePreview,
+        proc,
+        compilerArgs,
+        analysisMode,
+        externalOutput,
+        testCode,
+        reactorRewrite,
+        buildDir,
+        SourceFilter.NONE);
   }
 
   // Hashed by what identifies a source tree, consistently with equals: the generated hash walks
@@ -84,6 +131,14 @@ public record ModuleSourceConfig(
     return sourceRoots.stream()
         .filter(file::startsWith)
         .max(Comparator.comparingInt(Path::getNameCount));
+  }
+
+  // Whether the file is under a source root but the compile's own filter leaves it out (Gson's
+  // module-info.java, which another plugin compiles): the build never compiles it in this tree.
+  public boolean leavesOut(final Path file) {
+    return sourceRootOf(file)
+        .filter(root -> !sourceFilter.accepts(root.relativize(file)))
+        .isPresent();
   }
 
   // The copy Lathe analyses of a file the build's annotation processing wrote: the same path under
@@ -179,7 +234,8 @@ public record ModuleSourceConfig(
         config.externalOutput(),
         config.testCode(),
         reactorRewrite,
-        config.buildDir() != null ? Path.of(config.buildDir()) : null);
+        config.buildDir() != null ? Path.of(config.buildDir()) : null,
+        new SourceFilter(config.excludes()));
   }
 
   private static List<Path> toPaths(final List<String> strings) {
