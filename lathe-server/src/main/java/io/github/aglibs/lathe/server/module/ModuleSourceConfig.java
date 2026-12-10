@@ -66,50 +66,6 @@ public record ModuleSourceConfig(
         Objects.requireNonNullElse(testCode, LatheLayout.TEST_CLASSES_DIR.equals(sourceTree));
   }
 
-  // A tree with no source filter of its own: every Java file under its roots.
-  public ModuleSourceConfig(
-      final Path moduleDir,
-      final String sourceTree,
-      final Path outputDir,
-      final Path originalGenSourcesDir,
-      final List<Path> sourceRoots,
-      final List<Path> classpath,
-      final List<Path> modulepath,
-      final List<Path> processorPath,
-      final String release,
-      final String encoding,
-      final boolean parameters,
-      final boolean enablePreview,
-      final String proc,
-      final List<String> compilerArgs,
-      final AnalysisMode analysisMode,
-      final boolean externalOutput,
-      final Boolean testCode,
-      final ReactorRewrite reactorRewrite,
-      final Path buildDir) {
-    this(
-        moduleDir,
-        sourceTree,
-        outputDir,
-        originalGenSourcesDir,
-        sourceRoots,
-        classpath,
-        modulepath,
-        processorPath,
-        release,
-        encoding,
-        parameters,
-        enablePreview,
-        proc,
-        compilerArgs,
-        analysisMode,
-        externalOutput,
-        testCode,
-        reactorRewrite,
-        buildDir,
-        SourceFilter.NONE);
-  }
-
   // Hashed by what identifies a source tree, consistently with equals: the generated hash walks
   // every classpath, module-path and source list, and the type index keys a map by config for each
   // declaration it holds.

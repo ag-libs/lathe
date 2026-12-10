@@ -1124,7 +1124,8 @@ class LatheTextDocumentServiceTest extends ServiceTestBase {
             null,
             false,
             true,
-            null),
+            null,
+            List.of()),
         moduleDir.resolve(LatheLayout.paramsFileName(tree)));
   }
 

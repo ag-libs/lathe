@@ -64,46 +64,6 @@ public record ModuleConfigData(
     return pattern != null && !pattern.isBlank();
   }
 
-  // A compile that excludes nothing: every Java file under its roots.
-  public ModuleConfigData(
-      final String sourceTree,
-      final String outputDir,
-      final String generatedSourcesDir,
-      final List<String> sourceRoots,
-      final List<String> classpath,
-      final List<String> modulepath,
-      final List<String> processorPath,
-      final String release,
-      final String encoding,
-      final boolean parameters,
-      final boolean enablePreview,
-      final String proc,
-      final List<String> compilerArgs,
-      final AnalysisMode analysisMode,
-      final boolean externalOutput,
-      final Boolean testCode,
-      final String buildDir) {
-    this(
-        sourceTree,
-        outputDir,
-        generatedSourcesDir,
-        sourceRoots,
-        classpath,
-        modulepath,
-        processorPath,
-        release,
-        encoding,
-        parameters,
-        enablePreview,
-        proc,
-        compilerArgs,
-        analysisMode,
-        externalOutput,
-        testCode,
-        buildDir,
-        List.of());
-  }
-
   // A compile Lathe reads in place (externalOutput): the OpenJDK build's modules and build tools,
   // with no generated sources, module path, processor path, release, parameters, preview or
   // processing setting of their own.
@@ -133,6 +93,7 @@ public record ModuleConfigData(
         analysisMode,
         true,
         false,
-        buildDir);
+        buildDir,
+        List.of());
   }
 }

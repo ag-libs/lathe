@@ -75,7 +75,8 @@ class ModuleNameDiscoveryTest {
         false,
         null,
         TestCompiler.targetRewrite(tmp, "reactor"),
-        null);
+        null,
+        SourceFilter.NONE);
   }
 
   private static void writeModule(

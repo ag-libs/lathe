@@ -22,6 +22,7 @@ import io.github.aglibs.lathe.core.typeindex.TypeIndexFile;
 import io.github.aglibs.lathe.core.typeindex.TypeIndexOrigin;
 import io.github.aglibs.lathe.core.typeindex.TypeKind;
 import io.github.aglibs.lathe.server.module.ModuleSourceConfig;
+import io.github.aglibs.lathe.server.module.SourceFilter;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -105,7 +106,8 @@ public final class TestCompiler {
         config.externalOutput(),
         testCode,
         config.reactorRewrite(),
-        config.buildDir());
+        config.buildDir(),
+        SourceFilter.NONE);
   }
 
   public static ModuleSourceConfig moduleConfig(
@@ -147,7 +149,8 @@ public final class TestCompiler {
         false,
         null,
         ReactorRewrite.none(),
-        null);
+        null,
+        SourceFilter.NONE);
   }
 
   // MODULE_SYSTEM analysis: blank release (so patching a system module is not rejected), no
@@ -174,7 +177,8 @@ public final class TestCompiler {
         true,
         null,
         ReactorRewrite.none(),
-        null);
+        null,
+        SourceFilter.NONE);
   }
 
   // Compiles, under root, a processor that warns "noted by processor" on every root element but one
@@ -754,7 +758,8 @@ public final class TestCompiler {
             null,
             externalOutput,
             testCode,
-            buildDir != null ? buildDir.toString() : null);
+            buildDir != null ? buildDir.toString() : null,
+            List.of());
     final Path paramsFile = latheModuleDir.resolve(LatheLayout.paramsFileName(sourceTree));
     Json.write(config, paramsFile);
     // A sync writes the manifest beside the params; without it the server has no module graph.

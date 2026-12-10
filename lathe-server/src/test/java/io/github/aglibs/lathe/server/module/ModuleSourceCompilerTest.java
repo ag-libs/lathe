@@ -862,7 +862,8 @@ class ModuleSourceCompilerTest {
         config.externalOutput(),
         null,
         config.reactorRewrite(),
-        config.buildDir());
+        config.buildDir(),
+        SourceFilter.NONE);
   }
 
   private static boolean hasError(final CompilerResult result) {
@@ -1031,7 +1032,8 @@ class ModuleSourceCompilerTest {
             false,
             null,
             patching.reactorRewrite(),
-            null);
+            null,
+            SourceFilter.NONE);
     final Path testInfo = td.resolve("lib/src/test/java/module-info.java");
     final String testInfoText = "module m { exports a; uses a.NoSuchQaType; }";
     Files.writeString(testInfo, testInfoText);
@@ -1079,7 +1081,8 @@ class ModuleSourceCompilerTest {
         false,
         null,
         rewrite,
-        null);
+        null,
+        SourceFilter.NONE);
   }
 
   private List<String> moduleInfoErrors(

@@ -38,7 +38,8 @@ class WorkspaceModuleGraphTest {
         false,
         null,
         REWRITE,
-        null);
+        null,
+        SourceFilter.NONE);
   }
 
   private static Path reactorTarget(final String moduleRel) {
