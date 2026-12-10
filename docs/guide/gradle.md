@@ -104,7 +104,7 @@ a Lathe-enabled build takes the same cache entries as one without Lathe.
 ## Syncing
 
 After the [first build](#run-the-first-build), run the generated script from the project root to sync again.
-It uses the same Gradle distribution, JDK, and init scripts as that build.
+It uses the same Gradle distribution and init scripts as that build, on the `JAVA_HOME` it is started with, else that build's JDK.
 
 ```sh
 .lathe/lathe-sync.sh                # refresh the workspace

@@ -13,8 +13,10 @@ import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-// .lathe/lathe-sync.sh [--tests] [module ...], rendered from the build that ran: the tool and JDK
-// are that build's own, so the script chooses nothing. A front-end only fills this in; testsGoals
+// .lathe/lathe-sync.sh [--tests] [module ...], rendered from the build that ran: the tool is that
+// build's own. The JDK is the caller's JAVA_HOME, as a build run by hand would take, else that
+// build's: one pinned for good would keep a sync from the editor on the JDK of the last sync, which
+// it records again, after the user moved to another. A front-end only fills this in; testsGoals
 // and moduleArgs are both empty when it ignores arguments (OpenJDK re-reads the whole build).
 // Everything but fixedArgs is spliced in unquoted, so those tokens must not contain whitespace.
 // requiredFiles are what the build was started with to bring Lathe in (extension jars, or a
@@ -95,7 +97,10 @@ public record SyncScript(
         fi
         %s%sset -- "$tool" %s
         echo "lathe-sync: $*" >&2
-        export JAVA_HOME=%s
+        if [ -z "$JAVA_HOME" ]; then
+          JAVA_HOME=%s
+        fi
+        export JAVA_HOME
         exec "$@"
         """
         .formatted(
@@ -202,7 +207,7 @@ public record SyncScript(
         echo lathe-sync: "%%tool%%" not found; run a Lathe-enabled build to regenerate this script 1>&2
         exit /b 1
         :found
-        %s%sset "JAVA_HOME=%s"
+        %s%sif not defined JAVA_HOME set "JAVA_HOME=%s"
         echo lathe-sync: "%%tool%%" %s 1>&2
         call "%%tool%%" %s
         exit /b %%ERRORLEVEL%%

@@ -68,7 +68,7 @@ class OpenJdkSyncTest {
         .contains("lathe-openjdk-maven-plugin:1.2.3:sync")
         .contains("-Dlathe.buildDir=%s".formatted(build.toAbsolutePath()))
         .contains("tool='/opt/maven/bin/mvn'")
-        .contains("export JAVA_HOME='/boot'")
+        .contains("  JAVA_HOME='/boot'")
         .doesNotContain("java-home")
         .doesNotContain("make ");
     final var manifest =

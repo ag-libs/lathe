@@ -254,7 +254,7 @@ Use `-Dlathe.sync.phase=package` in `.mvn/maven.config` to repeat that phase on 
 The sync phase can range from `process-test-classes` through `install`.
 [Shaded-module troubleshooting](troubleshooting.md#build-checks-and-compiler-settings)
 
-The generated sync script repeats the build with the recorded Maven and JDK.
+The generated sync script repeats the build with the recorded Maven, on the `JAVA_HOME` it is started with, else the recorded JDK.
 Put required `-D` properties or `-P` profiles in `.mvn/maven.config` so they also apply when the editor starts a sync.
 
 See [workspace files](installation.md#what-and-where-lathe-writes), [formatter setup](installation.md#choosing-overriding-or-opting-out-of-the-formatter), and [test capture](test-capture.md) for details.
