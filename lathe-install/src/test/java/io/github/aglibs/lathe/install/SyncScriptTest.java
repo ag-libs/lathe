@@ -89,6 +89,19 @@ class SyncScriptTest {
     assertThat(run(gradle, ".").stdout()).endsWith("args=--quiet -Dcache=false latheSync");
   }
 
+  // A sync from the editor after the user moved to another JDK: the build runs on it, and records
+  // it, as one run by hand would.
+  @Test
+  void render_callerJavaHomeSet_runsTheBuildOnTheCallersJdk() throws Exception {
+    final Path callerJdk = Files.createDirectories(tmp.resolve("newer jdk"));
+    final var maven = script(List.of("sync"), List.of(), List.of(), List.of());
+
+    final Result result = run(maven, Map.of("JAVA_HOME", callerJdk.toString()));
+
+    assertThat(result.stdout()).contains("JAVA_HOME=%s args=".formatted(callerJdk));
+    assertThat(run(maven).stdout()).contains("JAVA_HOME=%s args=".formatted(jdk));
+  }
+
   @Test
   void render_frontEndIgnoringArguments_warnsAndRunsTheWholeSync() throws Exception {
     final var openJdk = script(List.of("plugin:sync"), List.of(), List.of(), List.of());
@@ -119,7 +132,7 @@ class SyncScriptTest {
     final var script = script(List.of("sync"), List.of(), List.of(), List.of());
     Files.delete(tool);
 
-    final Process process = start(script);
+    final Process process = start(script, Map.of());
 
     assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
     assertThat(process.exitValue()).isEqualTo(1);
@@ -148,7 +161,7 @@ class SyncScriptTest {
     assertThat(run(script).stdout()).endsWith("args=--quiet -Dcache=false sync");
     Files.delete(core);
 
-    final Process process = start(script);
+    final Process process = start(script, Map.of());
 
     assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
     assertThat(process.exitValue()).isEqualTo(1);
@@ -190,7 +203,7 @@ class SyncScriptTest {
             "if defined scope set \"scope=%scope% -am\"",
             "set \"required=%s\"".formatted(tmp.resolve("o'neil tools").resolve("ext 100%%.jar")),
             "if not exist \"%required%\" goto missing",
-            "set \"JAVA_HOME=%s\"".formatted(jdk),
+            "if not defined JAVA_HOME set \"JAVA_HOME=%s\"".formatted(jdk),
             "call \"%tool%\" \"--quiet\" \"-Dlog=100%%\" %goal% %scope%",
             "exit /b %ERRORLEVEL%");
     // A ')' in an expanded path (Program Files (x86)) would end a parenthesized block early.
@@ -269,7 +282,13 @@ class SyncScriptTest {
   }
 
   private Result run(final SyncScript script, final String... args) throws Exception {
-    final Process process = start(script, args);
+    return run(script, Map.of(), args);
+  }
+
+  private Result run(
+      final SyncScript script, final Map<String, String> callerEnv, final String... args)
+      throws Exception {
+    final Process process = start(script, callerEnv, args);
     assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
     assertThat(process.exitValue()).isZero();
     return new Result(
@@ -278,8 +297,11 @@ class SyncScriptTest {
   }
 
   // Writes the script where the build would and starts it from an unrelated cwd with a bare
-  // environment, so nothing but the script's own literals can pick the tool or the JDK.
-  private Process start(final SyncScript script, final String... args) throws Exception {
+  // environment, so nothing but the script's own literals and callerEnv can pick the tool or the
+  // JDK.
+  private Process start(
+      final SyncScript script, final Map<String, String> callerEnv, final String... args)
+      throws Exception {
     final Path latheDir = Files.createDirectories(root.resolve(LatheLayout.LATHE_DIR));
     final Path file = latheDir.resolve(LatheLayout.SYNC_SCRIPT);
     Files.writeString(file, script.render());
@@ -300,6 +322,7 @@ class SyncScriptTest {
       environment.put("PATH", "/usr/bin:/bin");
     }
 
+    environment.putAll(callerEnv);
     return builder.start();
   }
 
