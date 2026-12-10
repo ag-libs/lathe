@@ -204,8 +204,14 @@ final class LatheModelInjector {
   }
 
   // The shim names a .lathe/ tree by scope, not by the output directory's leaf: tell it which
-  // scope each of this project's output directories compiles, and the build directory it is in.
+  // scope each of this project's output directories compiles, and the build directory it is in. A
+  // compile failure the shim marked in an earlier build, in a daemon that outlives it (mvnd), is
+  // cleared: only this build's count.
   void injectTreeScopes(final MavenProject project) {
+    System.clearProperty(
+        LatheLayout.Maven.compileFailedProperty(project.getBuild().getOutputDirectory()));
+    System.clearProperty(
+        LatheLayout.Maven.compileFailedProperty(project.getBuild().getTestOutputDirectory()));
     System.setProperty(
         LatheLayout.Maven.treeProperty(project.getBuild().getOutputDirectory()),
         LatheLayout.CLASSES_DIR);
