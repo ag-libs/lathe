@@ -78,7 +78,7 @@ public final class LatheMcpServer {
       command.
 
       Choose by task:
-      - Renaming or removing a symbol: ALWAYS rename_symbol. It rewrites the declaration, its \
+      - Renaming or removing a symbol: ALWAYS use rename_symbol. It rewrites the declaration, its \
       overrides and every call site across modules, and nothing that merely shares the name, which \
       grep or sed cannot.
       - All uses before a change, above all of a common or overloaded name: find_references. For a \
