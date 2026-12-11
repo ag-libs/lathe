@@ -59,46 +59,43 @@ public final class LatheMcpServer {
       Reason: %s""";
 
   // Routing guidance injected into the agent's context (Claude Code reads server instructions).
-  // Dispatch-first and kept well under the ~2KB the client truncates at. The tool descriptions
-  // repeat the key cues so they still steer clients that drop instructions (e.g. claude.ai web).
+  // Under 2,000 characters, as a client may truncate them, and what to do after an edit comes
+  // first: agents left to themselves checked edits with a full Maven build, not verify_change.
+  // The tool descriptions repeat the key cues for clients that drop instructions (claude.ai web).
   static final String INSTRUCTIONS =
       """
-      Lathe provides javac-accurate, cross-module code intelligence for this multi-module Java build \
-      — precise where text search is ambiguous. In an unfamiliar project, call workspace_summary \
-      first: the modules, what each depends on, and the sync command. One session serves every \
-      checkout with a .lathe/ (a main checkout and its worktrees): pass absolute paths, and each \
-      answer ends with the checkout it is about. Choose by task:
+      Lathe provides javac-accurate, cross-module code intelligence for this Java build, precise \
+      where text search is ambiguous: common or overloaded names, calls through interfaces, code \
+      across modules. In an unfamiliar project, call workspace_summary first. One session serves \
+      every checkout with a .lathe/ (a main checkout and its worktrees): pass absolute paths; each \
+      answer ends with its checkout.
 
-      - Renaming or removing a symbol: ALWAYS use rename_symbol. It rewrites the true declaration, \
-      every override/implementation, and all call sites across modules, and nothing that merely \
-      shares the name; grep/sed cannot do this safely.
-      - Finding all uses of a symbol before changing it, especially a common or overloaded name: \
-      use find_references (resolves overloads and inheritance). For a rare, distinctive name grep \
-      is fine and cheaper.
-      - Jumping to a definition, especially into dependencies, the JDK, or generated sources: use \
-      get_definition (grep cannot follow into non-source).
-      - Tracing who calls a method, or what it calls: use call_hierarchy (the real cross-module call \
-      graph, which text search cannot follow).
-      - Understanding an API before calling it (signature, type, javadoc): use describe_symbol.
-      - Learning a file's structure, or finding a member's line, without reading the whole file: \
-      use outline.
-      - Finding a type by name (reactor, dependencies, JDK): use search_symbols.
-      - Finding the implementations of an interface, or the overrides of a method (the declarations \
-      themselves, not their call sites): use find_implementations.
-      - Checking that edits still compile, no full build: get_diagnostics for one file; \
-      verify_change (no arguments) after a multi-file edit or a rename.
-      - Adding the imports a file is missing: use fix_imports, which adds every one with a single \
-      match and lists the ambiguous names with their candidates.
-      - Making an edited file pass the build's formatting check (Spotless, spring-javaformat): use \
-      format_file, which runs the formatter the project pins.
-      - Checking whether a test, class, or package passes after an edit: use run_test (replays just \
-      that; prefer it over the build's own test command).
+      After editing Java files:
+      - Before any build, call verify_change (no arguments): it recompiles the changed files and \
+      their callers across modules in seconds, and names any sync a dependent module needs. Prefer \
+      it to a mvn or gradle compile.
+      - To check tests, use run_test on a class, method or package. Prefer it to the build's test \
+      command.
 
-      Every tool first compiles the files you changed, so answers reflect your edits. A result may \
-      end with notes: "Not compiled:" lists files whose code does not compile, with the error -- fix \
-      the code, no sync helps; "Sync required:" names what only a sync fixes (changed build files) \
-      with the exact command to run, such as `%s`; "Not checked:" names a file no module \
-      compiles, with the sync that would add it when one can; "A build is running" means \
+      Choose by task:
+      - Renaming or removing a symbol: ALWAYS rename_symbol. It rewrites the declaration, its \
+      overrides and every call site across modules, and nothing that merely shares the name, which \
+      grep or sed cannot.
+      - All uses before a change, above all of a common or overloaded name: find_references. For a \
+      rare, distinctive name grep is fine and cheaper.
+      - A definition, also in dependencies, the JDK or generated sources: get_definition.
+      - Callers or callees across modules: call_hierarchy.
+      - Signature, type and javadoc: describe_symbol. A file's structure or a member's line: \
+      outline. A type by name: search_symbols.
+      - Implementations of an interface or overrides of a method (declarations, not call sites): \
+      find_implementations.
+      - One file's errors: get_diagnostics. Missing imports: fix_imports. The project's \
+      formatter: format_file.
+
+      Every tool first compiles the files you changed. A result may end with notes: "Not \
+      compiled:" files whose code does not compile, with the error (fix the code; no sync helps); \
+      "Sync required:" what only a sync fixes, with the command, such as `%s`; "Not checked:" a \
+      file no module compiles, with the sync that adds it when one can; "A build is running": \
       re-query once it ends."""
           .formatted(LatheLayout.SYNC_SCRIPT_COMMAND);
 

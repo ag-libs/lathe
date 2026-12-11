@@ -323,14 +323,14 @@ final class LatheMcpTools {
                 .formatted(ROOT_PROPERTY),
             READ_ONLY,
             """
-                After editing Java files, recompile the changed files and their callers, in their \
-                module and in dependent modules, in-process against the real classpath — no full \
-                build — and report one list, errors first, each path starting with its module: \
+                Call after editing Java files, before any build, in place of a mvn or gradle \
+                compile: recompiles the changed files and their callers, in their module and in \
+                dependent modules, in-process against the real classpath — in seconds, no full \
+                build — and reports one list, errors first, each path starting with its module: \
                 errors and warnings of the changed files, only errors of their callers (unused-code \
                 hints left out). With no `files` it checks what changed on disk plus what Lathe's \
                 own tools wrote, such as a rename. When the change reaches other modules it names them and returns the sync \
-                command that builds them, optional when no errors were found. Use it to confirm \
-                your edits still compile before a build.\
+                command that builds them, optional when no errors were found.\
                 """,
             LatheMcpTools::handleVerifyChange),
         tool(
