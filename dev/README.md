@@ -124,6 +124,8 @@ Batteries for checking a server version against Dropwizard, EqualsVerifier and H
 a release.
 Sync each workspace with the version under test first: set its `lathe-maven-extension` to that version
 and run `mvn process-test-classes` (Helidon's HEAD needs JDK 27, Dropwizard JDK 25).
+A local candidate's Lathe jars are unsigned, which Dropwizard's PGP check refuses: sync it with `-Dpgpverify.skip=true`.
+`--staleness` runs each workspace's probe, sync included, on the JDK it recorded and, for Dropwizard, with `MAVEN_ARGS` turning that check off (read by Maven 3.9 and later); the report says so under Notes.
 `mcp_battery.py`'s two `run_test` checks also need a captured test launch: run its test module once
 with `.lathe/lathe-sync.sh --tests <module>` (or `mvn test` on one test class); without it they SKIP.
 

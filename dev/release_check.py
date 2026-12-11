@@ -8,6 +8,11 @@ in one dated report.
 
 Looks for dropwizard/, equalsverifier/ and helidon/ under the directory and skips any that is
 missing. Writes dev/reports/release-<version>-<date>.md; exits 1 if any run failed.
+
+The staleness probe, whose sync step replays the build, runs on the JDK each workspace recorded
+(.lathe/java-home) rather than the shell's JAVA_HOME, and for Dropwizard with MAVEN_ARGS turning
+off its PGP check, which refuses a local candidate's unsigned Lathe jars (a release from CI is
+signed). The whole probe runs so, its MCP server too. The report lists both under Notes.
 """
 import argparse
 import os
@@ -59,15 +64,17 @@ class LoadSampler:
         return "%.1f / %.1f" % (max(self.samples), sum(self.samples) / len(self.samples))
 
 
-def run(title, command):
+def run(title, command, env=None, notes=()):
     """Runs one probe, echoing its output; returns (title, exit code, the lines worth reporting,
     wall seconds, load)."""
     print("\n=== %s" % title, flush=True)
+    for note in notes:
+        print("NOTE        %s" % note, flush=True)
     started = time.monotonic()
     lines = []
     with LoadSampler() as load:
         # Streamed, not buffered: a long Helidon run shows its progress, and a hang shows where.
-        proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
         for line in proc.stdout:
             sys.stdout.write(line)
             sys.stdout.flush()
@@ -110,6 +117,42 @@ def header(clones, opts):
     return parts + [""]
 
 
+# Per workspace: Maven arguments that turn off a build check a local (unsigned) candidate cannot
+# pass, with why.
+SYNC_MAVEN_ARGS = {"dropwizard": ("-Dpgpverify.skip=true",
+                                  "the sync runs without Dropwizard's PGP check, which refuses a local candidate's "
+                                  "unsigned Lathe jars; a release from CI is signed")}
+# The Maven a sync script runs, from its recorded tool's path (apache-maven-3.10.1/bin/mvn).
+MAVEN_VERSION = re.compile(r"maven-(\d+)\.(\d+)")
+
+
+def sync_env(ws, name):
+    """The staleness probe's environment and what it changed: its sync on the JDK the workspace
+    recorded, when that JDK is still there, not the shell's JAVA_HOME (the script prefers an
+    exported one), and the build's own checks a local candidate cannot pass turned off."""
+    env, notes = dict(os.environ), []
+    java_home = ws / ".lathe" / "java-home"
+    home = Path(java_home.read_text(encoding="utf-8").strip()) if java_home.is_file() else None
+    if home and (home / "bin").is_dir():
+        env["JAVA_HOME"] = str(home)
+        env["PATH"] = "%s%s%s" % (home / "bin", os.pathsep, env.get("PATH", ""))
+        notes.append("staleness %s: runs on the recorded JDK %s" % (name, home))
+    elif home:
+        notes.append("staleness %s: the recorded JDK %s is gone; the shell's JAVA_HOME is used" % (name, home))
+    if name in SYNC_MAVEN_ARGS:
+        args, why = SYNC_MAVEN_ARGS[name]
+        env["MAVEN_ARGS"] = " ".join(filter(None, [env.get("MAVEN_ARGS", ""), args]))
+        script = ws / ".lathe" / "lathe-sync.sh"
+        tool = re.search(r"^tool='([^']*)'", script.read_text(encoding="utf-8"), re.M) if script.is_file() else None
+        version = MAVEN_VERSION.search(tool.group(1)) if tool else None
+        reads_args = version is not None and (int(version.group(1)), int(version.group(2))) >= (3, 9)
+        notes.append("staleness %s: %s (`MAVEN_ARGS=%s`)%s" % (
+            name, why, args,
+            "" if reads_args else "; the recorded tool %s may not read MAVEN_ARGS (Maven 3.9+ does): sync the "
+                                  "workspace with plain Maven 3.9+ if M2 fails" % (tool.group(1) if tool else "?")))
+    return env, notes
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("clones", help="directory holding the workspace clones")
@@ -126,6 +169,7 @@ def main():
     python = [sys.executable, "-I"]
 
     runs = []
+    notes = []
     for name in sorted(mcp_battery.CONFIGS):
         ws = clones / name
         if not (ws / ".lathe").is_dir():
@@ -134,8 +178,11 @@ def main():
         runs.append(run("battery %s" % name, python + [str(DEV / "mcp_battery.py"), str(ws), name,
                                                       "--expect-version", opts.expect_version]))
         if opts.staleness:
+            env, sync_notes = sync_env(ws, name)
+            notes += sync_notes
             runs.append(run("staleness %s" % name, python + [str(DEV / "mcp_staleness.py"), str(ws), name,
-                                                             "--expect-version", opts.expect_version]))
+                                                             "--expect-version", opts.expect_version],
+                            env=env, notes=sync_notes))
     if opts.old_jdk and (clones / "dropwizard" / ".lathe").is_dir():
         runs.append(run("battery dropwizard (server on %s)" % Path(opts.old_jdk).name,
                         python + [str(DEV / "mcp_battery.py"), str(clones / "dropwizard"), "dropwizard",
@@ -164,6 +211,8 @@ def main():
         if labels:
             parts += ["", "## Every %s" % status, ""]
             parts += ["- %s (%s)" % (label, ", ".join(titles)) for label, titles in sorted(labels.items())]
+    if notes:
+        parts += ["", "## Notes", ""] + ["- %s" % note for note in notes]
     for title, code, lines, _, _ in runs:
         parts += ["", "## %s" % title, "", "```", *lines, "```"]
     report.write_text("\n".join(parts) + "\n", encoding="utf-8")
