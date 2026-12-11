@@ -30,7 +30,12 @@ public record ModuleConfigData(
     Boolean testCode,
     // The build tool's own output directory (Maven's target, Gradle's build), when the capture
     // knows it: a source root under it is written by a build task, not by hand.
-    String buildDir) {
+    String buildDir,
+    // The compile's own excludes, as Ant patterns relative to a source root (Maven's <excludes>, a
+    // Gradle source set's): a file they match is no source of the tree. Includes are not kept: a
+    // second execution that compiles only module-info.java into the same output would narrow the
+    // whole tree to it. A params file written before them has none.
+    List<String> excludes) {
 
   public ModuleConfigData {
     encoding = Objects.requireNonNullElse(encoding, "UTF-8");
@@ -40,6 +45,12 @@ public record ModuleConfigData(
     modulepath = modulepath != null ? List.copyOf(modulepath) : List.of();
     processorPath = processorPath != null ? List.copyOf(processorPath) : List.of();
     compilerArgs = compilerArgs != null ? List.copyOf(compilerArgs) : List.of();
+    // An <exclude> of an empty property reaches the capture as null or blank: it excludes nothing,
+    // and must not fail the build that records it.
+    excludes =
+        excludes == null
+            ? List.of()
+            : excludes.stream().filter(ModuleConfigData::isPattern).toList();
     ValidCheck.check()
         .notNull(sourceTree, "sourceTree")
         .notNull(outputDir, "outputDir")
@@ -47,6 +58,10 @@ public record ModuleConfigData(
         .validate();
     testCode =
         Objects.requireNonNullElse(testCode, LatheLayout.TEST_CLASSES_DIR.equals(sourceTree));
+  }
+
+  private static boolean isPattern(final String pattern) {
+    return pattern != null && !pattern.isBlank();
   }
 
   // A compile Lathe reads in place (externalOutput): the OpenJDK build's modules and build tools,
@@ -78,6 +93,7 @@ public record ModuleConfigData(
         analysisMode,
         true,
         false,
-        buildDir);
+        buildDir,
+        List.of());
   }
 }

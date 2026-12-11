@@ -7,6 +7,7 @@ import io.github.aglibs.lathe.install.CompileCapture;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.codehaus.plexus.compiler.CompilerConfiguration;
 
@@ -43,7 +44,21 @@ final class MavenModuleConfig {
         AnalysisMode.CLASSPATH,
         false,
         LatheLayout.TEST_CLASSES_DIR.equals(sourceTree),
-        System.getProperty(LatheLayout.Maven.buildDirProperty(config.getOutputLocation())));
+        System.getProperty(LatheLayout.Maven.buildDirProperty(config.getOutputLocation())),
+        sorted(config.getExcludes()));
+  }
+
+  // The plugin's <excludes> (or <testExcludes>), sorted so the params file does not change between
+  // builds that set the same patterns.
+  // An <exclude> of an empty property (Gson's ${excludeTestCompilation}) arrives as null or blank:
+  // it excludes nothing, and sorting it must not fail the compile.
+  private static List<String> sorted(final Set<String> patterns) {
+    return patterns == null
+        ? List.of()
+        : patterns.stream()
+            .filter(pattern -> pattern != null && !pattern.isBlank())
+            .sorted()
+            .toList();
   }
 
   // The server runs on the JDK Maven runs on, whose javac cannot compile for a newer toolchain's

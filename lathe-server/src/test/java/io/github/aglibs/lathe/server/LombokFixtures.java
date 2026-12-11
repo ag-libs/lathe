@@ -3,6 +3,7 @@ package io.github.aglibs.lathe.server;
 import io.github.aglibs.lathe.core.FileUtil;
 import io.github.aglibs.lathe.core.IOUtil;
 import io.github.aglibs.lathe.server.module.ModuleSourceConfig;
+import io.github.aglibs.lathe.server.module.SourceFilter;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -48,6 +49,7 @@ public final class LombokFixtures {
         base.externalOutput(),
         null,
         base.reactorRewrite(),
-        base.buildDir());
+        base.buildDir(),
+        SourceFilter.NONE);
   }
 }

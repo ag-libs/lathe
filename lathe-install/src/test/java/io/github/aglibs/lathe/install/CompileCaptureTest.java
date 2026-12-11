@@ -219,7 +219,8 @@ class CompileCaptureTest {
         null,
         false,
         null,
-        null);
+        null,
+        List.of());
   }
 
   private Path write(final String relative, final long mtime) throws Exception {

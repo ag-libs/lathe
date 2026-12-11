@@ -136,7 +136,8 @@ class ModuleSourceConfigTest {
         false,
         null,
         ReactorRewrite.none(),
-        buildDir);
+        buildDir,
+        SourceFilter.NONE);
   }
 
   private static ModuleSourceConfig config(
@@ -183,7 +184,8 @@ class ModuleSourceConfigTest {
             config.externalOutput(),
             config.testCode(),
             config.reactorRewrite(),
-            config.buildDir());
+            config.buildDir(),
+            SourceFilter.NONE);
 
     assertThat(config(null, src)).isEqualTo(config).hasSameHashCodeAs(config);
     assertThat(otherClasspath).isNotEqualTo(config).hasSameHashCodeAs(config);
@@ -222,7 +224,8 @@ class ModuleSourceConfigTest {
             false,
             null,
             rewrite,
-            null);
+            null,
+            SourceFilter.NONE);
 
     assertThat(config.remappedClasspath())
         .containsExactly(LATHE_DIR.resolve("platform/core/classes"), external, inRepoJar);

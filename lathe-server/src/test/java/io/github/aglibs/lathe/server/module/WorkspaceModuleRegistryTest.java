@@ -148,7 +148,8 @@ class WorkspaceModuleRegistryTest {
             null,
             false,
             testCode,
-            null),
+            null,
+            List.of()),
         tmp.resolve(LatheLayout.LATHE_DIR)
             .resolve("app")
             .resolve(LatheLayout.paramsFileName(tree)));

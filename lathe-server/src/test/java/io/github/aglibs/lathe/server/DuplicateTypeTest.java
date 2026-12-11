@@ -274,7 +274,8 @@ class DuplicateTypeTest extends LatheEngineTestBase {
             null,
             false,
             true,
-            null),
+            null,
+            List.of()),
         module.resolve(LatheLayout.paramsFileName(LatheLayout.TEST_CLASSES_DIR)));
     engine = new LatheEngine(tmp);
     final Path selected = testTree ? testCopy : mainFiles.get(0);

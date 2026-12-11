@@ -860,6 +860,8 @@ public class LatheProjectPlugin implements Plugin<Project> {
                   task.getSources().from(sourceSet.getJava());
                   task.getSourceRoots().from(sourceSet.getJava().getSourceDirectories());
                   task.getCompiledSources().from(javac.getSource());
+                  task.getExcludes()
+                      .set(project.provider(() -> List.copyOf(sourceSet.getJava().getExcludes())));
                   task.getClassesDir().set(javac.getDestinationDirectory());
                   task.getResourcesDir().set(sourceSet.getOutput().getResourcesDir());
                   task.getGeneratedSourcesDir()

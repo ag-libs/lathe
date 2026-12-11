@@ -80,6 +80,16 @@ final class FeatureRouter {
                 return new CompilerRoute.External(state.registry().externalWorker());
               }
 
+              final Optional<ModuleSourceConfig> leaving = state.registry().leavingOut(path);
+              if (leaving.isPresent()) {
+                return new CompilerRoute.Missing(
+                    uri,
+                    "The build leaves this file out of %s's compile (its compiler's excludes), so Lathe does not check it either."
+                        .formatted(
+                            LatheLayout.displayedModule(
+                                SourceLayout.moduleRel(state.root(), leaving.get().moduleDir()))));
+              }
+
               return new CompilerRoute.Missing(
                   uri,
                   "This file is not under any Lathe module source root, so Lathe cannot analyze it.");

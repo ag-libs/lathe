@@ -184,7 +184,8 @@ class LatheMcpServerTest {
             null,
             false,
             false,
-            null),
+            null,
+            List.of()),
         module.resolve(LatheLayout.paramsFileName(LatheLayout.CLASSES_DIR)));
     return source;
   }
