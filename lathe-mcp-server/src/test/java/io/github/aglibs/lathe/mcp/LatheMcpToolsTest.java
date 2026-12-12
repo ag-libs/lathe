@@ -703,6 +703,36 @@ class LatheMcpToolsTest {
     assertThat(call("get_diagnostics", Map.of("file", "Bad\0Name.java")).isError()).isTrue();
   }
 
+  // An invented argument, as an agent's "dryRun" on rename_symbol, is refused before the tool
+  // acts: the server checks, as a client need not enforce a schema.
+  @Test
+  void call_unknownArgument_refusedNamingWhatTheToolTakes() {
+    for (final SyncToolSpecification spec : specs) {
+      final String name = spec.tool().name();
+
+      final CallToolResult result = call(name, Map.of("dryRun", true));
+
+      assertThat(result.isError()).as(name).isTrue();
+      assertThat(text(result))
+          .as(name)
+          .startsWith("%s does not take dryRun; it takes ".formatted(name));
+    }
+  }
+
+  // Known arguments pass, so does the checkout any call may name, and a null value is no argument.
+  @Test
+  void call_knownArgumentsRootOrANullValue_notRefused() {
+    final Map<String, Object> withNull = new HashMap<>();
+    withNull.put("query", "NoSuchTypeAnywhere");
+    withNull.put("cursor", null);
+
+    assertThat(text(call("search_symbols", Map.of("query", "NoSuchTypeAnywhere"))))
+        .doesNotContain("does not take");
+    assertThat(text(call("outline", Map.of("file", "/nowhere/A.java", "root", "/nowhere"))))
+        .doesNotContain("does not take");
+    assertThat(text(call("search_symbols", withNull))).doesNotContain("does not take");
+  }
+
   private CallToolResult call(final String name, final Map<String, Object> arguments) {
     final var request = CallToolRequest.builder(name).arguments(arguments).build();
     return tool(name).callHandler().apply(null, request);

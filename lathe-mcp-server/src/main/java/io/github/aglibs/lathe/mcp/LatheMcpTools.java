@@ -39,6 +39,7 @@ import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * The MCP tool surface over a {@link LatheEngine}. Bad input or an engine failure becomes an {@code
@@ -72,6 +73,8 @@ final class LatheMcpTools {
       {"type":"object","required":["file"],
        "properties":{"file":{"type":"string",
          "description":"Absolute path to a .java file in this project."}}}""";
+
+  private static final String ROOT_ARGUMENT = "root";
 
   // The checkout a call without a file is about, for a session that works in several.
   private static final String ROOT_PROPERTY =
@@ -430,12 +433,53 @@ final class LatheMcpTools {
             .description(description)
             .annotations(annotations)
             .build();
+    final Object properties = tool.inputSchema().get("properties");
+    // The checkout any call may name (routing reads it for every tool), and the tool's own.
+    final Set<String> arguments =
+        properties instanceof final Map<?, ?> map
+            ? Stream.concat(Stream.of(ROOT_ARGUMENT), map.keySet().stream().map(String::valueOf))
+                .collect(Collectors.toUnmodifiableSet())
+            : Set.of(ROOT_ARGUMENT);
     return SyncToolSpecification.builder()
         .tool(tool)
         .callHandler(
             (exchange, request) ->
-                logged(name, request, () -> answer(engines, request, name, handler)))
+                logged(
+                    name,
+                    request,
+                    () ->
+                        unknownArguments(name, arguments, request)
+                            .orElseGet(() -> answer(engines, request, name, handler))))
         .build();
+  }
+
+  // An argument the tool does not define is refused before the tool acts, as an invented "dryRun"
+  // on rename_symbol was ignored and the rename made. The schemas do not say additionalProperties:
+  // some clients pass them to model APIs that reject it. A null value is no argument.
+  private static Optional<CallToolResult> unknownArguments(
+      final String tool, final Set<String> arguments, final CallToolRequest request) {
+    if (request.arguments() == null) {
+      return Optional.empty();
+    }
+
+    final List<String> unknown =
+        request.arguments().entrySet().stream()
+            .filter(
+                argument -> argument.getValue() != null && !arguments.contains(argument.getKey()))
+            .map(Map.Entry::getKey)
+            .sorted()
+            .toList();
+    if (unknown.isEmpty()) {
+      return Optional.empty();
+    }
+
+    return Optional.of(
+        McpText.error(
+            "%s does not take %s; it takes %s"
+                .formatted(
+                    tool,
+                    String.join(", ", unknown),
+                    String.join(", ", arguments.stream().sorted().toList()))));
   }
 
   private static CallToolResult answer(
@@ -501,7 +545,7 @@ final class LatheMcpTools {
       return files.stream().map(LatheMcpTools::routingPath).toList();
     }
 
-    final String root = stringArg(request, "root");
+    final String root = stringArg(request, ROOT_ARGUMENT);
     return root == null ? List.of() : List.of(toPath(root));
   }
 
