@@ -620,6 +620,32 @@ class LatheEngineVerifyTest extends LatheEngineTestBase {
 
   // A caller of the change in a module the build fails too is not checked: its errors are the
   // build's, so only the caller the change breaks is reported.
+  // A changed file the build fails writes no class, so a caller it renamed a method for fails its
+  // own write against the old class; checked against the edited source, the caller compiles, and
+  // only the real error is reported.
+  @Test
+  void verifyChange_errorInARenamingFile_callerItsWriteFailsForNotReported() throws Exception {
+    final Path api = apiReactor(List.of("app"), List.of());
+    final Path use = tmp.resolve("app/src/main/java/com/example/app/Use.java");
+    engine = new LatheEngine(tmp);
+
+    TestCompiler.writeAt(
+        api,
+        API_SOURCE.replace("a()", "b()").replace("return 1;", "int broken = \"text\"; return 1;"),
+        10_000L);
+    TestCompiler.writeAt(use, Files.readString(use).replace("Api().a()", "Api().b()"), 10_000L);
+
+    assertThat(engine.verifyChange(List.of()).perModule())
+        .singleElement()
+        .satisfies(
+            module -> {
+              assertThat(module.module()).isEqualTo("api");
+              assertThat(module.diagnostics())
+                  .singleElement()
+                  .satisfies(d -> assertThat(d.message()).contains("incompatible types"));
+            });
+  }
+
   @Test
   void verifyChange_callerTheBuildFailsToo_onlyTheCallerTheChangeBreaksReported() throws Exception {
     final Path api = apiReactor(List.of("app"), List.of());

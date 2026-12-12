@@ -67,6 +67,10 @@ final class WritePass {
       Set.of("compiler.err.error.prone", "compiler.warn.error.prone", "compiler.note.error.prone");
   private static final Set<String> ERROR_PRONE_UNUSED_CHECKS =
       Set.of("[UnusedVariable]", "[UnusedMethod]");
+  // javac's own errors, which an analysis compile finds too, and an annotation processor's, which
+  // only a write does.
+  private static final String JAVAC_ERROR_PREFIX = "compiler.err.";
+  private static final String PROCESSOR_ERROR_CODE = "compiler.err.proc.messager";
   // Long enough for another server's pass after a save; a query waits no longer than this for it.
   static final long OTHER_SERVER_GRACE_MS = 2_000;
   // How often a pass that a query waits on tries the write lock again, as LatheLock's own wait.
@@ -683,6 +687,24 @@ final class WritePass {
       ValidCheck.check().notNull(error, "error").notNull(causes, "causes").validate();
       causes = List.copyOf(causes);
     }
+  }
+
+  // What a write reports that an analysis compile cannot: a javac plugin's or a processor's
+  // finding, and a warning -Werror fails. javac's own errors are left to an analysis of the edited
+  // sources: a write fails too where it compiled against the old class of a file whose own write
+  // failed, and javac writes no class for any file of a write that fails.
+  static List<Diagnostic> beyondAnalysis(final List<Diagnostic> causes) {
+    return causes.stream().filter(WritePass::isBeyondAnalysis).toList();
+  }
+
+  private static boolean isBeyondAnalysis(final Diagnostic diagnostic) {
+    final String code =
+        diagnostic.getCode() != null && diagnostic.getCode().isLeft()
+            ? diagnostic.getCode().getLeft()
+            : "";
+    return !code.startsWith(JAVAC_ERROR_PREFIX)
+        || ERROR_PRONE_CODES.contains(code)
+        || PROCESSOR_ERROR_CODE.equals(code);
   }
 
   // The analysis compile's diagnostics plus those only the build's compile found: the processors
