@@ -121,6 +121,9 @@ public final class LatheLayout {
   // sync resolves for it, and the commons every JUnit Platform test classpath holds.
   public static final String JUNIT_PLATFORM_LAUNCHER = "junit-platform-launcher";
   public static final String JUNIT_PLATFORM_COMMONS = "junit-platform-commons";
+  // The engine that runs JUnit 3 and 4 tests on the platform: a sync adds it to a runner, and a
+  // run keeps it only for a module whose own test classpath has JUnit 4 and lacks it.
+  public static final String JUNIT_VINTAGE_ENGINE = "junit-vintage-engine";
   // The jar that captures a test JVM's launch.
   public static final String JUNIT_ARTIFACT_ID = "lathe-junit";
 

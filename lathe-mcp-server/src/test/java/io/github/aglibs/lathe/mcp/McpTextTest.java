@@ -1087,6 +1087,32 @@ class McpTextTest {
         .startsWith(lines("PASS — 2 passed, 0 failed, 0 skipped", "Ran: com.example.ShopTest"));
   }
 
+  // A run no engine found a test in exits 0 with nothing printed: the launch's notes say why.
+  @Test
+  void testRunResult_noTestRanWithNotes_listsTheNotes() {
+    assertThat(
+            text(
+                McpText.testRunResult(
+                    new LatheTestRun(
+                        true,
+                        List.of(),
+                        List.of("com.example.ShopTest"),
+                        0,
+                        0,
+                        0,
+                        0,
+                        List.of(),
+                        0,
+                        List.of(),
+                        List.of("JUnit 4 tests need the JUnit Vintage engine")),
+                    McpText.NO_NOTES)))
+        .isEqualTo(
+            lines(
+                "No test ran (exit 0)",
+                "Ran: com.example.ShopTest",
+                "Note: JUnit 4 tests need the JUnit Vintage engine"));
+  }
+
   // A method's family both ways: what it overrides by name, what overrides it, and apart what
   // redeclares it abstract. A type lists its subtypes; a field, or no symbol, has no family line.
   @Test

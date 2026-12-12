@@ -32,9 +32,12 @@ public final class ServerInstaller {
   private static final String PLATFORM_COMMONS =
       "%s:%s".formatted(PLATFORM_GROUP, LatheLayout.JUNIT_PLATFORM_COMMONS);
   private static final String JUPITER_API = "%s:junit-jupiter-api".formatted(JUPITER_GROUP);
+  private static final String VINTAGE_GROUP = "org.junit.vintage";
+  private static final String JUNIT_4 = "junit:junit";
   // JUnit 5's Jupiter runs on platform 1.x; from JUnit 6 on, both share one version.
   private static final int JUNIT_5_PLATFORM_MAJOR = 1;
   private static final int JUNIT_SHARED_VERSION_MAJOR = 6;
+  private static final int JUNIT_5_MAJOR = 5;
   // Versions that parse, newest first, then those that do not, in their given order.
   private static final Comparator<Optional<Version>> NEWEST_FIRST =
       Comparator.comparing(
@@ -233,9 +236,9 @@ public final class ServerInstaller {
   }
 
   // A runner for each JUnit platform version among the coordinates, by that version: the launcher
-  // at it, and the engine of the newest Jupiter of its generation when there is one (a JUnit 4
-  // module's vintage engine is on its own test classpath). A module replays on the runner of the
-  // platform its own test classpath holds, so a reactor on JUnit 5 and 6 at once runs both.
+  // at it, the engine of the newest Jupiter of its generation when there is one, and the vintage
+  // engine when the reactor has JUnit 4. A module replays on the runner of the platform its own
+  // test classpath holds, so a reactor on JUnit 5 and 6 at once runs both.
   public Map<String, List<Path>> resolveRunnerClasspaths(
       final Collection<String> externalCoordinates) throws SyncException {
     final Path runnerJar = resolveRunnerJar();
@@ -252,6 +255,7 @@ public final class ServerInstaller {
         classpath.addAll(resolveTransitiveJars(JUPITER_GROUP, ENGINE_ARTIFACT, jupiter.get()));
       }
 
+      classpath.addAll(vintageEngine(externalCoordinates, platform));
       runners.put(platform, List.copyOf(classpath));
     }
 
@@ -279,7 +283,36 @@ public final class ServerInstaller {
     final var jars = new ArrayList<Path>();
     jars.addAll(resolveTransitiveJars(PLATFORM_GROUP, LAUNCHER_ARTIFACT, platformVersion));
     jars.addAll(resolveTransitiveJars(JUPITER_GROUP, ENGINE_ARTIFACT, jupiterVersion));
+    jars.addAll(vintageEngine(externalCoordinates, platformVersion));
     return List.copyOf(jars);
+  }
+
+  // Surefire 3.6 runs a JUnit 4 module on the platform with a vintage engine of its own, so the
+  // module's test classpath holds none and its replay would find no test. The engine alone: what
+  // it needs besides JUnit 4 comes with the launcher, and the module brings its own JUnit 4.
+  private List<Path> vintageEngine(
+      final Collection<String> externalCoordinates, final String platform) throws SyncException {
+    if (versionsOf(externalCoordinates, JUNIT_4).stream().noneMatch(v -> v.startsWith("4."))) {
+      return List.of();
+    }
+
+    return List.of(
+        artifacts.resolve(
+            "%s:%s:%s"
+                .formatted(
+                    VINTAGE_GROUP, LatheLayout.JUNIT_VINTAGE_ENGINE, vintageVersion(platform))));
+  }
+
+  // The vintage engine shares the version of the platform it runs on, from JUnit 6 on; before,
+  // vintage 5.x.y runs on platform 1.x.y.
+  static String vintageVersion(final String platform) {
+    final OptionalInt platformMajor = major(platform);
+    final int dot = platform.indexOf('.');
+    return platformMajor.isPresent()
+            && platformMajor.getAsInt() == JUNIT_5_PLATFORM_MAJOR
+            && dot > 0
+        ? "%d%s".formatted(JUNIT_5_MAJOR, platform.substring(dot))
+        : platform;
   }
 
   // The versions of groupId:artifactId among groupId:artifactId:version coordinates, newest first

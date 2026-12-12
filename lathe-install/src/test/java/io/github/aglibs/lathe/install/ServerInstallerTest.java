@@ -174,6 +174,45 @@ class ServerInstallerTest {
         .noneMatch(name -> name.contains("engine"));
   }
 
+  // Surefire 3.6 runs JUnit 4 on the platform with a vintage engine of its own: each runner gets
+  // the engine paired with its platform, vintage 5.x.y for platform 1.x.y, and from 6 on the same
+  // version; a reactor without JUnit 4 (JUnit 3 is not on 4.x either) gets none.
+  @Test
+  void resolveRunnerClasspaths_reactorWithJUnit4_vintageEngineOfEachPlatform() {
+    final Map<String, List<Path>> runners =
+        new ServerInstaller(recording(new ArrayList<>()))
+            .resolveRunnerClasspaths(
+                List.of(
+                    "junit:junit:4.13.2",
+                    "org.junit.platform:junit-platform-commons:1.14.4",
+                    "org.junit.platform:junit-platform-commons:6.1.3"));
+
+    assertThat(names(runners.get("1.14.4")))
+        .contains("org.junit.vintage_junit-vintage-engine_5.14.4.jar");
+    assertThat(names(runners.get("6.1.3")))
+        .contains("org.junit.vintage_junit-vintage-engine_6.1.3.jar");
+    assertThat(
+            new ServerInstaller(recording(new ArrayList<>()))
+                .resolveRunnerClasspaths(
+                    List.of("junit:junit:3.8.2", "org.junit.platform:junit-platform-commons:6.1.3"))
+                .get("6.1.3"))
+        .noneMatch(jar -> jar.toString().contains("vintage"));
+  }
+
+  @Test
+  void resolveRunnerClasspath_reactorWithJUnit4_addsTheVintageEngine() {
+    final var resolved = new ArrayList<String>();
+
+    new ServerInstaller(recording(resolved))
+        .resolveRunnerClasspath(
+            List.of(
+                "junit:junit:4.13.2",
+                "org.junit.jupiter:junit-jupiter-api:6.1.3",
+                "org.junit.platform:junit-platform-commons:6.1.3"));
+
+    assertThat(resolved).endsWith("org.junit.vintage:junit-vintage-engine:6.1.3");
+  }
+
   private static List<String> names(final List<Path> classpath) {
     return classpath.stream().map(path -> path.getFileName().toString()).toList();
   }

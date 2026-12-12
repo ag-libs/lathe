@@ -74,6 +74,35 @@ class RunCoordinatorTest extends ServiceTestBase {
     assertThat(RunCoordinator.runnerFor(List.of("classes"), runners, fallback)).isEqualTo(fallback);
   }
 
+  // Surefire 3.6 runs a JUnit 4 module with a vintage engine of its own, which its captured
+  // classpath lacks: the runner's vintage engine stays for it. A module with its own vintage engine
+  // (two engines with one ID fail the launch), or without a JUnit 4 it runs, goes without.
+  @Test
+  void runnerFor_junit4WithoutVintage_keepsTheRunnersVintageEngineOnlyThere() {
+    final String repo = Path.of("m2", "org", "junit").toString();
+    final Path vintage = Path.of(repo, "junit-vintage-engine-6.1.3.jar");
+    final List<Path> runner = List.of(Path.of("lathe-test-runner.jar"), vintage);
+    final String junit4 = Path.of(repo, "junit-4.13.2.jar").toString();
+
+    assertThat(RunCoordinator.runnerFor(List.of("test-classes", junit4), Map.of(), runner))
+        .isEqualTo(runner);
+    assertThat(
+            RunCoordinator.runnerFor(
+                List.of(junit4, Path.of(repo, "junit-vintage-engine-6.0.0.jar").toString()),
+                Map.of(),
+                runner))
+        .containsExactly(Path.of("lathe-test-runner.jar"));
+    assertThat(
+            RunCoordinator.runnerFor(
+                List.of(Path.of(repo, "junit-jupiter-api-6.1.3.jar").toString()), Map.of(), runner))
+        .containsExactly(Path.of("lathe-test-runner.jar"));
+    // The engine refuses JUnit 4 before 4.12, which a Jupiter module may hold through a library.
+    assertThat(
+            RunCoordinator.runnerFor(
+                List.of(Path.of(repo, "junit-4.11.jar").toString()), Map.of(), runner))
+        .containsExactly(Path.of("lathe-test-runner.jar"));
+  }
+
   // The debug readiness gate: attachDebugHost waits on the future jdwpReadyConsumer completes when
   // the JVM's JDWP "Listening for transport ..." banner is drained -- replacing the old TCP probe
   // that the agent misread as a failed handshake. Covered here at the consumer, so no suspended JVM

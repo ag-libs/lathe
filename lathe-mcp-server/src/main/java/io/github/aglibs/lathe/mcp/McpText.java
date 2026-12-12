@@ -671,11 +671,16 @@ final class McpText {
     }
 
     // No test reported back: the JVM failed before (a test that does not compile, a broken
-    // launch), so its exit code and last lines say why, not a "PASS" over nothing.
+    // launch), or no engine found a test, so its exit code, last lines and the launch's notes say
+    // why, not a "PASS" over nothing.
     if (run.total() == 0) {
       return result(
-          "No test ran (exit %d)%nRan: %s%s"
-              .formatted(run.exitCode(), String.join(", ", run.ran()), outputLines(run.output())),
+          "No test ran (exit %d)%nRan: %s%s%s"
+              .formatted(
+                  run.exitCode(),
+                  String.join(", ", run.ran()),
+                  outputLines(run.output()),
+                  runNotes(run)),
           notes);
     }
 
@@ -690,8 +695,12 @@ final class McpText {
     return result(
         header
             + run.failures().stream().map(McpText::testFailureLines).collect(Collectors.joining())
-            + run.notes().stream().map("%nNote: %s"::formatted).collect(Collectors.joining()),
+            + runNotes(run),
         notes);
+  }
+
+  private static String runNotes(final LatheTestRun run) {
+    return run.notes().stream().map("%nNote: %s"::formatted).collect(Collectors.joining());
   }
 
   static String testFailureLines(final LatheTestFailure f) {
