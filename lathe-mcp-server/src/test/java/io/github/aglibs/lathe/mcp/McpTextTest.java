@@ -391,6 +391,21 @@ class McpTextTest {
         .doesNotContain("Stale:");
   }
 
+  // A client may truncate server instructions (Claude Code at about 2KB): what to do after an edit
+  // comes first, where agents left to themselves ran a full build instead of verify_change.
+  @Test
+  void instructions_afterAnEdit_verifyAndRunTestFirstAndUnderTheLimit() {
+    final String instructions = LatheMcpServer.INSTRUCTIONS;
+
+    assertThat(instructions.length()).isLessThan(2_000);
+    assertThat(instructions)
+        .contains("verify_change", "run_test", "Choose by task", "rename_symbol");
+    assertThat(instructions.indexOf("verify_change"))
+        .isLessThan(instructions.indexOf("Choose by task"))
+        .isLessThan(instructions.indexOf("rename_symbol"));
+    assertThat(instructions.indexOf("run_test")).isLessThan(instructions.indexOf("Choose by task"));
+  }
+
   // The module at the workspace root has the empty path: the summary names it ".", and so does a
   // module that depends on it (MC-108).
   @Test
