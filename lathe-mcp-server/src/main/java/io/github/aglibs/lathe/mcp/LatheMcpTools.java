@@ -189,7 +189,9 @@ final class LatheMcpTools {
                 generated source, or if it would change what a name means: a use the new name \
                 would capture (a shadowed field, a call picking the renamed overload) or a renamed \
                 use that would then refer to something else; the error names the file and line. \
-                The changed files are compiled before it returns, so follow-up \
+                The lines it changed are formatted with the project's formatter when that formatter \
+                formats ranges (google-java-format, palantir, Eclipse), so they need no format_file; \
+                the answer names those files. The changed files are compiled before it returns, so follow-up \
                 queries see the new names. Then \
                 call verify_change with no arguments to check the rewritten files and their callers, \
                 and run the sync it suggests for other modules.\
@@ -346,7 +348,8 @@ final class LatheMcpTools {
                 Format a Java file in place with the formatter the project pins (its Spotless \
                 step: google-java-format, palantir, Eclipse; or spring-javaformat), so your edits \
                 pass the build's formatting check. Returns the lines it rewrote, or says the file \
-                was already formatted. Call after editing a file, before verify_change.\
+                was already formatted. Call after editing a file, before verify_change; not after \
+                rename_symbol, whose answer names the files it formatted.\
                 """,
             LatheMcpTools::handleFormatFile),
         tool(

@@ -856,7 +856,8 @@ class McpTextTest {
             4,
             new LatheOutside(List.of(location("it/ShopIT.java", 12, "shop.count();")), 1),
             List.of(location("gen/ShopModel_.java", 5, "shop.count();")),
-            2);
+            2,
+            List.of("app/Shop.java"));
 
     final String text = text(McpText.renameResult(rename, McpText.NO_NOTES));
 
@@ -866,6 +867,12 @@ class McpTextTest {
                 "Renamed to total: 3 edit(s) across 2 file(s):",
                 "  app/Shop.java — 2 edit(s)",
                 "  gen/ShopView.java [GENERATED] — 1 edit(s)"))
+        .contains(
+            lines(
+                "",
+                "Formatted the renamed lines with the project's formatter in: app/Shop.java",
+                "",
+                "Not renamed — review:"))
         .endsWith(
             lines(
                 "Not renamed — review: the old name is still text in 4 place(s) (showing first 1):",
@@ -881,7 +888,15 @@ class McpTextTest {
             text(
                 McpText.renameResult(
                     new LatheRename(
-                        "total", 0, List.of(), List.of(), 0, LatheOutside.NONE, List.of(), 0),
+                        "total",
+                        0,
+                        List.of(),
+                        List.of(),
+                        0,
+                        LatheOutside.NONE,
+                        List.of(),
+                        0,
+                        List.of()),
                     McpText.NO_NOTES)))
         .isEqualTo("No references to rename.");
   }

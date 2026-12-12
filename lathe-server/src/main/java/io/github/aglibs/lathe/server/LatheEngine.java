@@ -923,7 +923,15 @@ public final class LatheEngine {
     final int generatedCount = renamed.leftInGenerated().size();
     if (textEdits.isEmpty()) {
       return new LatheRename(
-          newName, 0, List.of(), List.of(), 0, LatheOutside.NONE, generated, generatedCount);
+          newName,
+          0,
+          List.of(),
+          List.of(),
+          0,
+          LatheOutside.NONE,
+          generated,
+          generatedCount,
+          List.of());
     }
 
     final Map<String, String> moves = RenameProvider.fileMoves(edit);
@@ -972,6 +980,7 @@ public final class LatheEngine {
         files.stream()
             .map(written -> LatheUri.toPath(written.uri()))
             .collect(Collectors.toUnmodifiableSet()));
+    final List<String> formatted = formatRenamedLines(textEdits, moves);
     final int total = files.stream().mapToInt(LatheFileEdit::editCount).sum();
     // A rename changes only what resolves to the symbol: the name left as text is the agent's to
     // review, never edited here.
@@ -997,7 +1006,45 @@ public final class LatheEngine {
         mentions.size(),
         outside,
         generated,
-        generatedCount);
+        generatedCount,
+        formatted);
+  }
+
+  // A longer name can push a line past the formatter's limit, which the build's format check then
+  // fails: the lines the rename changed are formatted, as the agent would otherwise do file by
+  // file. A rename keeps every line where it was (a name holds no line break), so the edits'
+  // lines are the renamed file's.
+  private List<String> formatRenamedLines(
+      final Map<String, List<TextEdit>> textEdits, final Map<String, String> moves) {
+    if (!query(session -> session.formats().formatsRanges())) {
+      return List.of();
+    }
+
+    final List<String> formatted = new ArrayList<>();
+    for (final Map.Entry<String, List<TextEdit>> entry :
+        textEdits.entrySet().stream().sorted(Map.Entry.comparingByKey()).toList()) {
+      final String uri = moves.getOrDefault(entry.getKey(), entry.getKey());
+      final Path path = LatheUri.toPath(uri);
+      final List<Range> lines =
+          entry.getValue().stream().map(LatheEngine::wholeLines).distinct().toList();
+      final List<TextEdit> edits =
+          request(
+              fileWork(
+                  path,
+                  (session, fileUri, diagnostics, cancel, progress) ->
+                      session.formats().formatRangesFuture(fileUri, lines)));
+      if (!edits.isEmpty()) {
+        formatted.add(writeFile(path, uri, edits));
+      }
+    }
+
+    return List.copyOf(formatted);
+  }
+
+  private static Range wholeLines(final TextEdit edit) {
+    return new Range(
+        new Position(edit.getRange().getStart().getLine(), 0),
+        new Position(edit.getRange().getEnd().getLine() + 1, 0));
   }
 
   private static List<Location> renamedMentions(

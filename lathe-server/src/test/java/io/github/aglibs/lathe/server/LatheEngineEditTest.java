@@ -13,6 +13,7 @@ import io.github.aglibs.lathe.core.schema.FormatterSpec;
 import io.github.aglibs.lathe.core.schema.WorkspaceStyleData;
 import io.github.aglibs.lathe.server.engine.LatheFormat;
 import io.github.aglibs.lathe.server.engine.LatheImports;
+import io.github.aglibs.lathe.server.engine.LatheRename;
 import io.github.aglibs.lathe.server.format.FormatterFixtures;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -300,6 +301,66 @@ class LatheEngineEditTest extends LatheEngineTestBase {
   }
 
   // The style file lathe:sync writes for a project whose Spotless step pins google-java-format.
+  // A longer name pushes the caller's line past the formatter's limit: the rename formats the
+  // lines it changed, in every file it touched, and leaves the file's other lines as they were.
+  @Test
+  @EnabledForJreRange(minVersion = FormatterFixtures.GOOGLE_JAVA_FORMAT_MIN_JDK)
+  void rename_pinnedFormatter_formatsOnlyTheRenamedLines() throws Exception {
+    pinGoogleJavaFormat();
+    final String source =
+        """
+        package com.example;
+
+        class Sample {
+          static int go(int first, int second) {
+            return first + second;
+          }
+
+          int  untouched( ) {return 1;}
+        }
+        """;
+    final Path sample = TestCompiler.writeModuleSource(tmp, "com/example/Sample.java", source);
+    final Path caller =
+        TestCompiler.writeModuleSource(
+            tmp,
+            "com/example/Caller.java",
+            """
+            package com.example;
+
+            class Caller {
+              int call(int alphaValue, int betaValue) {
+                return Sample.go(alphaValue + alphaValue + alphaValue, betaValue + betaValue + 1);
+              }
+            }
+            """);
+    compileIntoMirror(sample, caller);
+    engine = new LatheEngine(tmp);
+
+    final LatheRename rename =
+        renameAt(sample, source, "go(int", "computeTheSumOfTwoNumbersWithAVeryLongName");
+
+    assertThat(rename.formatted()).containsExactly(FileUtil.slashed(tmp.relativize(caller)));
+    assertThat(Files.readString(caller))
+        .contains(
+            """
+                return Sample.computeTheSumOfTwoNumbersWithAVeryLongName(
+                    alphaValue + alphaValue + alphaValue, betaValue + betaValue + 1);
+            """);
+    assertThat(Files.readString(sample)).contains("  int  untouched( ) {return 1;}");
+  }
+
+  // Without a formatter the rename leaves the lines as it wrote them.
+  @Test
+  void rename_noFormatter_formatsNothing() throws Exception {
+    final String source = "package com.example; class Sample { int go() { return go(); } }";
+    final Path sample = TestCompiler.writeModuleSource(tmp, "com/example/Sample.java", source);
+    compileIntoMirror(sample);
+    engine = new LatheEngine(tmp);
+
+    assertThat(renameAt(sample, source, "go()", "run").formatted()).isEmpty();
+    assertThat(Files.readString(sample)).contains("int run() { return run(); }");
+  }
+
   private void pinGoogleJavaFormat() throws Exception {
     Json.write(
         new WorkspaceStyleData(
