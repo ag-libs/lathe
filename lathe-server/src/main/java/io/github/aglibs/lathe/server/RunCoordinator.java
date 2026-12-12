@@ -76,6 +76,7 @@ final class RunCoordinator {
   // Jar names of JUnit 4 and of the platform's all-in-one launcher, which carries its commons.
   private static final String JUNIT_4 = "junit";
   private static final String JUNIT_CONSOLE_STANDALONE = "junit-platform-console-standalone";
+  private static final int VINTAGE_MIN_JUNIT_4_MINOR = 12;
 
   private static final Logger LOG = Logger.getLogger(RunCoordinator.class.getName());
 
@@ -486,19 +487,57 @@ final class RunCoordinator {
 
   // The runner of the JUnit platform a module's own test classpath holds, so a reactor on JUnit 5
   // and 6 at once replays each module on its own; the workspace's runner when the sync resolved
-  // none for it.
+  // none for it. Its vintage engine only for a module that needs it: one on a classpath that has
+  // its own fails the launch (two engines with one ID), and one without JUnit 4 fails discovery.
   static List<Path> runnerFor(
       final List<String> classPath,
       final Map<String, List<Path>> runners,
       final List<Path> fallback) {
-    return classPath.stream()
-        .flatMap(
-            entry ->
-                FileUtil.jarVersion(Path.of(entry), LatheLayout.JUNIT_PLATFORM_COMMONS).stream())
-        .map(runners::get)
-        .filter(Objects::nonNull)
-        .findFirst()
-        .orElse(fallback);
+    final List<Path> runner =
+        classPath.stream()
+            .flatMap(
+                entry ->
+                    FileUtil.jarVersion(Path.of(entry), LatheLayout.JUNIT_PLATFORM_COMMONS)
+                        .stream())
+            .map(runners::get)
+            .filter(Objects::nonNull)
+            .findFirst()
+            .orElse(fallback);
+    return needsVintage(classPath)
+        ? runner
+        : runner.stream().filter(jar -> !isVintage(jar)).toList();
+  }
+
+  // JUnit 4 tests that only a vintage engine the build adds itself runs (Surefire 3.6's platform
+  // provider): the module's test classpath has JUnit 4 and no vintage engine. The engine refuses a
+  // JUnit 4 older than 4.12, which a Jupiter module may hold through a library: it gets none.
+  private static boolean needsVintage(final List<String> classPath) {
+    final List<Path> jars = classPath.stream().map(Path::of).toList();
+    return jars.stream().anyMatch(RunCoordinator::vintageRuns)
+        && jars.stream().noneMatch(RunCoordinator::isVintage);
+  }
+
+  private static boolean vintageRuns(final Path jar) {
+    final Optional<String> version = FileUtil.jarVersion(jar, JUNIT_4);
+    if (version.isEmpty() || !version.get().startsWith("4.")) {
+      return false;
+    }
+
+    final String minor = version.get().substring(2).split("[^0-9]", 2)[0];
+    return !minor.isEmpty() && Integer.parseInt(minor) >= VINTAGE_MIN_JUNIT_4_MINOR;
+  }
+
+  private static boolean isVintage(final Path jar) {
+    return FileUtil.jarVersion(jar, LatheLayout.JUNIT_VINTAGE_ENGINE).isPresent();
+  }
+
+  // A workspace synced before its runners carried the vintage engine.
+  private static List<String> vintageNotes(final List<String> classPath, final List<Path> runner) {
+    return needsVintage(classPath) && runner.stream().noneMatch(RunCoordinator::isVintage)
+        ? List.of(
+            "JUnit 4 tests run only on the JUnit Vintage engine, which this run lacks: on Maven, `%s` adds it; on Gradle, add `org.junit.vintage:junit-vintage-engine` as a testRuntimeOnly dependency"
+                .formatted(LatheLayout.SYNC_SCRIPT_COMMAND))
+        : List.of();
   }
 
   // A resolved launch with the completeness gate's notes, or the reasons it is blocked. A main has
@@ -573,18 +612,24 @@ final class RunCoordinator {
     }
 
     final Path resultsSink = Files.createTempFile("lathe-results-", ".ndjson");
+    final List<String> classPath = captured.template().classPath();
+    final List<Path> runner = inputs.runnerFor(classPath);
     final ResolvedLaunch launch =
         RunOverlay.applyToTest(
             captured.template(),
             inputs.root(),
             inputs.reactorRewrite(),
-            inputs.runnerFor(captured.template().classPath()),
+            runner,
             withTestFilter(inputs.root(), moduleRel, selections),
             resultsSink,
             overlay,
             jdwp);
     RunOverlay.makeCapturedWorkingDir(launch, overlay);
-    return Replay.ready(launch, resultsSink, captured.gate().notes());
+    return Replay.ready(
+        launch,
+        resultsSink,
+        Stream.concat(captured.gate().notes().stream(), vintageNotes(classPath, runner).stream())
+            .toList());
   }
 
   /**

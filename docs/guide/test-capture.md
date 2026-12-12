@@ -26,7 +26,7 @@ On older JUnit, Lathe filters them out.
 **Maven.** Add `clean` for the first capture so every module compiles with Lathe.
 A build with `-DskipTests` skips the JVM that records the launch.
 If older JUnit and `failIfNoTests` cause the build to fail, add `-DfailIfNoTests=false`.
-On JUnit 4 without the vintage engine, the tests can run in full, where a failing one fails the build, or Lathe can capture a launch it can't replay; see [Requirements](#requirements-and-current-limits).
+On JUnit 4 without the vintage engine, an older Surefire runs the tests in full, where a failing one fails the build; see [Requirements](#requirements-and-current-limits).
 Skipped-test warnings are expected.
 During a multi-module build, Maven can also warn that a dependency belongs to the reactor while the root sync is waiting for that module to build.
 
@@ -103,8 +103,9 @@ On every build:
   - With Surefire 3.5.2, for example, the tests run on its JUnit 4 provider, which capture-only mode cannot stop.
     `mvn test -Dlathe.capture.only=true` (and `.lathe/lathe-sync.sh --tests`) runs the whole suite, fails the build on a failing test, and captures nothing.
     A run from the editor or an agent says to add the vintage engine.
-  - With Surefire 3.6.1, the tests run on its JUnit Platform provider, and Lathe captures a launch it can't replay.
-    The tests pass in the build, but an agent's run fails with `NoClassDefFoundError: org/junit/platform/engine/…`, and the editor can mark them as failed.
+  - With Surefire 3.6.1, the tests run on its JUnit Platform provider, which adds a vintage engine of its own, and Lathe captures their launch.
+    Lathe's runs add the vintage engine the same way, at the version of the module's JUnit Platform.
+    A workspace synced by an older Lathe has no vintage engine for its runs: a run of such a module says no test ran and names the sync that adds it.
 - **A test JVM must start.**
   Skipping the test task entirely leaves the module without a new launch.
   Use [capture-only mode](#capture-without-running-tests) to record the launch without executing the tests.
