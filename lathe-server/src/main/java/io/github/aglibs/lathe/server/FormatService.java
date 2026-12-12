@@ -86,6 +86,12 @@ final class FormatService {
     restartToFormat = !formatting;
   }
 
+  // Whether a range request formats anything: only in-process engines format ranges.
+  boolean formatsRanges() {
+    eventLoop.checkOnLoop();
+    return engine != null && engine.formatsRanges();
+  }
+
   // A sync can change the formatter the style files name: format with the new one at once.
   void reloadStyle() {
     eventLoop.checkOnLoop();

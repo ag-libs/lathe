@@ -202,7 +202,7 @@ final class McpText {
     }
 
     final String text =
-        "Renamed to %s: %d edit(s) across %d file(s):%n%s%n%n%s%s%s%s"
+        "Renamed to %s: %d edit(s) across %d file(s):%n%s%n%n%s%s%s%s%s"
             .formatted(
                 rename.newName(),
                 rename.totalEdits(),
@@ -211,10 +211,19 @@ final class McpText {
                     .map(McpText::fileEditLine)
                     .collect(Collectors.joining(System.lineSeparator())),
                 RENAME_AUTHORITY,
+                formattedLines(rename),
                 mentionLines(rename),
                 outsideLines(rename.outside()),
                 generatedLines(rename));
     return usesResult(text, notes);
+  }
+
+  // The renamed lines the project's formatter rewrote: no format_file needed after the rename.
+  static String formattedLines(final LatheRename rename) {
+    return rename.formatted().isEmpty()
+        ? ""
+        : "%n%nFormatted the renamed lines with the project's formatter in: %s"
+            .formatted(String.join(", ", rename.formatted()));
   }
 
   // The rename edits no text; the agent decides about each place the old name still stands.
