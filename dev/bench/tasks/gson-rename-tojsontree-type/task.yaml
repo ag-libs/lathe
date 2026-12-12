@@ -1,0 +1,51 @@
+id: gson-rename-tojsontree-type
+repo: gson
+base: b222bd6
+kind: change
+axis: overload-rename
+cardinality: single
+note: >-
+  Several toJsonTree overloads (Gson's two, TypeAdapter's), so a text search drowns in look-alikes; a
+  missed call no longer compiles, so the compiler is a safety net and cost is the signal.
+  Was G2 in the 2026-12-09 efficiency pass.
+prompt: |
+  In class com.google.gson.Gson, rename ONLY the overload `toJsonTree(Object src, Type typeOfSrc)` to
+  `toJsonTreeOfType(Object src, Type typeOfSrc)`. Leave `Gson.toJsonTree(Object src)` and
+  `TypeAdapter.toJsonTree` unchanged. Update every call site in every module, main and test code, that
+  calls the renamed overload, and no other call site.
+gold:
+  # gold.py calls gson b222bd6 gson/src/main/java/com/google/gson/Gson.java:544, plus Gson.java:523,
+  # a call inside Gson itself that javac does not report (same top-level class), checked by hand.
+  sites:
+    - "gson/src/main/java/com/google/gson/Gson.java:523"
+    - "gson/src/main/java/com/google/gson/Gson.java:544"
+    - "gson/src/main/java/com/google/gson/internal/bind/TreeTypeAdapter.java:209"
+    - "gson/src/test/java/com/google/gson/DefaultMapJsonSerializerTest.java:39"
+    - "gson/src/test/java/com/google/gson/DefaultMapJsonSerializerTest.java:49"
+    - "gson/src/test/java/com/google/gson/DefaultMapJsonSerializerTest.java:63"
+    - "gson/src/test/java/com/google/gson/functional/InheritanceTest.java:129"
+    - "gson/src/test/java/com/google/gson/functional/InheritanceTest.java:145"
+    - "gson/src/test/java/com/google/gson/functional/JsonTreeTest.java:64"
+    - "gson/src/test/java/com/google/gson/functional/JsonTreeTest.java:79"
+    - "gson/src/test/java/com/google/gson/functional/JsonTreeTest.java:87"
+    - "gson/src/test/java/com/google/gson/functional/MapTest.java:715"
+    - "gson/src/test/java/com/google/gson/functional/PrimitiveTest.java:168"
+    - "gson/src/test/java/com/google/gson/functional/PrimitiveTest.java:170"
+    - "gson/src/test/java/com/google/gson/functional/PrimitiveTest.java:173"
+    - "gson/src/test/java/com/google/gson/functional/PrimitiveTest.java:175"
+    - "gson/src/test/java/com/google/gson/functional/PrimitiveTest.java:178"
+    - "gson/src/test/java/com/google/gson/functional/PrimitiveTest.java:179"
+    - "gson/src/test/java/com/google/gson/functional/PrimitiveTest.java:182"
+    - "gson/src/test/java/com/google/gson/functional/PrimitiveTest.java:183"
+    - "gson/src/test/java/com/google/gson/functional/PrimitiveTest.java:186"
+    - "gson/src/test/java/com/google/gson/functional/PrimitiveTest.java:188"
+  # Javadoc naming the overload: updating it is right, leaving it is not a miss.
+  optional:
+    - "gson/src/main/java/com/google/gson/Gson.java:512"
+    - "gson/src/main/java/com/google/gson/Gson.java:517"
+    - "gson/src/main/java/com/google/gson/Gson.java:529"
+    - "gson/src/main/java/com/google/gson/Gson.java:542"
+    - "gson/src/test/java/com/google/gson/functional/JsonTreeTest.java:33"
+    - "gson/src/test/java/com/google/gson/functional/JsonTreeTest.java:34"
+check:
+  compile: "-o -q -pl gson test-compile"

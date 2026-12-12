@@ -1,7 +1,4 @@
-# Raw per-run artifacts are NOT committed: they carry absolute local paths and the local Claude Code
-# config dump, are bulky, and are fully reproducible from the committed harness + tasks. Only curated
-# summaries (results/*.md, e.g. PILOT-R1.md) are tracked.
+# Campaign runs are not committed: they carry absolute local paths and agent transcripts, and are
+# reproducible from the harness and the tasks. Curated summaries (results/*.md) are tracked.
 /results/*/
-
-# Per-run MCP config dropped into worktrees (belt-and-suspenders; worktrees live under /tmp anyway).
-.mcp-bench.json
+__pycache__/

@@ -1,0 +1,49 @@
+id: dw-rename-register-class
+repo: dropwizard
+base: 08e290b764
+kind: change
+axis: overload-rename
+cardinality: multi
+note: >-
+  Class<?> is also an Object, so every missed call silently binds to register(Object) and compiles.
+  `register(` has hundreds of hits; one call passes a Class held in a variable (DropwizardClient), one is
+  a Mockito verify. Replaces the October pilot's dw-02, whose gold no longer applies to this clone;
+  the prompt no longer warns about the silent binding.
+prompt: |
+  `io.dropwizard.jersey.setup.JerseyEnvironment` has two overloads:
+  `register(Object component)` registers a singleton instance, and `register(Class<?> componentClass)`
+  registers a class for Jersey's dependency injection.
+
+  Rename ONLY the class overload `register(Class<?>)` to `registerResourceClass(Class<?>)`. Leave
+  `register(Object)` unchanged. Update every call site across the reactor that calls the class
+  overload so it calls `registerResourceClass` instead.
+gold:
+  # gold.py calls dropwizard 08e290b764 dropwizard-jersey/src/main/java/io/dropwizard/jersey/setup/JerseyEnvironment.java:45
+  sites:
+    - "docs/source/examples/core/src/main/java/io/dropwizard/documentation/MyApplication.java:11"
+    - "docs/source/examples/core/src/test/java/io/dropwizard/documentation/MyApplicationTest.java:39"
+    - "dropwizard-client/src/test/java/io/dropwizard/client/DropwizardApacheConnectorTest.java:230"
+    - "dropwizard-client/src/test/java/io/dropwizard/client/DropwizardSSLConnectionSocketFactoryTest.java:65"
+    - "dropwizard-client/src/test/java/io/dropwizard/client/JerseyIgnoreRequestUserAgentHeaderFilterTest.java:98"
+    - "dropwizard-e2e/src/main/java/com/example/validation/DefaultValidatorApp.java:11"
+    - "dropwizard-e2e/src/test/java/com/example/request_log/AbstractRequestLogPatternIntegrationTest.java:46"
+    - "dropwizard-example/src/main/java/com/example/helloworld/HelloWorldApplication.java:88"
+    - "dropwizard-example/src/main/java/com/example/helloworld/HelloWorldApplication.java:95"
+    - "dropwizard-forms/src/main/java/io/dropwizard/forms/MultiPartBundle.java:17"
+    - "dropwizard-jersey/src/main/java/io/dropwizard/jersey/setup/JerseyEnvironment.java:45"
+    - "dropwizard-testing/src/main/java/io/dropwizard/testing/common/DropwizardClient.java:67"
+  # Every call: a missed one compiles, bound to register(Object).
+  silent:
+    - "docs/source/examples/core/src/main/java/io/dropwizard/documentation/MyApplication.java:11"
+    - "docs/source/examples/core/src/test/java/io/dropwizard/documentation/MyApplicationTest.java:39"
+    - "dropwizard-client/src/test/java/io/dropwizard/client/DropwizardApacheConnectorTest.java:230"
+    - "dropwizard-client/src/test/java/io/dropwizard/client/DropwizardSSLConnectionSocketFactoryTest.java:65"
+    - "dropwizard-client/src/test/java/io/dropwizard/client/JerseyIgnoreRequestUserAgentHeaderFilterTest.java:98"
+    - "dropwizard-e2e/src/main/java/com/example/validation/DefaultValidatorApp.java:11"
+    - "dropwizard-e2e/src/test/java/com/example/request_log/AbstractRequestLogPatternIntegrationTest.java:46"
+    - "dropwizard-example/src/main/java/com/example/helloworld/HelloWorldApplication.java:88"
+    - "dropwizard-example/src/main/java/com/example/helloworld/HelloWorldApplication.java:95"
+    - "dropwizard-forms/src/main/java/io/dropwizard/forms/MultiPartBundle.java:17"
+    - "dropwizard-testing/src/main/java/io/dropwizard/testing/common/DropwizardClient.java:67"
+check:
+  compile: "-o -q test-compile -Dspotless.check.skip=true -Denforcer.skip=true -Dpgpverify.skip=true"

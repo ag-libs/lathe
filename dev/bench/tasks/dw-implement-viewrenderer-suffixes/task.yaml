@@ -1,0 +1,46 @@
+id: dw-implement-viewrenderer-suffixes
+repo: dropwizard
+base: 08e290b764
+kind: change
+axis: implement-interface
+cardinality: multi
+note: >-
+  Add an SPI method and implement it in every ViewRenderer across modules, one of them an anonymous
+  class in a test that `grep "implements ViewRenderer"` misses. Compiler-enforced, so a miss shows as a
+  compile error: cost is the signal, and the hidden tests judge the result. The October pilot's dw-01.
+prompt: |
+  The view-rendering SPI `io.dropwizard.views.common.ViewRenderer` should be able to report which
+  template file suffixes each rendering engine handles, so the view bundle can validate configuration
+  up front.
+
+  Add a new method to the `ViewRenderer` interface:
+
+      /**
+       * @return the template file suffixes this renderer handles, e.g. {@code ".mustache"}.
+       */
+      java.util.Set<String> getSupportedTemplateSuffixes();
+
+  Implement it in every `ViewRenderer` across the project so the build compiles and all existing tests
+  pass. Each implementation must return exactly the suffixes that renderer already recognises (see each
+  renderer's `isRenderable` / file pattern): the Mustache renderer handles `.mustache`; the Freemarker
+  renderer handles `.ftl`, `.ftlh`, and `.ftlx`.
+gold:
+  # gold.patch applied at the base, `git diff -U0` (insertions count as the line they follow).
+  # Granularity is the file: where a new method goes in a class is the agent's choice.
+  granularity: file
+  sites:
+    - "dropwizard-views/src/main/java/io/dropwizard/views/common/ViewRenderer.java:45"
+    - "dropwizard-views-mustache/src/main/java/io/dropwizard/views/mustache/MustacheViewRenderer.java:77"
+    - "dropwizard-views-freemarker/src/main/java/io/dropwizard/views/freemarker/FreemarkerViewRenderer.java:111"
+    - "dropwizard-views/src/test/java/io/dropwizard/views/common/ViewBundleTest.java:84"
+check:
+  # Hidden from the agent: test.patch adds one test per renderer asserting its exact suffix set.
+  test_patch: test.patch
+  oracle: "-o -q -pl dropwizard-views,dropwizard-views-mustache,dropwizard-views-freemarker -am test -Dtest=MustacheSupportedSuffixesTest,FreemarkerSupportedSuffixesTest,MustacheViewRendererTest,FreemarkerViewRendererTest,ViewBundleTest -Dsurefire.failIfNoSpecifiedTests=false -Dspotless.check.skip=true -Denforcer.skip=true -Dpgpverify.skip=true"
+  fail_to_pass:
+    - "io.dropwizard.views.mustache.MustacheSupportedSuffixesTest"
+    - "io.dropwizard.views.freemarker.FreemarkerSupportedSuffixesTest"
+  pass_to_pass:
+    - "io.dropwizard.views.mustache.MustacheViewRendererTest"
+    - "io.dropwizard.views.freemarker.FreemarkerViewRendererTest"
+    - "io.dropwizard.views.common.ViewBundleTest"

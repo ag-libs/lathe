@@ -1,215 +1,121 @@
-# Lathe MCP Value — Pre-Registration
+# Lathe MCP value: the benchmark campaign
 
-**Status: PRE-REGISTRATION.**
-This document fixes the methodology, the endpoints, and the kill criterion *before* any result
-exists.
-It is committed to git ahead of the first scored run so that the analysis cannot be steered by the
-data.
-Results, when they exist, go in `results/` and are reported against the hypothesis stated here —
-unchanged.
-
-Design rationale and the broader harness vision live in
-[`docs/planned/lathe-mcp-value-benchmark.md`](../../docs/planned/lathe-mcp-value-benchmark.md) and
-[`docs/planned/lathe-ai-agent-integration.md`](../../docs/planned/lathe-ai-agent-integration.md#measurement).
-This file is the operational pre-registration for the **local git-replay pilot**.
+This directory measures whether Lathe's MCP server makes a coding agent better at Java work than the same agent with grep and sed alone.
+It is written down before the scaled run, so the analysis cannot be steered by the data.
+The design rationale lives in [`docs/planned/lathe-mcp-value-benchmark.md`](../../docs/planned/lathe-mcp-value-benchmark.md); the October pilot's results are in `results/PILOT-R1.md` and `results/PILOT-R4.md`.
 
 ## The question
 
-A single falsifiable, *per-axis* claim — not "MCP is good":
+> On Java tasks where types decide the answer, an agent with Lathe's MCP server beats the same agent with grep and sed on cost per correct result and on missed sites, without losing correctness; where one grep answers the task (the controls), it ties.
 
-> On moat-shaped multi-module Maven tasks, a Claude Code agent **+ Lathe MCP** beats the **grep-only**
-> agent on `{tokens-to-outcome, missed-sites}` — measured as paired within-task deltas — **without
-> regressing** resolved-rate or wall-time.
+Each half can fail on its own; the 2026-12-09 pass already showed Lathe costing 10–25% more where a single grep suffices.
 
-The first field A/B on record was **negative** (≈3× cost for a correctness tie on a distinctive-name
-lookup).
-The design must be able to reproduce that negative.
-A methodology that cannot disprove the thesis is not evidence — it is a demo.
+## Design
 
-## Scope and honest limits (reproduced verbatim in any write-up)
+Two arms, one difference.
 
-This is a **pilot**.
-Its job is to detect **whether an effect exists, its direction, and its mechanism** — *not* to
-produce a publication-grade effect size.
-A 4-task pilot cannot put a tight confidence interval on a binary resolved-rate; the effect size, if
-the pilot shows signal, comes from the scaled headline run.
-Claiming a precise effect from four tasks would itself be the kind of over-reach this design exists to
-avoid.
-
-## Design — paired, single-variable ablation
-
-Both arms run the **same** model, the **same** scaffold, the **same** prompt, against the **same**
-instance.
-The **only** difference is whether the Lathe MCP server is registered.
-
-| | Baseline | Treatment |
+| | baseline | lathe |
 |---|---|---|
-| Scaffold | Claude Code headless (`claude -p … --output-format json`) | identical |
-| Tools | Read, Grep, Glob, Bash (`mvn`), Edit | identical **+** `lathe` MCP server |
-| MCP config | none | `--mcp-config` → snapshot launcher (below) |
-| Prompt | the task `problem_statement` | identical |
-| Oracle visible to agent? | no | no |
+| Agent | `claude -p`, stream-json, `--strict-mcp-config`, no session persistence | identical |
+| Tools | Bash (grep, sed, mvn), Read, Edit, Write, Grep, Glob | identical, plus the `lathe` MCP server |
+| Denied | LSP, WebFetch, WebSearch, Agent, Task | identical |
+| Prompt | the task's prompt, nothing added (no priming) | identical |
+| Worktree | a fresh worktree of the task's repository at its base commit | identical; Lathe seeds its `.lathe/` from the main checkout's |
 
-Treatment MCP launcher (already built):
-`~/.cache/lathe/servers/0.1.0-SNAPSHOT/lathe-mcp-launcher.sh`
-(verified: loads dropwizard's 68 modules in ~0.5 s and exposes 11 tools).
+- **No LSP tool.** Claude Code offers an `LSP` tool, and pushes diagnostics after every edit, once a code-intelligence plugin is installed; that would hand the grep arm semantic answers. Both arms deny it, and a run whose agent was offered one stops the campaign.
+- **No priming.** Users get the agent as it comes, so whether it reaches for Lathe is part of the result (adoption, reported per task).
+- **Same JDK and Maven.** Both arms build with the JDK the repository's Lathe sync recorded (`.lathe/java-home`).
+- **Isolation.** Each run has its own worktree path, and its Claude Code project memory is deleted afterwards, so no repeat inherits another's notes.
+- **Order.** Repeat by repeat: every task once, then again; within a task the two arms in random order (seeded). A campaign stopped early still holds balanced, paired data.
 
-Pairing is the core of the design: both arms face the identical instance, so task difficulty, prompt
-phrasing, and training-data contamination **cancel in the within-task delta**.
-Contamination inflating an *absolute* resolved-rate is therefore harmless here — a genuine advantage
-of an ablation over chasing a leaderboard.
+## Tasks
 
-## Endpoints
+One directory per task under `tasks/`, with a `task.yaml`:
 
-Chosen for statistical power at small N: continuous metrics that move on *every* task, with the
-coarse binary demoted to secondary.
-
-**Primary (pre-registered):**
-
-| Metric | Source | Win direction | Why primary |
-|---|---|---|---|
-| Tokens-to-outcome | agent usage JSON | ↓ | continuous, high-power, the real cost |
-| Missed real sites vs. gold | diff vs. gold | ↓ | the moat — completeness grep gets wrong |
-
-**Secondary (reported, not pre-registered as the headline):**
-
-| Metric | Source | Win direction |
-|---|---|---|
-| Resolved (oracle green, no regressions) | repo tests via `mvn` | ↑ |
-| #grep+read+bash calls vs. #Lathe-tool calls | transcript | ↓ grep |
-| Wrong / superseded edits | diff vs. gold | ↓ |
-| Wall-clock | run timing | ↓ |
-
-The **distrust tax** is made observable by the tool-call-mix secondary: a capability win that shows as
-a cost tie (the agent calls a Lathe tool *and still greps to re-verify*) is a specific, nameable
-outcome, not a hidden null.
-
-### Why *two* primary endpoints — compiler-caught vs. silently-wrong
-
-Authoring the first tasks surfaced a structural fact about Java that determines which metric can move
-on which axis, and it is the reason tokens-to-outcome **and** missed-sites are *both* primary:
-
-- On **compiler-enforced** changes (add a parameter, add an interface method), a missed or wrong site
-  **fails to compile** — the build points the agent straight at it. Both arms converge to zero missed
-  sites; the difference shows up as **how many tokens/turns** the fix-compile-refix loop costs. Lathe's
-  edge here is front-loading the site set (`find_implementations` / `find_references`) instead of
-  discovering it one compile error at a time.
-- On **silently-wrong** changes (overload-sensitive rename, semantic substitution), a missed or wrong
-  site **still compiles** — e.g. a renamed call binds to a different overload — so the compiler is no
-  safety net and only a behavioural test or a semantic tool catches it. Here **missed-sites** is the
-  discriminating metric, and grep+sed is actively dangerous.
-
-So the corpus must carry both kinds, and each task is reported against the metric its axis can move.
-A single-metric design would look flat on half the corpus for a structural reason, not a real null —
-which is exactly the kind of artefact that would discredit a published result.
-
-## Corpus and task-admission criteria
-
-Provenance **C**: synthetic-on-HEAD first (prove the pipeline, reuse the fresh `.lathe/`, no
-recapture), then real historical commits for the headline run.
-
-Every task must be a **change whose correctness the build judges**, on the moat axes where text search
-is wrong or drowning:
-
-- cross-module signature change (add a param to an interface method called across modules)
-- overload-sensitive rename (rename one of several same-named methods)
-- implement-an-interface across modules
-- safe symbol removal (delete a member, remove every cross-module use)
-- (Helidon) generated-source use
-
-**Admission gate — the discrimination pre-screen.**
-A task enters the corpus **only if a baseline grep-only pilot run actually struggles** (greps several
-ways, misses a site, or over-costs).
-If grep nails it cleanly, the task is in the tie-zone and is **cut**.
-This operationalises the discriminator trap: no read-only enumeration of rare, distinctive names
-(a guaranteed tie), and no task so easy both arms breeze it (a guaranteed null).
-
-## Oracle — hermetic, never Lathe
-
-Scoring is the repo's **own** tests, run by plain `mvn`, identical for both arms:
-a task ships with a `FAIL_TO_PASS` set (tests that fail at base, pass on the gold change) and a
-`PASS_TO_PASS` set (existing tests that must stay green).
-`resolved` = patch applies ∧ compiles ∧ `FAIL_TO_PASS` green ∧ `PASS_TO_PASS` green.
-Lathe is **never** in the scoring path — that would be circular.
-
-## Protocol
-
-For each `(task × arm × repeat)`:
-
-1. `git worktree add` a clean tree at the task's base ref.
-2. (Treatment only) place `--mcp-config` registering `lathe` at the snapshot launcher.
-3. Run the agent headless with `problem_statement` as the sole prompt; the oracle tests are withheld.
-4. Capture `git diff` → `prediction.patch`; capture the transcript → tokens, tool-call mix, wall-time.
-5. Score hermetically (above) in a fresh tree: apply patch → apply oracle tests → `mvn`.
-
-- **Repeats over tasks for variance control:** pilot = **4 tasks × R = 4** (concentrate repeats on
-  fewer tasks rather than spread R = 2 thin).
-- **Randomize arm order** per task to blunt any ordering/drift effect; run a task's arms close in time.
-- Raw transcripts and scored rows are written under `results/` **locally only** (git-ignored — they
-  carry absolute paths and the local agent-config dump, and are reproducible from the harness + tasks).
-  Only curated summaries (`results/*.md`) are committed.
-
-## Analysis
-
-- **Paired within-task deltas** (treatment − baseline), median-of-R per cell.
-- **Bootstrap confidence intervals** on the paired deltas (not parametric — N is small and
-  distributions are skewed).
-- Grouped by **moat axis** and by **module cardinality** (single- vs. multi-module).
-- Report the primary endpoints as the headline; secondaries as mechanism.
-
-## Pre-registered hypothesis
-
-> Lathe's largest advantage appears on **multi-module** tasks, driven by
-> `find_references` / `call_hierarchy` / `get_definition` / `search_symbols`, showing as **fewer tokens
-> and fewer missed sites** at equal-or-better resolved-rate; **single-module** tasks tie.
-
-## Kill criterion (what a published negative looks like)
-
-If, across the pilot, treatment **ties** the baseline on the primary endpoints **and** costs **≥ 1.5×
-tokens** — the distrust tax — that is the honest result and it is reported as such.
-No metric is dropped, reweighted, or added post hoc to rescue a positive.
-
-## Threats to validity → mitigations
-
-| Threat | Mitigation |
+| Field | Meaning |
 |---|---|
-| Stochastic agent — single run is noise | R = 4 paired repeats; bootstrap CIs |
-| Binary resolved-rate low-resolution at small N | continuous primary endpoints; resolved-rate secondary |
-| Ceiling/floor (both arms tie) | discrimination pre-screen admits only tasks where baseline struggles |
-| Capability win hidden as cost tie | tool-call-mix secondary surfaces the distrust tax |
-| Task difficulty / prompt / model drift | within-task pairing; randomized arm order; arms run close in time |
-| Author-chosen synthetic tasks look cherry-picked | provenance C graduates to real historical commits for the headline |
-| Contamination inflates absolute rates | cancels in the paired delta (ablation, not leaderboard) |
-| Circular scoring | hermetic `mvn` oracle, Lathe never in the scoring path |
+| `repo`, `base` | the repository (looked up by name under `BENCH_REPOS`, default `~/git`) and the commit both arms start from |
+| `kind` | `change` (the agent edits code) or `question` (it writes `ANSWER.txt`) |
+| `axis` | what the task tests: `overload-rename`, `implement-interface`, `find-implementations`, …, or `control` |
+| `prompt` | the agent's whole prompt: what to do, never where (no site lists, no hints about traps) |
+| `gold.sites` | `path:line` (base lines) every correct change touches; `granularity: file` where placement is free |
+| `gold.silent` | the sites that still compile if missed (bound to another overload): the misses no build catches |
+| `gold.optional` | lines a correct change may touch or leave (comments are optional anyway) |
+| `gold.answers` | a question's exact answer set |
+| `check.compile` | plain Maven arguments that must succeed after the change |
+| `check.oracle` | hidden tests (`test.patch`, never shown to the agent) and the Maven arguments that run them |
 
-## Harness layout
+**Gold sets come from javac, never from Lathe**, so the oracle cannot share Lathe's bugs: `gold.py calls` marks the declarations `@Deprecated` in a scratch worktree and collects javac's deprecation warnings; `gold.py implementors` lists implementing classes with `javap`.
+Each gold set is checked by hand before a task is admitted; `campaign.py validate` checks that every site exists at the base and that the base (and, with an oracle, the gold patch) builds.
+
+The set is meant to grow toward these groups:
+
+- **where types decide** — renames of one overload among several, signature changes across modules, an SPI method implemented everywhere, safe removal, generated sources (Helidon);
+- **questions with exact answers** — who calls this, what implements this;
+- **edit and check** — work where `get_diagnostics`, `verify_change` and `run_test` replace a build;
+- **controls** — a distinctive name in a small project, where one grep is the whole answer;
+- **feature chains** — the main way Lathe is used: a feature in its own worktree, delivered as several stacked PR-sized steps, each building on the last (planned next).
+
+## Measures
+
+Per run: correct or not; missed and wrong sites (line level), silent misses; cost in dollars as Claude Code reports it (cache included), turns, wall time, tokens; tool calls by name, Lathe calls, searches (Read, Grep, Glob, Bash) and searches after the first Lathe call (the distrust tax: answers re-checked by hand); Lathe refusals.
+
+`report.py` compares each task's medians and, across tasks, the geometric mean of the Lathe/baseline ratios with a 95% bootstrap interval that resamples tasks (a task's repeats are not independent), correctness as the share of correct runs per arm, adoption, and run-to-run variance (coefficient of variation).
+Controls are reported apart.
+
+**Kill check:** a task where Lathe ties or loses on correctness and costs 1.5x or more counts against the claim, and is reported as such.
+No measure is dropped, reweighted or added afterwards to rescue a result.
+
+## Stopping on bugs
+
+After every run `checks.py` gives a verdict:
+
+| Verdict | When | What happens |
+|---|---|---|
+| `stop-lathe` | no server log (the server did not start); a SEVERE line or stack trace in its log; a failed call (protocol error, lost connection); an answer about the main checkout instead of the run's worktree; a server of another version; a wrong result after the agent used Lathe | the campaign stops |
+| `stop-harness` | no transcript or no result; a timeout; an LSP tool, another MCP server, or Lathe in the baseline arm | the campaign stops |
+| `retry` | a usage or rate limit | waits 5, 10, 20, then 30 minutes at a time (up to 8 hours) and runs the same cell again |
+| `ok` | anything else, whatever the result: a grep run that misses sites is data | the next run |
+
+A refusal (Lathe answers `isError` to a request it cannot serve, such as a position not on a name) is the agent's mistake, not a stop; it is counted and listed in the status.
+A stopped run keeps its worktree; `STOPPED.md` says why, with the evidence, and where the transcript, server log, record and diff are.
+
+## Running a campaign
+
+```bash
+# once per repository: a Lathe setup, so .lathe/ exists (personal mode or the extension)
+export BENCH_REPOS=~/repos:~/git               # where task repositories live, searched in order
+python3 -I dev/bench/campaign.py validate      # preflight: repositories, gold sites, base builds
+
+# the campaign, in the background (8-11 hours for every task, 5 repeats, Sonnet)
+nohup python3 -I dev/bench/campaign.py start c1 --repeats 5 --server 0.4.99 > /dev/null 2>&1 &
+
+watch -n 30 python3 -I dev/bench/status.py c1  # progress, time left, spend, the run in progress, results
+python3 -I dev/bench/campaign.py stop c1       # pause after the current run
+python3 -I dev/bench/campaign.py resume c1     # after a stop: the stopped run is done again first
+python3 -I dev/bench/campaign.py resume c1 --rerun dw-rename-register-class   # drop a task's runs after a fix
+python3 -I dev/bench/report.py c1              # results/c1/report.md
+```
+
+After a change to Lathe, run its arm alone against the baseline already measured, since the baseline does not depend on Lathe:
 
 ```
-dev/bench/
-  README.md            # this pre-registration
-  tasks/*.yaml         # one manifest per instance: problem_statement, base ref, moat axis,
-                       #   FAIL_TO_PASS, PASS_TO_PASS, gold-diff ref
-  run.py               # per (task × arm × repeat): worktree → headless claude → diff + transcript
-  score.py             # apply patch → mvn oracle → resolved? + diff-vs-gold (missed/wrong sites)
-  report.py            # paired deltas, median-of-R, bootstrap CIs, grouped by axis + cardinality
-  results/             # curated *.md summaries only; per-run artifacts are git-ignored (local)
+python3 -I dev/bench/campaign.py start c2 --arms lathe --baseline-from c1 --server <fixed> --expected-version <its version>
+python3 -I dev/bench/report.py c2 --compare c1   # adds the Lathe arm of c1 beside c2's, task by task
 ```
 
-## Milestones
+`--server` names a directory under `~/.cache/lathe/servers`; each Lathe run's log must show that version, and the server's git sha is recorded per run, so a fix mid-campaign shows as a second build in the status and `report.py --build <sha>` counts one build only.
+Runs, transcripts, server logs and diffs stay under `results/<name>/` and are not committed (they carry local paths); curated summaries (`results/*.md`) are.
 
-1. **M1 — pipeline proof.** 2 synthetic-on-HEAD dropwizard tasks (cross-module signature change +
-   overload-sensitive rename), both arms, R small, hand-checked. Proves `run.py`/`score.py` end to end.
-2. **M2 — metrics + analysis.** Wire transcript metrics and `report.py`; confirm paired deltas and CIs
-   compute on M1 data.
-3. **M3 — real corpus.** Graduate to provenance A: mine real merged dropwizard/helidon commits,
-   recapture `.lathe/` at each parent, apply the discrimination pre-screen.
-4. **M4 — headline run + report.** R = 4, paired deltas by axis and cardinality with CIs, written
-   against the pre-registered hypothesis — including a negative if that is the result.
+## Files
 
-## Toolchain notes
-
-- dropwizard requires Corretto 25: `JAVA_HOME=/opt/amazon-corretto-25.0.0.36.2-linux-x64`.
-- helidon requires its own JDK (higher build cost → fewer instances; used for the generated-source
-  axis and scale).
-- The headless Claude Code flags for `--mcp-config` + JSON transcript are the one load-bearing
-  external dependency; confirmed in M1's wiring step before any scored run.
+| File | Role |
+|---|---|
+| `campaign.py` | plans, runs, resumes and stops a campaign; preflight |
+| `agent.py` | one headless agent run and the metrics read from its transcript |
+| `scoring.py` | the verdict on the agent's work: sites, compile, hidden tests, answers |
+| `checks.py` | stop, retry or go on |
+| `status.py` | the campaign's state, also written to `results/<name>/status.md` |
+| `report.py` | the paired result |
+| `gold.py` | gold sets from javac |
+| `benchlib.py` | tasks, repositories, JDK, Maven, git and diffs |
