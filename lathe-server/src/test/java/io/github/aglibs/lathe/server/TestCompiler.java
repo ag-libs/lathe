@@ -181,6 +181,50 @@ public final class TestCompiler {
         SourceFilter.NONE);
   }
 
+  // A javac plugin, as Error Prone is one: -Xplugin:WarnPlugin warns on every method named flagged.
+  public static Path warningPlugin(final Path root) throws IOException {
+    final Path pluginSource =
+        TestCompiler.writeAt(
+            root.resolve("plugin-src/plugin/WarnPlugin.java"),
+            """
+            package plugin;
+            import com.sun.source.tree.MethodTree;
+            import com.sun.source.util.*;
+            import javax.tools.Diagnostic;
+            public class WarnPlugin implements Plugin {
+              @Override public String getName() {
+                return "WarnPlugin";
+              }
+              @Override public void init(JavacTask task, String... args) {
+                task.addTaskListener(new TaskListener() {
+                  @Override public void finished(TaskEvent event) {
+                    if (event.getKind() != TaskEvent.Kind.ANALYZE) {
+                      return;
+                    }
+                    new TreePathScanner<Void, Void>() {
+                      @Override public Void visitMethod(MethodTree method, Void unused) {
+                        if (method.getName().contentEquals("flagged")) {
+                          Trees.instance(task).printMessage(Diagnostic.Kind.WARNING,
+                              "[Flagged] flagged by plugin", method, event.getCompilationUnit());
+                        }
+                        return super.visitMethod(method, unused);
+                      }
+                    }.scan(event.getCompilationUnit(), null);
+                  }
+                });
+              }
+            }
+            """,
+            1_000L);
+    final Path plugins = root.resolve("plugins");
+    TestJavac.compileToDir(plugins, pluginSource);
+    TestCompiler.writeAt(
+        plugins.resolve("META-INF/services/com.sun.source.util.Plugin"),
+        "plugin.WarnPlugin\n",
+        1_000L);
+    return plugins;
+  }
+
   // Compiles, under root, a processor that warns "noted by processor" on every root element but one
   // named Quiet*. Analysis runs without annotation processors, so only a write sees it.
   public static Path noteProcessor(final Path root) throws IOException {

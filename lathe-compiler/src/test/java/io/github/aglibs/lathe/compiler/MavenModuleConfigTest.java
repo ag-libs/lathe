@@ -163,6 +163,43 @@ class MavenModuleConfigTest {
         .containsExactly("--module-version", "27.0.0-SNAPSHOT", "-Werror");
   }
 
+  @Test
+  void of_failOnWarning_recordedAsWerrorOnce() {
+    final var config = new CompilerConfiguration();
+    config.setOutputLocation(tmp.resolve("target/classes").toString());
+    config.addCompilerCustomArgument("-Xlint:all", null);
+    config.setShowWarnings(true);
+    config.setFailOnWarning(true);
+
+    assertThat(MavenModuleConfig.of(config).compilerArgs())
+        .containsExactly("-Xlint:all", "-Werror");
+
+    config.addCompilerCustomArgument("-Werror", null);
+    assertThat(MavenModuleConfig.of(config).compilerArgs())
+        .containsExactly("-Xlint:all", "-Werror");
+  }
+
+  // Plexus passes -nowarn for <showWarnings>false</showWarnings>, so such a build passes with its
+  // warnings, and must not fail in Lathe.
+  @Test
+  void of_failOnWarningWithoutShowWarnings_recordedWithNowarn() {
+    final var config = new CompilerConfiguration();
+    config.setOutputLocation(tmp.resolve("target/classes").toString());
+    config.setShowWarnings(false);
+    config.setFailOnWarning(true);
+
+    assertThat(MavenModuleConfig.of(config).compilerArgs()).containsExactly("-nowarn", "-Werror");
+  }
+
+  @Test
+  void of_noFailOnWarning_recordsNoWerror() {
+    final var config = new CompilerConfiguration();
+    config.setOutputLocation(tmp.resolve("target/classes").toString());
+    config.addCompilerCustomArgument("-Xlint:all", null);
+
+    assertThat(MavenModuleConfig.of(config).compilerArgs()).containsExactly("-Xlint:all");
+  }
+
   // The compile's excludes are the tree's: Gson leaves module-info.java to ModiTect. Its includes
   // are not kept, as a second execution's would narrow the whole tree.
   @Test
