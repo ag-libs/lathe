@@ -1583,7 +1583,13 @@ public final class LatheEngine {
       final Map<String, List<Diagnostic>> checked, final Map<Path, List<Diagnostic>> failedWrites) {
     final var merged = new HashMap<>(checked);
     failedWrites.forEach(
-        (file, causes) -> merged.merge(LatheUri.fromPath(file), causes, WritePass::withWriteOnly));
+        (file, causes) -> {
+          // Checked against the edited sources, a file's javac errors are the check's to report.
+          final String uri = LatheUri.fromPath(file);
+          final List<Diagnostic> written =
+              checked.containsKey(uri) ? WritePass.beyondAnalysis(causes) : causes;
+          merged.merge(uri, written, WritePass::withWriteOnly);
+        });
     return Map.copyOf(merged);
   }
 
