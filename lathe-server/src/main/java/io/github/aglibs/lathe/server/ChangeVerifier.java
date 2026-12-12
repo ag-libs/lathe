@@ -531,16 +531,24 @@ final class ChangeVerifier {
   }
 
   // What an MCP answer cannot vouch for after its pass: files whose write failed and that are
-  // unchanged since (fixed in code, retried on their next edit), and what only a sync can fix.
+  // unchanged since (fixed in code, retried on their next edit), and what only a sync can fix. A
+  // tree the build fails too is named only by an answer about one of its files, or by a
+  // workspace-wide one (no files): on every other answer it was the same line each time.
   LatheNotes notes(final List<Path> files, final boolean buildFilesPending) {
     final Map<ModuleSourceConfig, Boolean> neverCompiled = new HashMap<>();
     final List<String> changeFailures = new ArrayList<>();
     final List<Path> sinceSync = new ArrayList<>();
+    final Set<ModuleSourceConfig> asked =
+        files.stream()
+            .map(state.registry()::moduleSourceFor)
+            .flatMap(Optional::stream)
+            .collect(Collectors.toUnmodifiableSet());
     for (final Map.Entry<Path, WritePass.FailedWrite> entry : stillFailing().toList()) {
-      if (failingSinceSync(entry.getKey(), neverCompiled)) {
-        sinceSync.add(entry.getKey());
-      } else {
+      if (!failingSinceSync(entry.getKey(), neverCompiled)) {
         changeFailures.add(failedLine(entry));
+      } else if (files.isEmpty()
+          || state.registry().moduleSourceFor(entry.getKey()).filter(asked::contains).isPresent()) {
+        sinceSync.add(entry.getKey());
       }
     }
 

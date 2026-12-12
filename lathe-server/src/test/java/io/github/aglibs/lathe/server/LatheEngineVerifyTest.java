@@ -584,6 +584,40 @@ class LatheEngineVerifyTest extends LatheEngineTestBase {
                     "%s:".formatted(Path.of("broken/src/main/java/com/example/First.java"))));
   }
 
+  // A module the build fails too is named by an answer about one of its files, or a workspace-wide
+  // one; an answer about another module's file leaves it out, as it says the same on every call.
+  @Test
+  void notes_moduleTheBuildFailsToo_namedOnlyForItsFilesOrTheWorkspace() throws Exception {
+    final Path sourceRoot = tmp.resolve("broken/src/main/java");
+    TestCompiler.writeModuleParams(tmp, "broken", sourceRoot, null);
+    final long synced =
+        Files.getLastModifiedTime(
+                tmp.resolve(LatheLayout.LATHE_DIR)
+                    .resolve("broken")
+                    .resolve(LatheLayout.paramsFileName("classes")))
+            .toMillis();
+    final Path broken =
+        TestCompiler.writeAt(
+            sourceRoot.resolve("com/example/First.java"),
+            "package com.example; class First { Missing m; }",
+            synced - 60_000L);
+    final Path okRoot = tmp.resolve("ok/src/main/java");
+    TestCompiler.writeModuleParams(tmp, "ok", okRoot, null);
+    final Path ok =
+        TestCompiler.writeAt(
+            okRoot.resolve("com/example/Fine.java"),
+            "package com.example; class Fine {}",
+            synced - 60_000L);
+    engine = new LatheEngine(tmp);
+    engine.verifyChange(List.of());
+    final String line =
+        "broken (classes): 1 file(s) the build does not compile either, unchanged since the last sync; not checked";
+
+    assertThat(engine.notes(List.of()).notCompiled()).containsExactly(line);
+    assertThat(engine.notes(List.of(broken)).notCompiled()).containsExactly(line);
+    assertThat(engine.notes(List.of(ok)).notCompiled()).isEmpty();
+  }
+
   // A caller of the change in a module the build fails too is not checked: its errors are the
   // build's, so only the caller the change breaks is reported.
   @Test
