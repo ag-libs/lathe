@@ -435,6 +435,55 @@ class LatheEngineVerifyTest extends LatheEngineTestBase {
             });
   }
 
+  // The write runs the build's javac plugins (Error Prone), which the editor's compiles leave out;
+  // under -Werror (Maven's <failOnWarning>) the build fails on their warning, and so does the
+  // check.
+  @Test
+  void verifyChange_buildPluginWarnsUnderWerror_reportsItAsAnError() throws Exception {
+    final Path callee = withWarningPlugin("-Werror");
+
+    assertThat(engine.verifyChange(List.of(callee)).perModule())
+        .singleElement()
+        .satisfies(
+            module ->
+                assertThat(module.diagnostics())
+                    .extracting(LatheDiagnostic::severity, LatheDiagnostic::message)
+                    .containsExactly(
+                        tuple(
+                            LatheDiagnostic.Severity.ERROR,
+                            "[Flagged] flagged by plugin (-Werror)")));
+  }
+
+  // Without -Werror the build passes with the warning, and the check does too.
+  @Test
+  void verifyChange_buildPluginWarnsWithoutWerror_reportsNothing() throws Exception {
+    final Path callee = withWarningPlugin();
+
+    assertThat(engine.verifyChange(List.of(callee)).perModule()).isEmpty();
+  }
+
+  // Callee, built clean, then edited to declare the method the plugin warns on.
+  private Path withWarningPlugin(final String... extraArgs) throws Exception {
+    final Path plugins = TestCompiler.warningPlugin(tmp);
+    final Path callee =
+        TestCompiler.writeModuleSource(
+            tmp,
+            "com/example/Callee.java",
+            "package com.example; class Callee { void greet() {} }");
+    compileIntoMirror(callee);
+    TestCompiler.writeModuleParams(
+        tmp,
+        "module",
+        List.of(tmp.resolve("module/src/main/java")),
+        null,
+        List.of(),
+        List.of(plugins),
+        Stream.concat(Stream.of("-Xplugin:WarnPlugin"), Arrays.stream(extraArgs)).toList());
+    engine = new LatheEngine(tmp);
+    writeNewer(callee, "package com.example; class Callee { void flagged() {} }");
+    return callee;
+  }
+
   @Test
   void verifyChange_noFilesAfterARenameThatBreaksAnUneditedSubclass_reportsIt() throws Exception {
     final String source = "package com.example;\nclass Callee {\n  void greet() {}\n}\n";

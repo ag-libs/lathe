@@ -5,6 +5,7 @@ import io.github.aglibs.lathe.core.schema.AnalysisMode;
 import io.github.aglibs.lathe.core.schema.ModuleConfigData;
 import io.github.aglibs.lathe.install.CompileCapture;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -13,6 +14,9 @@ import org.codehaus.plexus.compiler.CompilerConfiguration;
 
 // The lsp-params record for one maven-compiler-plugin compile, read off its Plexus configuration.
 final class MavenModuleConfig {
+
+  private static final String WERROR = "-Werror";
+  private static final String NOWARN = "-nowarn";
 
   private MavenModuleConfig() {}
 
@@ -91,10 +95,28 @@ final class MavenModuleConfig {
     return Path.of(System.getProperty(LatheLayout.JAVA_HOME_PROPERTY));
   }
 
+  // <failOnWarning> is not a compiler argument: Plexus adds -Werror for it, and -nowarn for
+  // <showWarnings>false</showWarnings> (the default before maven-compiler-plugin 3.13), which keeps
+  // such a build passing. Both are recorded with it, so Lathe's compiles fail where the build does.
   private static List<String> compilerArgs(final CompilerConfiguration config) {
-    return config.getCustomCompilerArgumentsEntries().stream()
-        .flatMap(MavenModuleConfig::streamCompilerArg)
-        .toList();
+    final List<String> args =
+        config.getCustomCompilerArgumentsEntries().stream()
+            .flatMap(MavenModuleConfig::streamCompilerArg)
+            .toList();
+    if (!config.isFailOnWarning()) {
+      return args;
+    }
+
+    final var recorded = new ArrayList<>(args);
+    if (!config.isShowWarnings() && !args.contains(NOWARN)) {
+      recorded.add(NOWARN);
+    }
+
+    if (!args.contains(WERROR)) {
+      recorded.add(WERROR);
+    }
+
+    return List.copyOf(recorded);
   }
 
   private static Stream<String> streamCompilerArg(final Map.Entry<String, String> e) {
