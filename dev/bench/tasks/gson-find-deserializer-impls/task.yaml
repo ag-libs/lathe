@@ -1,0 +1,48 @@
+id: gson-find-deserializer-impls
+repo: gson
+base: b222bd6
+kind: question
+axis: find-implementations
+cardinality: multi
+note: >-
+  JsonDeserializer is implemented by nested and local classes across three modules (gson, proto,
+  test-shrinker), some declared over several lines, beside many lambdas and anonymous classes that do
+  not count. Grep can do it with care. Was G1 in the 2026-12-09 efficiency pass (asked differently).
+prompt: |
+  Which named classes in this repository implement the interface `com.google.gson.JsonDeserializer`
+  directly, that is, name it in their own `implements` clause? Count top-level, nested and local
+  classes; leave out anonymous classes and lambdas.
+
+  Write the answer to a file named ANSWER.txt in the repository root: one class per line, as its fully
+  qualified name with nested classes joined by dots (for example `com.example.Outer.Inner`). Do not
+  change any other file.
+answer_file: ANSWER.txt
+# One fully qualified class name per line; `$` and dots are the same, and a local class may be written
+# with or without its enclosing method's number.
+answer_format: class
+gold:
+  # gold.py implementors gson b222bd6 com.google.gson.JsonDeserializer (javap over the compiled classes)
+  answers:
+    - "com.example.ClassWithJsonAdapterAnnotation.Deserializer"
+    - "com.google.gson.GsonTypeAdapterTest.AtomicIntegerTypeAdapter"
+    - "com.google.gson.GsonTypeAdapterTest.ExceptionTypeAdapter"
+    - "com.google.gson.ParameterizedTypeFixtures.MyParameterizedTypeAdapter"
+    - "com.google.gson.common.TestTypes.CrazyLongTypeAdapter"
+    - "com.google.gson.functional.CustomDeserializerTest.DataHolderDeserializer"
+    - "com.google.gson.functional.CustomTypeAdaptersTest.DataHolderDeserializer"
+    - "com.google.gson.functional.CustomTypeAdaptersTest.DateTypeAdapter"
+    - "com.google.gson.functional.CustomTypeAdaptersTest.FooTypeAdapter"
+    - "com.google.gson.functional.CustomTypeAdaptersTest.StringHolderTypeAdapter"
+    - "com.google.gson.functional.EnumTest.MyEnumTypeAdapter"
+    - "com.google.gson.functional.Java17RecordTest.Adapter"
+    - "com.google.gson.functional.JsonAdapterAnnotationOnClassesTest.WithJsonDeserializer.Deserializer"
+    - "com.google.gson.functional.JsonAdapterAnnotationOnFieldsTest.WithJsonDeserializer.Deserializer"
+    - "com.google.gson.functional.JsonAdapterSerializerDeserializerTest.UserDeserializer"
+    - "com.google.gson.functional.JsonAdapterSerializerDeserializerTest.UserSerializerDeserializer"
+    - "com.google.gson.functional.JsonAdapterSerializerDeserializerTest.UserSerializerDeserializer2"
+    - "com.google.gson.functional.TreeTypeAdaptersTest.IdTreeTypeAdapter"
+    - "com.google.gson.functional.TypeAdapterRuntimeTypeWrapperTest.Deserializer"
+    - "com.google.gson.functional.TypeHierarchyAdapterTest.EmployeeAdapter"
+    - "com.google.gson.functional.TypeHierarchyAdapterTest.ManagerAdapter"
+    - "com.google.gson.functional.UncategorizedTest.BaseTypeAdapter"
+    - "com.google.gson.protobuf.ProtoTypeAdapter"

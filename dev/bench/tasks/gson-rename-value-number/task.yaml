@@ -1,0 +1,66 @@
+id: gson-rename-value-number
+repo: gson
+base: b222bd6
+kind: change
+axis: overload-rename
+cardinality: multi
+note: >-
+  value(...) has seven overloads and hundreds of calls; four calls pass a boxed Integer/Double and
+  would silently bind to value(long)/value(double) if missed. Two modules (gson, test-shrinker).
+  Was M1 in the 2026-12-11 moat pass, there with a hint about the silent sites; the hint is gone here.
+prompt: |
+  In class com.google.gson.stream.JsonWriter, rename ONLY the overload `value(Number value)` to
+  `numberValue(Number value)`, together with its override in
+  com.google.gson.internal.bind.JsonTreeWriter. Leave the other `value(...)` overloads (String, boolean,
+  Boolean, float, double, long) unchanged. Update every call site in every module, main and test code,
+  that calls the renamed overload, and no other call site.
+gold:
+  # gold.py calls gson b222bd6 gson/src/main/java/com/google/gson/stream/JsonWriter.java:629
+  #   gson/src/main/java/com/google/gson/internal/bind/JsonTreeWriter.java:218
+  # 37 = the two declarations and 35 calls; matches the hand-checked set of 2026-12-11.
+  sites:
+    - "gson/src/main/java/com/google/gson/internal/bind/JsonElementTypeAdapter.java:162"
+    - "gson/src/main/java/com/google/gson/internal/bind/JsonTreeWriter.java:218"
+    - "gson/src/main/java/com/google/gson/internal/bind/NumberTypeAdapter.java:80"
+    - "gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:223"
+    - "gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:260"
+    - "gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:290"
+    - "gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:493"
+    - "gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:619"
+    - "gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:650"
+    - "gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java:673"
+    - "gson/src/main/java/com/google/gson/stream/JsonWriter.java:629"
+    - "gson/src/test/java/com/google/gson/internal/bind/JsonTreeWriterTest.java:257"
+    - "gson/src/test/java/com/google/gson/internal/bind/JsonTreeWriterTest.java:259"
+    - "gson/src/test/java/com/google/gson/internal/bind/JsonTreeWriterTest.java:261"
+    - "gson/src/test/java/com/google/gson/internal/bind/JsonTreeWriterTest.java:262"
+    - "gson/src/test/java/com/google/gson/internal/bind/JsonTreeWriterTest.java:264"
+    - "gson/src/test/java/com/google/gson/internal/bind/JsonTreeWriterTest.java:266"
+    - "gson/src/test/java/com/google/gson/internal/bind/JsonTreeWriterTest.java:276"
+    - "gson/src/test/java/com/google/gson/internal/bind/JsonTreeWriterTest.java:279"
+    - "gson/src/test/java/com/google/gson/internal/bind/JsonTreeWriterTest.java:344"
+    - "gson/src/test/java/com/google/gson/internal/bind/JsonTreeWriterTest.java:360"
+    - "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java:346"
+    - "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java:352"
+    - "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java:360"
+    - "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java:366"
+    - "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java:371"
+    - "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java:424"
+    - "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java:425"
+    - "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java:426"
+    - "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java:427"
+    - "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java:513"
+    - "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java:514"
+    - "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java:515"
+    - "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java:516"
+    - "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java:555"
+    - "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java:594"
+    - "test-shrinker/src/main/java/com/example/ClassWithAdapter.java:29"
+  # Missed, these still compile, bound to value(long) or value(double).
+  silent:
+    - "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java:424"
+    - "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java:425"
+    - "gson/src/test/java/com/google/gson/stream/JsonWriterTest.java:426"
+    - "test-shrinker/src/main/java/com/example/ClassWithAdapter.java:29"
+check:
+  compile: "-o -q -pl gson,test-shrinker -am test-compile"

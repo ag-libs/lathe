@@ -1,0 +1,27 @@
+id: petclinic-rename-getpet-name
+repo: petclinic
+base: 1a87d29
+kind: change
+axis: overload-rename
+cardinality: single
+note: >-
+  Three getPet overloads in one small module; `getPet(name, false)` inside Owner must stay. Small
+  enough that grep should tie; a missed call fails to compile. Was P2 in the 2026-12-09 efficiency pass.
+prompt: |
+  In class org.springframework.samples.petclinic.owner.Owner, rename ONLY the overload
+  `getPet(String name)` to `getPetByName(String name)`. Leave `getPet(Integer id)` and
+  `getPet(String name, boolean ignoreNew)` unchanged. Update every call site, main and test code, that
+  calls the renamed overload, and no other call site.
+gold:
+  # gold.py calls petclinic 1a87d29 src/main/java/org/springframework/samples/petclinic/owner/Owner.java:120
+  # Owner.java:121 calls the two-argument overload: not a site.
+  sites:
+    - "src/main/java/org/springframework/samples/petclinic/owner/Owner.java:120"
+    - "src/test/java/org/springframework/samples/petclinic/PetClinicConcurrencyTests.java:46"
+    - "src/test/java/org/springframework/samples/petclinic/owner/OwnerControllerTests.java:102"
+    - "src/test/java/org/springframework/samples/petclinic/service/ClinicServiceTests.java:181"
+    - "src/test/java/org/springframework/samples/petclinic/service/ClinicServiceTests.java:311"
+    - "src/test/java/org/springframework/samples/petclinic/service/ClinicServiceTests.java:312"
+  optional: []
+check:
+  compile: "-o -q test-compile -Dspring-javaformat.skip=true -Dcheckstyle.skip=true"

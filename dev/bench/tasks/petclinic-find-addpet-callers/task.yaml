@@ -1,0 +1,37 @@
+id: petclinic-find-addpet-callers
+repo: petclinic
+base: 1a87d29
+kind: question
+axis: control
+cardinality: single
+note: >-
+  Control: one module and a distinctive name, so `grep addPet(` answers it exactly. Lathe should tie
+  or cost a little more; a large Lathe loss here is the overhead finding. Was P1 in the 2026-12-09
+  efficiency pass.
+prompt: |
+  List every place in this project, main and test code, that calls the method `addPet(Pet)` of class
+  org.springframework.samples.petclinic.owner.Owner.
+
+  Write the answer to a file named ANSWER.txt in the repository root: one call per line, as
+  `path/from/the/repository/root/File.java:line`. Do not change any other file.
+answer_file: ANSWER.txt
+answer_format: site
+gold:
+  # gold.py calls petclinic 1a87d29 src/main/java/org/springframework/samples/petclinic/owner/Owner.java:100
+  # (the declaration itself left out: the question asks for calls)
+  answers:
+    - "src/main/java/org/springframework/samples/petclinic/owner/PetController.java:103"
+    - "src/main/java/org/springframework/samples/petclinic/owner/PetController.java:125"
+    - "src/main/java/org/springframework/samples/petclinic/owner/PetController.java:197"
+    - "src/test/java/org/springframework/samples/petclinic/owner/OwnerControllerTests.java:87"
+    - "src/test/java/org/springframework/samples/petclinic/owner/OwnerTests.java:32"
+    - "src/test/java/org/springframework/samples/petclinic/owner/OwnerTests.java:45"
+    - "src/test/java/org/springframework/samples/petclinic/owner/OwnerTests.java:46"
+    - "src/test/java/org/springframework/samples/petclinic/owner/PetControllerTests.java:80"
+    - "src/test/java/org/springframework/samples/petclinic/owner/PetControllerTests.java:81"
+    - "src/test/java/org/springframework/samples/petclinic/owner/VisitControllerTests.java:63"
+    - "src/test/java/org/springframework/samples/petclinic/service/ClinicServiceTests.java:171"
+    - "src/test/java/org/springframework/samples/petclinic/service/ClinicServiceTests.java:265"
+    - "src/test/java/org/springframework/samples/petclinic/service/ClinicServiceTests.java:272"
+    - "src/test/java/org/springframework/samples/petclinic/service/ClinicServiceTests.java:293"
+    - "src/test/java/org/springframework/samples/petclinic/service/ClinicServiceTests.java:305"
