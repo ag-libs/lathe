@@ -27,6 +27,9 @@ DEFAULT_MVN_ARGS = "-o -fae test-compile -Dspotless.check.skip=true -Denforcer.s
 WARNING = re.compile(r"\[WARNING\] (/\S+\.java):\[(\d+),\d+\] (.*deprecat.*)")
 
 
+SUPPRESSED = re.compile(r'@SuppressWarnings\s*\(\s*(value\s*=\s*)?(\{[^}]*\}|"[^"]*")\s*\)')
+
+
 def scratch(repo: Path, base: str, name: str) -> Path:
     wt = benchlib.WORK_DIR / "gold" / ("%s-%s" % (repo.name, name))
     benchlib.add_worktree(repo, wt, base)
@@ -42,6 +45,12 @@ def compile_all(repo: Path, wt: Path, mvn_args: str) -> subprocess.CompletedProc
         relaxed = relaxed.replace("<failOnWarning>true</failOnWarning>", "<failOnWarning>false</failOnWarning>")
         if relaxed != text:
             pom.write_text(relaxed, encoding="utf-8")
+    # A call inside @SuppressWarnings("deprecation") would not warn: drop the token in place, so no line moves.
+    for source in wt.rglob("*.java"):
+        text = source.read_text(encoding="utf-8", errors="surrogateescape")
+        unsuppressed = SUPPRESSED.sub(lambda m: m.group(0).replace('"deprecation"', '"bench-gold"'), text)
+        if unsuppressed != text:
+            source.write_text(unsuppressed, encoding="utf-8", errors="surrogateescape")
     args = shlex.split(mvn_args) + ["-Dmaven.compiler.showDeprecation=true", "-Dmaven.compiler.showWarnings=true",
                                     "-Dmaven.compiler.failOnWarning=false"]
     return benchlib.run_maven(repo, wt, args, timeout=3600)

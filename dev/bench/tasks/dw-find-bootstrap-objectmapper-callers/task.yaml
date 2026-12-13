@@ -1,0 +1,28 @@
+id: dw-find-bootstrap-objectmapper-callers
+repo: dropwizard
+base: 08e290b764
+kind: question
+axis: control
+cardinality: multi
+note: >-
+  Control with a shared name: nine classes declare `getObjectMapper()`, but every Bootstrap call is on a
+  receiver named `bootstrap`, so a grep for both words answers it exactly. Lathe should tie.
+prompt: |
+  List every place in this project, main and test code, that calls the method `getObjectMapper()` of
+  class io.dropwizard.core.setup.Bootstrap.
+
+  Write the answer to a file named ANSWER.txt in the repository root: one call per line, as
+  `path/from/the/repository/root/File.java:line`. Do not change any other file.
+answer_file: ANSWER.txt
+answer_format: site
+gold:
+  # gold.py calls dropwizard 08e290b764 dropwizard-core/src/main/java/io/dropwizard/core/setup/Bootstrap.java:175
+  # (the declaration itself left out: the question asks for calls)
+  answers:
+    - "dropwizard-core/src/main/java/io/dropwizard/core/cli/ConfiguredCommand.java:90"
+    - "dropwizard-core/src/main/java/io/dropwizard/core/cli/EnvironmentCommand.java:48"
+    - "dropwizard-core/src/test/java/io/dropwizard/core/setup/BootstrapTest.java:42"
+    - "dropwizard-core/src/test/java/io/dropwizard/core/setup/BootstrapTest.java:119"
+    - "dropwizard-hibernate/src/main/java/io/dropwizard/hibernate/HibernateBundle.java:48"
+    - "dropwizard-hibernate/src/test/java/io/dropwizard/hibernate/HibernateBundleTest.java:65"
+    - "dropwizard-hibernate/src/test/java/io/dropwizard/hibernate/dual/HibernateBundleTest.java:84"

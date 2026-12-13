@@ -1,8 +1,9 @@
 """Score one finished run in its worktree, never through Lathe: javac-derived gold sets and plain Maven.
 
 A change task is correct when every gold site changed, nothing else changed in code, the build compiles,
-and, where the task has hidden tests, they pass. A question task is correct when ANSWER.txt names exactly
-the gold answers.
+and, where the task has hidden tests, they pass. A feature chain (check.steps) must also be delivered as
+exactly that many commits on the base, each of which compiles on its own, with nothing left uncommitted.
+A question task is correct when ANSWER.txt names exactly the gold answers.
 """
 
 import re
@@ -17,6 +18,8 @@ COMMENT = re.compile(r"^\s*(//|/\*|\*|\*/)")
 
 
 def score(task: dict, repo: Path, worktree: Path, base_sha: str) -> dict:
+    # Read before the intent-to-add below touches the index.
+    steps = check_steps(task, repo, worktree, base_sha) if (task.get("check") or {}).get("steps") else None
     # New files count as changes too: mark them intent-to-add so the diff shows them.
     benchlib.git(worktree, "add", "-A", "-N", *PATHSPEC, check=False)
     diff = benchlib.git(worktree, "diff", base_sha, *PATHSPEC).stdout
@@ -26,7 +29,29 @@ def score(task: dict, repo: Path, worktree: Path, base_sha: str) -> dict:
         out.update(score_answer(task, worktree, diff))
     else:
         out.update(score_change(task, repo, worktree, base_sha, diff, diff_u0))
+    if steps is not None:
+        out["steps"] = steps
+        out["correct"] = bool(out.get("correct") and steps["ok"])
     return out
+
+
+def check_steps(task: dict, repo: Path, worktree: Path, base_sha: str) -> dict:
+    """Each commit on the base, built alone in a scratch worktree with the task's compile arguments."""
+    check = task["check"]
+    commits = benchlib.git(worktree, "rev-list", "--reverse", "%s..HEAD" % base_sha, check=False).stdout.split()
+    left = benchlib.git(worktree, "status", "--porcelain", *PATHSPEC, check=False).stdout.splitlines()
+    builds = []
+    for i, sha in enumerate(commits, 1):
+        scratch = worktree.parent / ("%s.step%d" % (worktree.name, i))
+        benchlib.add_worktree(repo, scratch, sha)
+        try:
+            build = benchlib.run_maven(repo, scratch, shlex.split(check["compile"]))
+        finally:
+            benchlib.remove_worktree(repo, scratch)
+        builds.append({"commit": sha[:10], "compiles": build.returncode == 0,
+                       "subject": benchlib.git(worktree, "log", "-1", "--format=%s", sha, check=False).stdout.strip()})
+    ok = len(commits) == check["steps"] and not left and all(b["compiles"] for b in builds)
+    return {"expected": check["steps"], "commits": len(commits), "uncommitted": left[:20], "builds": builds, "ok": ok}
 
 
 def score_change(task, repo, worktree, base_sha, diff, diff_u0) -> dict:
@@ -34,18 +59,22 @@ def score_change(task, repo, worktree, base_sha, diff, diff_u0) -> dict:
     sites = {benchlib.parse_site(s) for s in gold["sites"]}
     optional = {benchlib.parse_site(s) for s in gold.get("optional") or []}
     silent = {benchlib.parse_site(s) for s in gold.get("silent") or []}
+    # Files where any edit is fine: a declaration the build wants moved (Error Prone's grouping).
+    free = set(gold.get("free_files") or [])
     changed = benchlib.changed_lines(diff_u0)
     if gold.get("granularity") == "file":
         gold_files = {p for p, _ in sites}
         files = benchlib.changed_files(diff)
         missed = sorted(gold_files - files)
-        wrong = sorted(f for f in files - gold_files if f.endswith(".java"))
+        # A feature's own new tests are good practice, not a wrong edit: only main code counts.
+        wrong = sorted(f for f in files - gold_files if f.endswith(".java") and "/src/test/" not in f)
         silent_missed = []
     else:
         missed = sorted(sites - changed)
         # Only Java code can be a wrong edit: documentation (a manual's code example) may follow the rename.
         wrong = sorted(s for s in changed - sites - optional
-                       if s[0].endswith(".java") and not _comment_or_blank(worktree, base_sha, s))
+                       if s[0].endswith(".java") and s[0] not in free
+                       and not _comment_or_blank(worktree, base_sha, s))
         silent_missed = sorted(silent - changed)
     result = {
         "missed": ["%s:%d" % s if isinstance(s, tuple) else s for s in missed],

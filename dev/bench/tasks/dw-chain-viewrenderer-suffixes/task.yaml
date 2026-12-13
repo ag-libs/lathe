@@ -1,0 +1,46 @@
+id: dw-chain-viewrenderer-suffixes
+repo: dropwizard
+base: 08e290b764
+kind: change
+axis: feature-chain
+cardinality: multi
+note: >-
+  The main workflow: a feature in its own worktree, delivered as stacked PR-sized commits that each
+  build. The same feature as dw-implement-viewrenderer-suffixes, in three steps; the last one turns the
+  default method abstract, which breaks the anonymous renderer in ViewBundleTest that `grep "implements
+  ViewRenderer"` misses. Each commit is built alone; the hidden tests judge the final state.
+prompt: |
+  You are working in a fresh git worktree for one feature, which will be reviewed as three small
+  stacked pull requests. Deliver it as exactly three git commits on the current HEAD, in this order,
+  each of which compiles on its own and keeps the existing tests passing. Leave nothing uncommitted.
+
+  The feature: the view-rendering SPI `io.dropwizard.views.common.ViewRenderer` reports which template
+  file suffixes each rendering engine handles, so the view bundle can validate configuration up front.
+
+  1. Add to `ViewRenderer` a method `java.util.Set<String> getSupportedTemplateSuffixes()`, as a
+     default method returning an empty set, with Javadoc.
+  2. Implement it in the Mustache renderer, which handles `.mustache`.
+  3. Implement it in the Freemarker renderer, which handles `.ftl`, `.ftlh` and `.ftlx`; then make the
+     interface method abstract (no default), and implement it in every other `ViewRenderer` in the
+     project so everything still compiles.
+gold:
+  # The final state is dw-implement-viewrenderer-suffixes' gold.patch; granularity is the file.
+  granularity: file
+  sites:
+    - "dropwizard-views/src/main/java/io/dropwizard/views/common/ViewRenderer.java:45"
+    - "dropwizard-views-mustache/src/main/java/io/dropwizard/views/mustache/MustacheViewRenderer.java:77"
+    - "dropwizard-views-freemarker/src/main/java/io/dropwizard/views/freemarker/FreemarkerViewRenderer.java:111"
+    - "dropwizard-views/src/test/java/io/dropwizard/views/common/ViewBundleTest.java:84"
+check:
+  steps: 3
+  # Each commit is built alone with this; the final state also runs the hidden tests.
+  compile: "-o -q -pl dropwizard-views,dropwizard-views-mustache,dropwizard-views-freemarker -am test-compile -Dspotless.check.skip=true -Denforcer.skip=true -Dpgpverify.skip=true"
+  test_patch: test.patch
+  oracle: "-o -q -pl dropwizard-views,dropwizard-views-mustache,dropwizard-views-freemarker -am test -Dtest=MustacheSupportedSuffixesTest,FreemarkerSupportedSuffixesTest,MustacheViewRendererTest,FreemarkerViewRendererTest,ViewBundleTest -Dsurefire.failIfNoSpecifiedTests=false -Dspotless.check.skip=true -Denforcer.skip=true -Dpgpverify.skip=true"
+  fail_to_pass:
+    - "io.dropwizard.views.mustache.MustacheSupportedSuffixesTest"
+    - "io.dropwizard.views.freemarker.FreemarkerSupportedSuffixesTest"
+  pass_to_pass:
+    - "io.dropwizard.views.mustache.MustacheViewRendererTest"
+    - "io.dropwizard.views.freemarker.FreemarkerViewRendererTest"
+    - "io.dropwizard.views.common.ViewBundleTest"
