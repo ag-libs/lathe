@@ -73,6 +73,9 @@ final class WritePass {
   private static final String NO_CLASS_WRITTEN = "no class was written";
   private static final String JAVAC_ERROR_PREFIX = "compiler.err.";
   private static final String PROCESSOR_ERROR_CODE = "compiler.err.proc.messager";
+  // An annotation processor's findings, of any kind: only a write runs processors.
+  private static final Set<String> PROCESSOR_CODES =
+      Set.of(PROCESSOR_ERROR_CODE, "compiler.warn.proc.messager", "compiler.note.proc.messager");
   // Long enough for another server's pass after a save; a query waits no longer than this for it.
   static final long OTHER_SERVER_GRACE_MS = 2_000;
   // How often a pass that a query waits on tries the write lock again, as LatheLock's own wait.
@@ -705,13 +708,30 @@ final class WritePass {
   }
 
   private static boolean isBeyondAnalysis(final Diagnostic diagnostic) {
-    final String code =
-        diagnostic.getCode() != null && diagnostic.getCode().isLeft()
-            ? diagnostic.getCode().getLeft()
-            : "";
+    final String code = codeOf(diagnostic);
     return !code.startsWith(JAVAC_ERROR_PREFIX)
         || ERROR_PRONE_CODES.contains(code)
         || PROCESSOR_ERROR_CODE.equals(code);
+  }
+
+  // Of a file's diagnostics, analysis and write merged, what only the build's compile finds: a
+  // plugin's or processor's finding, and an error -Werror made of a warning. An analysis redoes
+  // the rest, javac's warnings and Lathe's hints among them.
+  static List<Diagnostic> buildOnly(final List<Diagnostic> diagnostics) {
+    return diagnostics.stream()
+        .filter(
+            diagnostic ->
+                ERROR_PRONE_CODES.contains(codeOf(diagnostic))
+                    || PROCESSOR_CODES.contains(codeOf(diagnostic))
+                    || diagnostic.getSeverity() == DiagnosticSeverity.Error
+                        && isBeyondAnalysis(diagnostic))
+        .toList();
+  }
+
+  private static String codeOf(final Diagnostic diagnostic) {
+    return diagnostic.getCode() != null && diagnostic.getCode().isLeft()
+        ? diagnostic.getCode().getLeft()
+        : "";
   }
 
   // The analysis compile's diagnostics plus those only the build's compile found: the processors

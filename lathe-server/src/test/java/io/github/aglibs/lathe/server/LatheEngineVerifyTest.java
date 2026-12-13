@@ -732,6 +732,40 @@ class LatheEngineVerifyTest extends LatheEngineTestBase {
         .contains("incompatible types");
   }
 
+  // get_diagnostics agrees with verify_change: a file compiled against one whose write failed is
+  // analyzed with that file's edited source, not its last good class, and a file with an error of
+  // its own still reports it. B, which needs A's new class, keeps Callee's retried write failing.
+  @Test
+  void diagnostics_callerOfFileWithNoClassWritten_analyzedWithItsEditedSource() throws Exception {
+    final Path callee =
+        TestCompiler.writeModuleSource(
+            tmp,
+            "com/example/Callee.java",
+            "package com.example; class Callee { void greet() {} }");
+    final Path use =
+        TestCompiler.writeModuleSource(
+            tmp,
+            "com/example/Use.java",
+            "package com.example; class Use { void u() { new Callee().greet(); } }");
+    compileIntoMirror(callee, use);
+    stampModule(callee, use);
+    engine = new LatheEngine(tmp);
+
+    writeNewer(callee, "package com.example; class Callee { void hello() {} }");
+    writeNewer(use, "package com.example; class Use { void u() { new Callee().hello(); } }");
+    final Path a = callee.resolveSibling("A.java");
+    writeNewer(a, "package com.example; class A { int broken = \"text\"; } class Neu {}");
+    writeNewer(callee.resolveSibling("B.java"), "package com.example; class B { Neu n; }");
+
+    assertThat(engine.diagnostics(use).value())
+        .noneMatch(d -> d.severity() == LatheDiagnostic.Severity.ERROR);
+    assertThat(engine.diagnostics(a).value())
+        .anyMatch(
+            d ->
+                d.severity() == LatheDiagnostic.Severity.ERROR
+                    && d.message().contains("incompatible types"));
+  }
+
   @Test
   void verifyChange_callerTheBuildFailsToo_onlyTheCallerTheChangeBreaksReported() throws Exception {
     final Path api = apiReactor(List.of("app"), List.of());
@@ -1110,6 +1144,25 @@ class LatheEngineVerifyTest extends LatheEngineTestBase {
             d ->
                 d.severity() == LatheDiagnostic.Severity.ERROR
                     && d.message().equals("noted by processor (-Werror)"));
+  }
+
+  // A file analyzed again beside another's failed write keeps what only the build's compile
+  // found: the processor's warning under -Werror is still its error, and the call to the renamed
+  // method resolves against the edited source.
+  @Test
+  void diagnostics_buildOnlyErrorBesideAFailedWrite_keepsTheErrorOnly() throws Exception {
+    final Path callee = moduleBuiltWithTheNoteProcessor(List.of("-Werror"));
+    final Path caller = callee.resolveSibling("Caller.java");
+    engine = new LatheEngine(tmp);
+
+    writeNewer(callee, "package com.example;\nclass Callee {\n  void wave() {}\n}\n");
+    writeNewer(
+        caller, "package com.example;\nclass Caller {\n  void run(Callee c) { c.wave(); }\n}\n");
+
+    assertThat(engine.diagnostics(caller).value())
+        .filteredOn(d -> d.severity() == LatheDiagnostic.Severity.ERROR)
+        .extracting(LatheDiagnostic::message)
+        .containsExactly("noted by processor (-Werror)");
   }
 
   // A warning only the build's compile reports, which fails nothing, is in the file's diagnostics
