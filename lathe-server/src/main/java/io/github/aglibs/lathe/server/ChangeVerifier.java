@@ -926,7 +926,8 @@ final class ChangeVerifier {
   // written or changed since the build) and, per module, the files that see them.
   VerifyPlan plan(final ReconcileOutcome outcome, final List<Path> files) {
     if (outcome.deferral() != ReconcileOutcome.DeferReason.NONE) {
-      return new VerifyPlan(outcome, List.of(), Map.of(), List.of(), 0, Map.of(), List.of());
+      return new VerifyPlan(
+          outcome, List.of(), Map.of(), List.of(), 0, Map.of(), List.of(), List.of());
     }
 
     // A file the build fails too is no change of the agent's: the startup pass and every later one
@@ -945,7 +946,8 @@ final class ChangeVerifier {
     final List<Path> changed = differingFromBuild(touched);
     final List<Path> leftCallers = files.isEmpty() ? stillLeftByRename() : List.of();
     if (changed.isEmpty() && leftCallers.isEmpty()) {
-      return new VerifyPlan(outcome, List.of(), Map.of(), List.of(), 0, Map.of(), List.of());
+      return new VerifyPlan(
+          outcome, List.of(), Map.of(), List.of(), 0, Map.of(), List.of(), List.of());
     }
 
     final Map<Path, List<Path>> referrers = referrersOf(changed, moduleDir -> true);
@@ -963,6 +965,7 @@ final class ChangeVerifier {
         downstreamModuleRels(changed, referrers),
         reactorModuleCount(),
         failedWrites(changed),
+        unwritten(changed),
         uncheckedCallers(referrers));
   }
 
@@ -988,6 +991,13 @@ final class ChangeVerifier {
             Collectors.toUnmodifiableMap(Map.Entry::getKey, entry -> entry.getValue().causes()));
   }
 
+  // The changed files whose classes are those of their last good compile, whatever failed their
+  // write: one with no error of its own (another file of its write failed it) too.
+  private List<Path> unwritten(final List<Path> changed) {
+    final Set<Path> changedFiles = Set.copyOf(changed);
+    return stillFailing().map(Map.Entry::getKey).filter(changedFiles::contains).toList();
+  }
+
   record VerifyPlan(
       ReconcileOutcome outcome,
       List<Path> changed,
@@ -995,6 +1005,7 @@ final class ChangeVerifier {
       List<String> downstream,
       int moduleCount,
       Map<Path, List<Diagnostic>> failedWrites,
+      List<Path> unwritten,
       List<Path> uncheckedCallers) {
 
     VerifyPlan {
@@ -1005,6 +1016,7 @@ final class ChangeVerifier {
       targets = Collections.unmodifiableMap(new LinkedHashMap<>(targets));
       downstream = List.copyOf(downstream);
       failedWrites = Map.copyOf(failedWrites);
+      unwritten = List.copyOf(unwritten);
       uncheckedCallers = List.copyOf(uncheckedCallers);
     }
   }
