@@ -552,8 +552,7 @@ final class ChangeVerifier {
       }
     }
 
-    final List<Map.Entry<Path, WritePass.FailedWrite>> causing =
-        changeFailures.stream().filter(entry -> !entry.getValue().causes().isEmpty()).toList();
+    final List<Map.Entry<Path, WritePass.FailedWrite>> causing = causingFailures();
     final Map<Boolean, List<Map.Entry<Path, WritePass.FailedWrite>>> byFollowing =
         changeFailures.stream()
             .collect(Collectors.partitioningBy(entry -> followsAnother(entry, causing)));
@@ -589,6 +588,21 @@ final class ChangeVerifier {
                     .flatMap(Optional::stream),
                 unsupportedJdkSources())
             .toList());
+  }
+
+  // The failures a change made with a cause of their own, which another failure can follow; one
+  // failing since the last sync is the build's.
+  private List<Map.Entry<Path, WritePass.FailedWrite>> causingFailures() {
+    final Map<ModuleSourceConfig, Boolean> neverCompiled = new HashMap<>();
+    final List<Map.Entry<Path, WritePass.FailedWrite>> causing = new ArrayList<>();
+    for (final Map.Entry<Path, WritePass.FailedWrite> entry : stillFailing().toList()) {
+      if (!entry.getValue().causes().isEmpty()
+          && !failingSinceSync(entry.getKey(), neverCompiled)) {
+        causing.add(entry);
+      }
+    }
+
+    return List.copyOf(causing);
   }
 
   // A failed write whose cause may be another's: javac writes no class for any file of a write that
@@ -981,12 +995,19 @@ final class ChangeVerifier {
 
   // The changed files the build's compile fails for a cause of their own, unchanged since, with
   // those causes: their classes are those of their last good compile, so their callers are checked
-  // against their edited source.
+  // against their edited source. One compiled against another's last good classes is left out
+  // when javac alone failed it: those errors are the other file's, and the check of its edited
+  // source reports any of its own. A processor or plugin error only the write finds keeps it in.
   private Map<Path, List<Diagnostic>> failedWrites(final List<Path> changed) {
     final Set<Path> changedFiles = Set.copyOf(changed);
+    final List<Map.Entry<Path, WritePass.FailedWrite>> causing = causingFailures();
     return stillFailing()
         .filter(entry -> changedFiles.contains(entry.getKey()))
         .filter(entry -> !entry.getValue().causes().isEmpty())
+        .filter(
+            entry ->
+                !WritePass.beyondAnalysis(entry.getValue().causes()).isEmpty()
+                    || !followsAnother(entry, causing))
         .collect(
             Collectors.toUnmodifiableMap(Map.Entry::getKey, entry -> entry.getValue().causes()));
   }

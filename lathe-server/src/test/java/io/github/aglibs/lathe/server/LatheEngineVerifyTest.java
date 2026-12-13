@@ -1203,6 +1203,54 @@ class LatheEngineVerifyTest extends LatheEngineTestBase {
         .anyMatch(d -> d.path().equals(zPath) && d.message().contains("unreported exception"));
   }
 
+  // A file compiled against a failed file's last good classes is left out of the failed writes
+  // only when javac alone failed it: an error only the build's compile finds, a processor's warning
+  // under -Werror here, is its own, so the answer still names it and reports the error.
+  @Test
+  void verifyChange_buildOnlyErrorDownstreamOfAFailedWrite_stillReportsIt() throws Exception {
+    final Path api =
+        TestCompiler.writeMirroredModule(
+                tmp,
+                "api",
+                Map.of(
+                    "com/example/api/Api.java", "package com.example.api;\npublic class Api {}\n"),
+                List.of(),
+                1_000L)
+            .get(0);
+    final Path app =
+        TestCompiler.writeMirroredModule(
+                tmp,
+                "app",
+                Map.of(
+                    "com/example/app/App.java",
+                    "package com.example.app;\nclass App { com.example.api.Api api; }\n"),
+                List.of("api"),
+                1_000L)
+            .get(0);
+    TestCompiler.writeModuleParams(
+        tmp,
+        "app",
+        List.of(tmp.resolve("app/src/main/java")),
+        null,
+        List.of(tmp.resolve("api/target/classes")),
+        List.of(TestCompiler.noteProcessor(tmp)),
+        List.of("-processor", "proc.NoteProcessor", "-Werror"));
+    engine = new LatheEngine(tmp);
+
+    writeNewer(api, "package com.example.api;\npublic class Api { Missing m; }\n");
+    writeNewer(
+        app, "package com.example.app;\nclass App {\n  com.example.api.Api api;\n  int n;\n}\n");
+    final LatheVerifyChange verify = engine.verifyChange(List.of());
+
+    final String appPath = FileUtil.slashed(tmp.relativize(app));
+    assertThat(verify.failedWrites())
+        .containsExactlyInAnyOrder(FileUtil.slashed(tmp.relativize(api)), appPath);
+    assertThat(verify.perModule())
+        .flatMap(LatheModuleDiagnostics::diagnostics)
+        .anyMatch(
+            d -> d.path().equals(appPath) && d.message().equals("noted by processor (-Werror)"));
+  }
+
   @Test
   void verifyChange_buildOnlyWarningWithoutWerror_reportsNoFailedWrite() throws Exception {
     final Path callee = moduleBuiltWithTheNoteProcessor(List.of());
