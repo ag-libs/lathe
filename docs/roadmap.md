@@ -211,7 +211,7 @@ One MCP session serves every git worktree it is asked about ([MC-87](gaps/gaps-a
 Then, from daily use: a launcher that fetches Lathe through the project's own build, setup the agent can start, a Claude Code plugin, and the benchmark against grep and jdtls.
 A server shared between sessions ([WS-58](gaps/gaps.md)) waits until measurements call for it.
 
-- The scaled MCP-value benchmark run (the local pilot has run; see
+- The scaled MCP-value benchmark run (local campaigns against grep have run; see
   [lathe-mcp-value-benchmark.md](planned/lathe-mcp-value-benchmark.md)), MCP streaming/cancel, and the thin
   Claude Code LSP plugin (see [lathe-ai-agent-integration.md](planned/lathe-ai-agent-integration.md)).
 
