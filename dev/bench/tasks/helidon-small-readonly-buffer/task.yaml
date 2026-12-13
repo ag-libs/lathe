@@ -1,0 +1,32 @@
+id: helidon-small-readonly-buffer
+repo: helidon
+base: 02e1fab3b6
+kind: change
+axis: small-everyday
+cardinality: single
+note: >-
+  Helidon PR #12249 (adb9a04382), replayed: a read-only buffer over part of an array read outside its
+  own range. A one-class bug fix with tests added to an existing test class.
+prompt: |
+  `io.helidon.common.buffers.ReadOnlyArrayData`, a read-only `BufferData` over a part of a byte
+  array (an offset and a length), does not keep reads inside that part. Make it honour its logical
+  range and read position. For a buffer over the 2 bytes `AB` in `prefixABsuffix`:
+
+  - `get(index)` is relative to the read position and only reaches the bytes still available:
+    `get(0)` is `A`, `get(1)` is `B`, `get(-1)` and `get(2)` throw
+    `IndexOutOfBoundsException`; after `skip(1)`, `get(0)` is `B` and `get(1)` throws;
+  - `readString(length, charset)` past what is available throws `IndexOutOfBoundsException` and
+    leaves the read position as it was; `readString(2, UTF_8)` is `AB`;
+  - `skip(-1)` throws `IndexOutOfBoundsException` without moving; `skip(n)` larger than what is
+    available skips to the end.
+check:
+  compile: "-o -q -pl common/buffers -am test-compile -Dcheckstyle.skip=true -Dspotbugs.skip=true -Denforcer.skip=true"
+  tests_from: adb9a04382
+  test_files:
+    - "common/buffers/src/test/java/io/helidon/common/buffers/ReadOnlyArrayDataTest.java"
+  oracle: "-o -q -pl common/buffers -am test -Dtest=ReadOnlyArrayDataTest,BufferDataTest,CompositeBufferDataTest -Dsurefire.failIfNoSpecifiedTests=false -Dcheckstyle.skip=true -Dspotbugs.skip=true -Denforcer.skip=true"
+  fail_to_pass:
+    - "io.helidon.common.buffers.ReadOnlyArrayDataTest"
+  pass_to_pass:
+    - "io.helidon.common.buffers.BufferDataTest"
+    - "io.helidon.common.buffers.CompositeBufferDataTest"

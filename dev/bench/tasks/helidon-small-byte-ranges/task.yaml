@@ -1,0 +1,35 @@
+id: helidon-small-byte-ranges
+repo: helidon
+base: ed48168121
+kind: change
+axis: small-everyday
+cardinality: single
+note: >-
+  Helidon PR #12259 (39b45a3762), replayed: static content served wrong bytes for some Range
+  requests. A bug fix in one module, two classes, with its own test.
+prompt: |
+  Helidon's static content support (`webserver/static-content`) answers some HTTP `Range`
+  requests wrongly. Fix it so that, for both file-system and classpath content, cached in memory or
+  not:
+
+  - a range that starts past 0 returns exactly the requested bytes: for a 7-byte file `Content`,
+    `bytes=2-4` is a 206 with `Content-Range: bytes 2-4/7` and the body `nte`;
+  - a range whose end is past the content is cut at the last byte: `bytes=2-999` is a 206 with
+    `Content-Range: bytes 2-6/7` and `ntent`;
+  - a suffix range longer than the content returns the whole content: `bytes=-999` is a 206 with
+    `Content-Range: bytes 0-6/7` and `Content`;
+  - for an empty file, a suffix range of non-zero length (`bytes=-1`, also in a list such as
+    `bytes=-1, 9223372036854775808-`) is ignored: a 200 with `Content-Length: 0`, no
+    `Content-Range` and no entity; `bytes=-0` and `bytes=0-` are a 416 with
+    `Content-Range: */0`.
+check:
+  compile: "-o -q -pl webserver/static-content -am test-compile -Dcheckstyle.skip=true -Dspotbugs.skip=true -Denforcer.skip=true"
+  tests_from: 39b45a3762
+  test_files:
+    - "webserver/static-content/src/test/java/io/helidon/webserver/staticcontent/StaticContentTest.java"
+  oracle: "-o -q -pl webserver/static-content -am test -Dtest=StaticContentTest,ByteRangeRequestTest,CachedHandlerTest -Dsurefire.failIfNoSpecifiedTests=false -Dcheckstyle.skip=true -Dspotbugs.skip=true -Denforcer.skip=true"
+  fail_to_pass:
+    - "io.helidon.webserver.staticcontent.StaticContentTest"
+  pass_to_pass:
+    - "io.helidon.webserver.staticcontent.ByteRangeRequestTest"
+    - "io.helidon.webserver.staticcontent.CachedHandlerTest"

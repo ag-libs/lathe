@@ -20,11 +20,12 @@ Two arms, one difference.
 | Tools | Bash (grep, sed, mvn), Read, Edit, Write, Grep, Glob | identical, plus the `lathe` MCP server |
 | Denied | LSP, WebFetch, WebSearch, Agent, Task | identical |
 | Prompt | the task's prompt, nothing added (no priming) | identical |
-| Worktree | a fresh worktree of the task's repository at its base commit | identical; Lathe seeds its `.lathe/` from the main checkout's |
+| Worktree | a fresh worktree at the task's base commit, made from a seed clone synced at that base (below) | identical; Lathe seeds its `.lathe/` from the seed's |
 
 - **No LSP tool.** Claude Code offers an `LSP` tool, and pushes diagnostics after every edit, once a code-intelligence plugin is installed; that would hand the grep arm semantic answers. Both arms deny it, and a run whose agent was offered one stops the campaign.
 - **No priming.** Users get the agent as it comes, so whether it reaches for Lathe is part of the result (adoption, reported per task).
 - **Same JDK and Maven.** Both arms build with the JDK the repository's Lathe sync recorded (`.lathe/java-home`).
+- **Seed clones.** A user's new task starts in a worktree of a main checkout they synced before, so every task's worktrees come from its own clone of the repository (`seeds.py`, under `$BENCH_WORK/seeds/`), checked out at the task's base and set up with Lathe's documented first build: synced, with each module's test launch captured. Seeded from the bench's own clone at another commit, a run waits for a sync its differing build files ask for; seeded without capture, its first `run_test` is sent off to capture one. A project's usual Maven arguments (Helidon's `-Ptests`) go in the seed's `.mvn/maven.config`, copied into each worktree, as Lathe's Maven guide advises.
 - **Isolation.** Each run has its own worktree path, and its Claude Code project memory is deleted afterwards, so no repeat inherits another's notes.
 - **Order.** Repeat by repeat: every task once, then again; within a task the two arms in random order (seeded). A campaign stopped early still holds balanced, paired data.
 
@@ -43,11 +44,13 @@ One directory per task under `tasks/`, with a `task.yaml`:
 | `gold.optional` | lines a correct change may touch or leave (comments are optional anyway) |
 | `gold.answers` | a question's exact answer set |
 | `check.compile` | plain Maven arguments that must succeed after the change |
-| `check.oracle` | hidden tests (`test.patch`, never shown to the agent) and the Maven arguments that run them |
+| `check.oracle` | hidden tests (`test.patch`, never shown to the agent) and the Maven arguments that run them; a run of them that hangs past 15 minutes fails |
+| `check.tests_from`, `check.test_files` | a real PR replayed: its own test files, checked out from its commit over the agent's work, take the place of `test.patch`; such a task has no gold sites, and its hidden tests alone decide |
 | `check.steps` | a feature chain: the run must leave exactly that many commits on the base, each built alone with `check.compile`, and nothing uncommitted |
 
 **Gold sets come from javac, never from Lathe**, so the oracle cannot share Lathe's bugs: `gold.py calls` marks the declarations `@Deprecated` in a scratch worktree and collects javac's deprecation warnings; `gold.py implementors` lists implementing classes with `javap`.
-Each gold set is checked by hand before a task is admitted; `campaign.py validate` checks that every site exists at the base and that the base (and, with an oracle, the gold patch) builds.
+Each gold set is checked by hand before a task is admitted; `campaign.py validate` checks that every site exists at the base and that the base (and, with an oracle, the gold patch) builds; for a replayed PR, that its tests fail at the base and pass with the PR's own change. A task that passed is not checked again until its `task.yaml` changes.
+A replayed PR's prompt states every behaviour its tests check, and never where to change the code; one baseline run per task before a campaign shows a prompt that still misses one.
 
 The set is meant to grow toward these groups:
 
@@ -59,7 +62,7 @@ The set is meant to grow toward these groups:
 
 ## Measures
 
-Per run: correct or not; missed and wrong sites (line level), silent misses; cost in dollars as Claude Code reports it (cache included), turns, wall time, tokens; tool calls by name, Lathe calls, searches (Read, Grep, Glob, Bash) and searches after the first Lathe call (the distrust tax: answers re-checked by hand); Lathe refusals.
+Per run: correct or not; missed and wrong sites (line level), silent misses; cost in dollars as Claude Code reports it (cache included), turns, wall time, tokens; tool calls by name, Lathe calls, searches (Read, Grep, Glob, Bash) and searches after the first Lathe call (the distrust tax: answers re-checked by hand); Lathe refusals, and Lathe's non-answers by kind (a deferred check, a file outside the build, a test run blocked for want of a capture, an error), each a detour for the agent whatever its cause; each Lathe call's time as the server logged it.
 
 `report.py` compares each task's medians and, across tasks, the geometric mean of the Lathe/baseline ratios with a 95% bootstrap interval that resamples tasks (a task's repeats are not independent), correctness as the share of correct runs per arm, adoption, and run-to-run variance (coefficient of variation).
 Controls are reported apart.
@@ -73,7 +76,7 @@ After every run `checks.py` gives a verdict:
 
 | Verdict | When | What happens |
 |---|---|---|
-| `stop-lathe` | no server log (the server did not start); a SEVERE line or stack trace in its log; a failed call (protocol error, lost connection); an answer about the main checkout instead of the run's worktree; a server of another version; a wrong result after the agent used Lathe | the campaign stops |
+| `stop-lathe` | no server log (the server did not start); a SEVERE line or stack trace in its log; a failed call (protocol error, lost connection); an answer about the main checkout instead of the run's worktree; a server of another version; a wrong result after the agent used Lathe (for a replayed PR, failing its tests is only noted, and the transcript reviewed: the agent's own mistakes there are common) | the campaign stops |
 | `stop-harness` | no transcript or no result; a timeout; an LSP tool, another MCP server, or Lathe in the baseline arm | the campaign stops |
 | `retry` | a usage or rate limit | waits 5, 10, 20, then 30 minutes at a time (up to 8 hours) and runs the same cell again |
 | `ok` | anything else, whatever the result: a grep run that misses sites is data | the next run |

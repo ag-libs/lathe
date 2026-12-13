@@ -1,0 +1,49 @@
+id: helidon-pr-json-list-helpers
+repo: helidon
+base: c5c14d66a9
+kind: change
+axis: pr-replay
+cardinality: multi
+note: >-
+  Helidon PR #12161 (e0adb6ed66), replayed: list helpers on JsonBinding, and a fix to the parser that
+  reads a JsonValue tree, which the helpers' tests need. A feature in two modules; the PR's own tests
+  judge it, taken from its commit (with json/binding's test dependencies).
+prompt: |
+  Binding a JSON array to a `List` with Helidon JSON Binding (`io.helidon.json.binding.JsonBinding`)
+  today needs a hand-built `GenericType<List<T>>`. Add list helpers, as default methods:
+
+  - `serializeList(List<T> values, Class<? super T> itemType)` returning the JSON `String`;
+    `serializeListToBytes(...)` returning `byte[]`; and `serializeList` overloads writing to an
+    `OutputStream`, a `Writer` and a `JsonGenerator` (the target first, then the list and item type);
+  - `deserializeList(..., Class<T> itemType)` returning `List<T>`, reading from a `String`, `byte[]`,
+    an `InputStream` (also with a buffer size, `InputStream, int, Class<T>`), a `Reader`, a
+    `JsonValue` and a `JsonParser`. JSON `null` deserializes to `null`.
+
+  The list's `GenericType` is built once per item type: put that in a package-private class
+  `io.helidon.json.binding.JsonBindingTypes` whose
+  `static <T> GenericType<List<T>> listType(Class<? super T> itemType)` returns the same instance for
+  repeated calls with the same item type.
+
+  Deserializing from a `JsonValue` must work for nested and empty structures too: today the parser
+  over a `JsonValue` tree (`JsonParser.create(JsonValue)`) gets the end tokens of empty arrays and
+  objects wrong, so `nextToken()` over `[]`, `{}` or `[{}]` does not return `]`, `}` and the closing
+  tokens in order. Fix that as well.
+check:
+  compile: "-o -q -Ptests -pl json/json,json/binding,json/tests/binding -am test-compile -Dcheckstyle.skip=true -Dspotbugs.skip=true -Denforcer.skip=true"
+  tests_from: e0adb6ed66
+  test_files:
+    - "json/binding/pom.xml"
+    - "json/binding/src/test/java/io/helidon/json/binding/JsonBindingTypesTest.java"
+    - "json/json/src/test/java/io/helidon/json/JsonValueParserTest.java"
+    - "json/tests/binding/src/test/java/io/helidon/json/tests/BindingMethod.java"
+    - "json/tests/binding/src/test/java/io/helidon/json/tests/ListTest.java"
+    - "json/tests/binding/src/test/java/io/helidon/json/tests/PolymorphismSupportTest.java"
+  oracle: "-o -q -Ptests -pl json/json,json/binding,json/tests/binding -am test -Dtest=JsonBindingTypesTest,JsonValueParserTest,ListTest,PolymorphismSupportTest,ArrayTest,GenericClassesTest -Dsurefire.failIfNoSpecifiedTests=false -Dcheckstyle.skip=true -Dspotbugs.skip=true -Denforcer.skip=true"
+  fail_to_pass:
+    - "io.helidon.json.binding.JsonBindingTypesTest"
+    - "io.helidon.json.JsonValueParserTest"
+    - "io.helidon.json.tests.ListTest"
+  pass_to_pass:
+    - "io.helidon.json.tests.PolymorphismSupportTest"
+    - "io.helidon.json.tests.ArrayTest"
+    - "io.helidon.json.tests.GenericClassesTest"

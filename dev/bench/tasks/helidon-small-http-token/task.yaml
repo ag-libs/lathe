@@ -1,0 +1,29 @@
+id: helidon-small-http-token
+repo: helidon
+base: d1336ca3e9
+kind: change
+axis: small-everyday
+cardinality: single
+note: >-
+  Helidon PR #12262 (6227f45098), replayed: HttpToken.validate accepted non-ASCII characters and the
+  empty string. A one-class bug fix with its own test: the no-harm campaign's kind of task, where Lathe
+  should not cost the agent more than grep does.
+prompt: |
+  `io.helidon.http.HttpToken.validate(String)` is meant to accept only HTTP tokens as RFC 9110
+  defines them: one or more `tchar` characters, which are ASCII letters, ASCII digits and
+  `! # $ % & ' * + - . ^ _ | ~` and the backtick. Today it accepts characters above ASCII, such as `é` or
+  `\u0100`, and the empty string. Make it follow the grammar: a valid token such as `*`, `gzip`,
+  `x-gzip_1`, or all fifteen of those symbols together, passes, and an empty token, one with a space, `;`, `=`, `/` or
+  any non-ASCII character throws `IllegalArgumentException`. A null token is a
+  `NullPointerException`.
+check:
+  compile: "-o -q -pl http/http -am test-compile -Dcheckstyle.skip=true -Dspotbugs.skip=true -Denforcer.skip=true"
+  tests_from: 6227f45098
+  test_files:
+    - "http/http/src/test/java/io/helidon/http/HttpTokenTest.java"
+  oracle: "-o -q -pl http/http -am test -Dtest=HttpTokenTest,Http1HeadersParserTest,HeaderValuesTest -Dsurefire.failIfNoSpecifiedTests=false -Dcheckstyle.skip=true -Dspotbugs.skip=true -Denforcer.skip=true"
+  fail_to_pass:
+    - "io.helidon.http.HttpTokenTest"
+  pass_to_pass:
+    - "io.helidon.http.Http1HeadersParserTest"
+    - "io.helidon.http.HeaderValuesTest"

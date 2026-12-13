@@ -1,0 +1,51 @@
+id: helidon-pr-huffman-codec
+repo: helidon
+base: cc2489dfb3
+kind: change
+axis: pr-replay
+cardinality: multi
+note: >-
+  Helidon PR #12289 (ec0557fea9), replayed: a shared Huffman codec in common/buffers that HTTP/2's
+  HPACK encoder and decoder move onto, the table moving with it. A cross-module refactor; the PR's own
+  tests judge it, taken from its commit. The prompt states the codec's contract, which the tests check.
+prompt: |
+  HTTP/3's QPACK needs the same Huffman code (RFC 7541, Appendix B) that Helidon's HTTP/2 HPACK
+  support already implements. Move it into a shared, public codec so both protocols can use one
+  implementation, and make the HTTP/2 HPACK Huffman encoder and decoder use it. HTTP/2 behaviour must
+  not change.
+
+  The codec is a final, non-instantiable class `io.helidon.common.buffers.HuffmanCodec` with only
+  static methods:
+
+  - `int encodedLength(CharSequence value)`: the number of bytes `value` encodes to.
+  - `int encode(CharSequence value, byte[] destination)`: encodes `value` at the start of
+    `destination` and returns the number of bytes written; returns -1, without writing past it, when
+    `destination` is too short. Bytes after the encoded length are left untouched.
+  - `int decode(BufferData source, int encodedLength, byte[] destination)`: reads exactly
+    `encodedLength` bytes from `source` and writes the decoded octets to `destination`, returning how
+    many it wrote. It checks first that `destination` can hold `encodedLength * 8 / 5` bytes and
+    throws `IndexOutOfBoundsException` otherwise, before reading anything.
+  - `void decode(BufferData source, int encodedLength, Appendable destination)`: the same, appending
+    each decoded octet as a char; an `IOException` from the `Appendable` is rethrown as
+    `UncheckedIOException`.
+
+  Each character is one octet (0-255): a character above 255 is an `IllegalArgumentException`.
+  Malformed input (an EOS symbol, padding longer than 7 bits or not all ones, an incomplete code) is
+  an `IllegalArgumentException`. A negative `encodedLength`, or one larger than what `source` has
+  available, is an `IndexOutOfBoundsException` thrown before anything is read. Null arguments are a
+  `NullPointerException`. Empty input encodes to and decodes from zero bytes. HTTP/2 keeps reporting
+  malformed Huffman data as an `Http2Exception` with the `COMPRESSION` error code, now with the
+  codec's `IllegalArgumentException` as its cause.
+check:
+  compile: "-o -q -pl common/buffers,http/http2 -am test-compile -Dcheckstyle.skip=true -Dspotbugs.skip=true -Denforcer.skip=true"
+  tests_from: ec0557fea9
+  test_files:
+    - "common/buffers/src/test/java/io/helidon/common/buffers/HuffmanCodecTest.java"
+    - "http/http2/src/test/java/io/helidon/http/http2/Http2HuffmanProtocolTest.java"
+  oracle: "-o -q -pl common/buffers,http/http2 -am test -Dtest=HuffmanCodecTest,Http2HuffmanProtocolTest,Http2HuffmanTest,Http2HeadersTest -Dsurefire.failIfNoSpecifiedTests=false -Dcheckstyle.skip=true -Dspotbugs.skip=true -Denforcer.skip=true"
+  fail_to_pass:
+    - "io.helidon.common.buffers.HuffmanCodecTest"
+    - "io.helidon.http.http2.Http2HuffmanProtocolTest"
+  pass_to_pass:
+    - "io.helidon.http.http2.Http2HuffmanTest"
+    - "io.helidon.http.http2.Http2HeadersTest"

@@ -6,6 +6,7 @@ Nothing here knows about arms or scoring policy; campaign.py, agent.py, scoring.
 import json
 import os
 import re
+import signal
 import subprocess
 from pathlib import Path
 
@@ -75,8 +76,20 @@ def java_env(repo: Path) -> dict:
 
 
 def run_maven(repo_for_jdk: Path, cwd: Path, args: list, timeout: int = 1800) -> subprocess.CompletedProcess:
-    return subprocess.run([plain_maven(), *args], cwd=str(cwd), env=java_env(repo_for_jdk),
-                          capture_output=True, text=True, timeout=timeout)
+    """Maven, ended with every process it started (a hung test fork included) once `timeout` passes.
+
+    A timed-out build returns exit 124 with what it printed, so a test that hangs counts as failing."""
+    command = [plain_maven(), *args]
+    process = subprocess.Popen(command, cwd=str(cwd), env=java_env(repo_for_jdk), stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True, start_new_session=True)
+    try:
+        out, err = process.communicate(timeout=timeout)
+        return subprocess.CompletedProcess(command, process.returncode, out, err)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        out, err = process.communicate()
+        return subprocess.CompletedProcess(command, 124, (out or "") + "\n[bench] timed out after %ds" % timeout,
+                                           err)
 
 
 def git(cwd: Path, *args, check: bool = True) -> subprocess.CompletedProcess:

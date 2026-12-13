@@ -1,0 +1,35 @@
+id: helidon-small-oidc-endpoint-query
+repo: helidon
+base: f37c8abe85
+kind: change
+axis: small-everyday
+cardinality: single
+note: >-
+  Helidon PR #12209 (1e511d4846), replayed: OIDC redirects broke an authorization or logout endpoint
+  URI that already had a query. A bug fix in two classes of one module, with tests in both test classes.
+prompt: |
+  Helidon's OIDC provider (`security/providers/oidc`) builds the redirect to the identity provider's
+  authorization endpoint, and the logout redirect to its logout endpoint, by appending `?` and its
+  own parameters. When the configured endpoint URI already has a query, such as
+  `http://idp.example.test/logout?domain=identity%2Fdomain`, the result has two `?` and the
+  provider's parameters are lost. Append the parameters to the endpoint's existing query instead:
+
+  - no query (`.../authorize`) or an empty one (`.../authorize?`): `.../authorize?client_id=...&...`;
+  - a query (`...?domain=identity%2Fdomain`): `...?domain=identity%2Fdomain&client_id=...`, the
+    existing query kept as it is, still encoded;
+  - a query ending in `&` (`...?domain=identity-domain&`): `...?domain=identity-domain&client_id=...`.
+
+  The logout redirect does the same with its `id_token_hint` and `post_logout_redirect_uri`
+  parameters, for example `...logout?domain=identity%2Fdomain&id_token_hint=...`.
+check:
+  compile: "-o -q -pl security/providers/oidc -am test-compile -Dcheckstyle.skip=true -Dspotbugs.skip=true -Denforcer.skip=true"
+  tests_from: 1e511d4846
+  test_files:
+    - "security/providers/oidc/src/test/java/io/helidon/security/providers/oidc/OidcFeatureTest.java"
+    - "security/providers/oidc/src/test/java/io/helidon/security/providers/oidc/TenantAuthenticationHandlerTest.java"
+  oracle: "-o -q -pl security/providers/oidc -am test -Dtest=OidcFeatureTest,TenantAuthenticationHandlerTest,HostHeaderTenantDiscoveryTest -Dsurefire.failIfNoSpecifiedTests=false -Dcheckstyle.skip=true -Dspotbugs.skip=true -Denforcer.skip=true"
+  fail_to_pass:
+    - "io.helidon.security.providers.oidc.OidcFeatureTest"
+    - "io.helidon.security.providers.oidc.TenantAuthenticationHandlerTest"
+  pass_to_pass:
+    - "io.helidon.security.providers.oidc.HostHeaderTenantDiscoveryTest"
