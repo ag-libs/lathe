@@ -1,0 +1,27 @@
+id: helidon-small-client-security-scheme
+repo: helidon
+base: fe26e930f5
+kind: change
+axis: small-everyday
+cardinality: single
+note: >-
+  Helidon PR #12205 (f37c8abe85), replayed: WebClient security did not set the transport of the
+  outbound security environment, so an outbound target limited to https never matched. A one-line
+  fix; the test is new.
+prompt: |
+  With Helidon Security on a WebClient (`io.helidon.webclient.security.WebClientSecurity`), an
+  outbound target configured for the `https` transport (`OutboundTarget.builder(...)
+  .addTransport("https")`) never matches a request to an `https://` URI: the
+  `SecurityEnvironment` given to outbound security providers does not carry the request's
+  transport. Make the outbound environment's `transport()` the request URI's scheme (`https` for
+  `https://...`), so `OutboundConfig.findTarget(environment)` finds such a target.
+check:
+  compile: "-o -q -pl webclient/security -am test-compile -Dcheckstyle.skip=true -Dspotbugs.skip=true -Denforcer.skip=true"
+  tests_from: f37c8abe85
+  test_files:
+    - "webclient/security/src/test/java/io/helidon/webclient/security/WebClientSecurityTest.java"
+  oracle: "-o -q -pl webclient/security -am test -Dtest=WebClientSecurityTest,ServiceProviderWeightTest -Dsurefire.failIfNoSpecifiedTests=false -Dcheckstyle.skip=true -Dspotbugs.skip=true -Denforcer.skip=true"
+  fail_to_pass:
+    - "io.helidon.webclient.security.WebClientSecurityTest"
+  pass_to_pass:
+    - "io.helidon.webclient.security.ServiceProviderWeightTest"

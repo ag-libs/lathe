@@ -88,7 +88,11 @@ def classify(arm: str, summary: dict, outcome: dict, score: dict, server_log, ex
             reasons.append("%s answered about the main checkout, not the run's worktree" % r["tool"])
             evidence.append("%s: %s" % (r["tool"], _around(r["text"], main)))
 
-    if summary["lathe_calls"] and not score.get("correct", True):
+    # A real PR replayed (no javac gold sites, only its own hidden tests): failing them is the
+    # agent's work as often as Lathe's, so the run is noted and its transcript reviewed, not stopped.
+    if summary["lathe_calls"] and not score.get("correct", True) and score.get("n_gold", 1) == 0:
+        notes.append("hidden tests failed after %d Lathe call(s): review the transcript" % summary["lathe_calls"])
+    elif summary["lathe_calls"] and not score.get("correct", True):
         reasons.append("wrong result after %d Lathe call(s): %d missed, %d wrong%s"
                        % (summary["lathe_calls"], score.get("n_missed", 0), score.get("n_wrong", 0),
                           "" if score.get("compiles", True) else ", does not compile"))

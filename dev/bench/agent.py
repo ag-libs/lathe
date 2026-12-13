@@ -169,8 +169,39 @@ def summarize(events: list) -> dict:
         "tool_search_calls": calls.get("ToolSearch", 0),
         # isError answers: mostly refusals of a bad request (the agent's), a failure also logs SEVERE.
         "lathe_refusals": sum(1 for r in lathe_results if r["is_error"]),
+        # Lathe answers that send the agent elsewhere: each costs it a detour, whatever the cause.
+        "lathe_non_answers": non_answers(lathe_results),
         "lathe_results": lathe_results,
     }
+
+
+NON_ANSWERS = [
+    ("deferred", re.compile(r"^Verification deferred")),
+    ("outside-build", re.compile(r"is outside the modules the last build compiled")),
+    ("no-capture", re.compile(r"^Test run blocked: no captured test launch")),
+]
+
+
+def non_answers(lathe_results: list) -> dict:
+    counts = {}
+    for r in lathe_results:
+        kind = next((k for k, p in NON_ANSWERS if p.search(r["text"])), "error" if r["is_error"] else None)
+        if kind:
+            counts[kind] = counts.get(kind, 0) + 1
+    return counts
+
+
+TOOL_LINE = re.compile(r"\[tool\] (\S+) .*?(\d+)ms (\S+)\s*$")
+
+
+def tool_latencies(server_log: Path) -> list:
+    """Each Lathe call's time as the server measured it, from its `[tool] name ... Xms outcome` lines."""
+    found = []
+    for line in server_log.read_text(encoding="utf-8", errors="replace").splitlines():
+        m = TOOL_LINE.search(line)
+        if m:
+            found.append({"tool": m.group(1), "ms": int(m.group(2)), "outcome": m.group(3)})
+    return found
 
 
 def live(transcript: Path) -> dict:

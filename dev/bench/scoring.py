@@ -17,6 +17,10 @@ PATHSPEC = ["--", ".", ":(exclude).lathe"]
 COMMENT = re.compile(r"^\s*(//|/\*|\*|\*/)")
 
 
+# The hidden tests of a small change run in a minute or two: past this, one has hung.
+ORACLE_TIMEOUT_S = 900
+
+
 def score(task: dict, repo: Path, worktree: Path, base_sha: str) -> dict:
     # Read before the intent-to-add below touches the index.
     steps = check_steps(task, repo, worktree, base_sha) if (task.get("check") or {}).get("steps") else None
@@ -55,14 +59,17 @@ def check_steps(task: dict, repo: Path, worktree: Path, base_sha: str) -> dict:
 
 
 def score_change(task, repo, worktree, base_sha, diff, diff_u0) -> dict:
-    gold = task["gold"]
-    sites = {benchlib.parse_site(s) for s in gold["sites"]}
+    # A real PR replayed has no gold sites: its hidden tests alone decide.
+    gold = task.get("gold") or {}
+    sites = {benchlib.parse_site(s) for s in gold.get("sites") or []}
     optional = {benchlib.parse_site(s) for s in gold.get("optional") or []}
     silent = {benchlib.parse_site(s) for s in gold.get("silent") or []}
     # Files where any edit is fine: a declaration the build wants moved (Error Prone's grouping).
     free = set(gold.get("free_files") or [])
     changed = benchlib.changed_lines(diff_u0)
-    if gold.get("granularity") == "file":
+    if not sites:
+        missed, wrong, silent_missed = [], [], []
+    elif gold.get("granularity") == "file":
         gold_files = {p for p, _ in sites}
         files = benchlib.changed_files(diff)
         missed = sorted(gold_files - files)
@@ -109,11 +116,18 @@ def _comment_or_blank(worktree: Path, base_sha: str, site: tuple) -> bool:
 
 def run_oracle(task: dict, repo: Path, worktree: Path) -> dict:
     check = task["check"]
-    test_patch = task["dir"] / check["test_patch"]
-    applied = benchlib.git(worktree, "apply", "--whitespace=nowarn", str(test_patch), check=False)
-    if applied.returncode != 0:
-        return {"oracle_green": False, "oracle_error": "test.patch did not apply: %s" % applied.stderr[:500]}
-    build = benchlib.run_maven(repo, worktree, shlex.split(check["oracle"]), timeout=3600)
+    if check.get("tests_from"):
+        # A real PR's own tests, taken whole from its commit over whatever the agent wrote there.
+        taken = benchlib.git(worktree, "checkout", check["tests_from"], "--", *check["test_files"], check=False)
+        if taken.returncode != 0:
+            return {"oracle_green": False, "oracle_error": "tests not taken from %s: %s"
+                    % (check["tests_from"], taken.stderr[:500])}
+    else:
+        test_patch = task["dir"] / check["test_patch"]
+        applied = benchlib.git(worktree, "apply", "--whitespace=nowarn", str(test_patch), check=False)
+        if applied.returncode != 0:
+            return {"oracle_green": False, "oracle_error": "test.patch did not apply: %s" % applied.stderr[:500]}
+    build = benchlib.run_maven(repo, worktree, shlex.split(check["oracle"]), timeout=ORACLE_TIMEOUT_S)
     f2p = {c: surefire_status(worktree, c) for c in check.get("fail_to_pass") or []}
     p2p = {c: surefire_status(worktree, c) for c in check.get("pass_to_pass") or []}
     green = bool(f2p) and all(v == "pass" for v in f2p.values()) and all(v == "pass" for v in p2p.values())

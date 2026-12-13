@@ -13,9 +13,11 @@ changed what Lathe answers). Status: status.py <name>, or results/<name>/status.
 """
 
 import argparse
+import hashlib
 import random
 import shutil
 import signal
+import subprocess
 import sys
 import time
 from datetime import datetime, timedelta
@@ -26,6 +28,7 @@ import agent  # noqa: E402
 import benchlib  # noqa: E402
 import checks  # noqa: E402
 import scoring  # noqa: E402
+import seeds  # noqa: E402
 import status  # noqa: E402
 
 ARMS = ["baseline", "lathe"]
@@ -102,28 +105,61 @@ def validate(task_ids: list, deep: bool = True) -> dict:
 
 
 def validate_task(task: dict, deep: bool):
-    repo = benchlib.repo_path(task["repo"])
-    if not (repo / ".lathe" / "workspace.json").is_file():
-        return "%s has no .lathe/workspace.json: set it up with Lathe" % repo
-    benchlib.java_home(repo)
-    if benchlib.git(repo, "cat-file", "-e", "%s^{commit}" % task["base"], check=False).returncode:
-        return "base %s not in %s" % (task["base"], repo)
-    for site in (task["gold"].get("sites") or []) + (task["gold"].get("answers") or [] if task.get("answer_format") == "site" else []):
+    origin = benchlib.repo_path(task["repo"])
+    if not (origin / ".lathe" / "workspace.json").is_file():
+        return "%s has no .lathe/workspace.json: set it up with Lathe" % origin
+    benchlib.java_home(origin)
+    if benchlib.git(origin, "cat-file", "-e", "%s^{commit}" % task["base"], check=False).returncode:
+        return "base %s not in %s" % (task["base"], origin)
+    try:
+        repo = seeds.ensure_seed(task)
+    except (RuntimeError, subprocess.SubprocessError) as e:
+        return str(e)
+    gold = task.get("gold") or {}
+    for site in (gold.get("sites") or []) + (gold.get("answers") or [] if task.get("answer_format") == "site" else []):
         path, line = benchlib.parse_site(site)
         text = benchlib.git(repo, "show", "%s:%s" % (task["base"], path), check=False)
         if text.returncode or line > len(text.stdout.splitlines()):
             return "gold site %s is not in the base" % site
     if not deep or task["kind"] == "question":
         return None
+    # A task's base and its tests do not change: one deep check per task.yaml is enough, and a base whose
+    # hidden tests hang would otherwise cost the oracle's whole timeout at every campaign start.
+    passed = benchlib.WORK_DIR / "validated" / ("%s.ok" % task["id"])
+    fingerprint = hashlib.sha256((task["dir"] / "task.yaml").read_bytes()).hexdigest()
+    if passed.is_file() and passed.read_text(encoding="utf-8").strip() == fingerprint:
+        return None
+    problem = _validate_deep(task, repo)
+    if problem is None:
+        passed.parent.mkdir(parents=True, exist_ok=True)
+        passed.write_text(fingerprint + "\n", encoding="utf-8")
+    return problem
+
+
+def _validate_deep(task: dict, repo: Path):
     check = task.get("check") or {}
     wt = benchlib.WORK_DIR / "validate" / task["id"]
     benchlib.add_worktree(repo, wt, task["base"])
+    seeds.prepare_worktree(task, wt)
     try:
         if check.get("compile"):
             build = benchlib.run_maven(repo, wt, check["compile"].split())
             if build.returncode:
                 return "the base does not compile with %r: %s" % (check["compile"], build.stdout[-600:])
-        if check.get("oracle"):
+        if check.get("oracle") and check.get("tests_from"):
+            # A real PR: its tests must fail at the base and pass with its own change.
+            before = scoring.run_oracle(task, repo, wt)
+            if before["oracle_green"]:
+                return "the PR's tests already pass at the base: %s" % before.get("fail_to_pass")
+            benchlib.git(wt, "checkout", "--", ".", check=False)
+            benchlib.git(wt, "clean", "-fdq", check=False)
+            taken = benchlib.git(wt, "checkout", check["tests_from"], "--", ".", check=False)
+            if taken.returncode:
+                return "the PR commit %s does not check out: %s" % (check["tests_from"], taken.stderr[:300])
+            result = scoring.run_oracle(task, repo, wt)
+            if not result["oracle_green"]:
+                return "the PR's own change does not pass its tests: %s" % result
+        elif check.get("oracle"):
             gold = benchlib.git(wt, "apply", str(task["dir"] / "gold.patch"), check=False)
             if gold.returncode:
                 return "gold.patch does not apply: %s" % gold.stderr[:300]
@@ -139,7 +175,7 @@ def validate_task(task: dict, deep: bool):
 
 def run_cell(c: Campaign, cell: dict) -> dict:
     task = benchlib.load_task(cell["task"])
-    repo = benchlib.repo_path(task["repo"])
+    repo = seeds.ensure_seed(task)
     run_id = "%s-%s-%d" % (cell["task"], cell["arm"], cell["rep"])
     worktree = benchlib.WORK_DIR / "runs" / c.name / run_id
     out = c.run_dir(cell)
@@ -147,6 +183,7 @@ def run_cell(c: Campaign, cell: dict) -> dict:
         shutil.rmtree(out)
     out.mkdir(parents=True)
     base_sha = benchlib.add_worktree(repo, worktree, task["base"])
+    seeds.prepare_worktree(task, worktree)
     run = agent.Run(worktree, out, task["prompt"].strip(), cell["arm"], c.config["model"], c.launcher,
                     benchlib.java_env(repo), c.config["max_run_usd"])
     started = now()
@@ -158,6 +195,7 @@ def run_cell(c: Campaign, cell: dict) -> dict:
     server_log = run.server_log() if cell["arm"] == "lathe" else None
     if server_log:
         shutil.copyfile(server_log, out / "server.log")
+        summary["lathe_tool_ms"] = agent.tool_latencies(Path(server_log))
     score = {}
     scoring_started = time.monotonic()
     if summary["has_result"]:

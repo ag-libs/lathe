@@ -1,0 +1,46 @@
+id: helidon-pr-webclient-protocol
+repo: helidon
+base: 1da5c22371
+kind: change
+axis: pr-replay
+cardinality: multi
+note: >-
+  Helidon PR #12287 (0ce2690763), replayed: a new response API implemented across the WebClient's
+  HTTP/1.1, HTTP/2 and JSON-RPC clients, with HTTP/2's fallback and redirects tracked for services.
+  An SPI change implemented across four modules; the PR's own tests judge it, taken from its commit.
+prompt: |
+  Let WebClient report which wire protocol it actually used for a response.
+
+  Add `String protocolId()` to `io.helidon.webclient.api.ClientResponseBase`: the protocol WebClient
+  selected for the response, such as `http/1.1`, `h2` or `h3`. Response implementations outside
+  Helidon must keep compiling and return `http/1.1` unless they say otherwise. Helidon's own
+  responses report the protocol really used: an HTTP/2 response reports `h2`, and a request an
+  HTTP/2 client sent over HTTP/1.1 instead (prior knowledge off, upgrade refused, or a fallback)
+  reports `http/1.1`. Responses that wrap another response (typed responses, upgrade responses,
+  JSON-RPC responses) report the wrapped response's protocol.
+
+  `WebClientServiceRequest.protocolId()` must give WebClient services the same answer: the protocol
+  selected when the service chain returns, and in `whenSent()` and `whenComplete()`, including when
+  an HTTP/2 request falls back to HTTP/1.1 or follows a redirect. That includes an HTTP/2 POST sent
+  with `Expect: 100-continue` through `outputStream(...)` that the server redirects to an HTTP/1.1
+  endpoint: today that request fails with a `ClassCastException`; it must complete, and its
+  response and services must report `http/1.1`. Keep the existing public API source compatible.
+check:
+  compile: "-o -q -pl webclient/api,webclient/http1,webclient/http2,webclient/jsonrpc -am test-compile -Dcheckstyle.skip=true -Dspotbugs.skip=true -Denforcer.skip=true"
+  tests_from: 0ce2690763
+  test_files:
+    - "webclient/api/src/test/java/io/helidon/webclient/api/ClientResponseTypedProtocolIdTest.java"
+    - "webclient/api/src/test/java/io/helidon/webclient/api/compatibility/ClientResponseProtocolIdCompatibilityTest.java"
+    - "webclient/http1/src/test/java/io/helidon/webclient/http1/UpgradeResponseProtocolIdTest.java"
+    - "webclient/http2/src/test/java/io/helidon/webclient/http2/Http2WireProtocolTest.java"
+    - "webclient/jsonrpc/src/test/java/io/helidon/webclient/jsonrpc/JsonRpcClientResponseProtocolIdTest.java"
+  oracle: "-o -q -pl webclient/api,webclient/http1,webclient/http2,webclient/jsonrpc -am test -Dtest=ClientResponseTypedProtocolIdTest,ClientResponseProtocolIdCompatibilityTest,UpgradeResponseProtocolIdTest,Http2WireProtocolTest,JsonRpcClientResponseProtocolIdTest,ClientResponseTypedImplTest,Http1ClientResponseImplTest -Dsurefire.failIfNoSpecifiedTests=false -Dcheckstyle.skip=true -Dspotbugs.skip=true -Denforcer.skip=true"
+  fail_to_pass:
+    - "io.helidon.webclient.api.ClientResponseTypedProtocolIdTest"
+    - "io.helidon.webclient.api.compatibility.ClientResponseProtocolIdCompatibilityTest"
+    - "io.helidon.webclient.http1.UpgradeResponseProtocolIdTest"
+    - "io.helidon.webclient.http2.Http2WireProtocolTest"
+    - "io.helidon.webclient.jsonrpc.JsonRpcClientResponseProtocolIdTest"
+  pass_to_pass:
+    - "io.helidon.webclient.api.ClientResponseTypedImplTest"
+    - "io.helidon.webclient.http1.Http1ClientResponseImplTest"
