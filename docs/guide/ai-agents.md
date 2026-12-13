@@ -3,6 +3,12 @@
 Lathe lets your agent follow Java code across modules and check edits with the same compiler settings your build uses.
 Once connected through the Model Context Protocol (MCP), the agent discovers the tools automatically.
 
+## What to expect
+
+The agent uses Lathe on its own: it finds callers and implementations through the compiler, and checks its edits in seconds instead of rebuilding.
+In [our benchmarks](agent-results.md), refactors across modules finished in a fifth of the time or less, and small fixes cost about the same.
+Keep the workspace synced: run a sync whenever build files change, or Lathe asks the agent to run one first.
+
 ## Connect Claude Code
 
 1. If your project is new to Lathe, start with the [first build](../../README.md#set-up-a-project).
@@ -71,5 +77,7 @@ Claude Code also supports a [verification hook](../../examples/agents/verify-bef
 - **Another build or Lathe server is updating `.lathe/`.** Wait for the update to finish, then ask the agent to check your changes again.
 - **Lathe reports `Not compiled`.** Fix the compiler error it reports and ask again.
   Until then, callers may still see the last version that compiled.
+
+[What Lathe changes for a coding agent: benchmark results](agent-results.md)
 
 [Full list of Lathe’s agent tools](../status.md#ai-agent-integration-mcp)
