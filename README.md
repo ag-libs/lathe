@@ -213,11 +213,15 @@ Measured against Eclipse JDT LS 1.63.0 (`jdtls`), the Java language server most 
 
 ## AI agents
 
-An MCP server gives coding agents access to the same compiler and project information as your editor.
+With grep and the build alone, a coding agent guesses at Java: text search can't tell one overload from another or see a call through an interface, so the agent finds out by building the project, again and again.
+Lathe's MCP server gives it the compiler's answers instead: the exact callers and implementations across modules, and an edit checked against every caller in seconds, with the same settings as your build.
 After changing a method signature, ask your agent “Which callers in other modules still need updating?”
-Lathe can compile the affected callers and report the file and line of each error.
 The initial build installs the MCP launcher.
-[Connect your agent](docs/guide/ai-agents.md)
+
+In our benchmarks on Gson, Dropwizard and Helidon, Claude Code with Lathe stayed as correct as with grep alone.
+It finished cross-module refactors in a fifth of the time or less, at slightly lower cost, and cost about the same on small fixes, so you can leave Lathe on.
+
+[Connect your agent](docs/guide/ai-agents.md) · [Benchmark results](docs/guide/agent-results.md)
 
 ## Documentation
 
