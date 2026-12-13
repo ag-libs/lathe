@@ -695,6 +695,45 @@ class LatheEngineVerifyTest extends LatheEngineTestBase {
             });
   }
 
+  // A write that fails is written again without the files that failed it; when that write fails
+  // too (B used a type only A declared), a clean changed file in it gets no class and no error of
+  // its own. A caller is checked against its edited source too, so only the real errors are
+  // reported.
+  @Test
+  void verifyChange_renamingFileWithNoClassWritten_callerCheckedAgainstItsEditedSource()
+      throws Exception {
+    final Path callee =
+        TestCompiler.writeModuleSource(
+            tmp,
+            "com/example/Callee.java",
+            "package com.example; class Callee { void greet() {} }");
+    final Path use =
+        TestCompiler.writeModuleSource(
+            tmp,
+            "com/example/Use.java",
+            "package com.example; class Use { void u() { new Callee().greet(); } }");
+    compileIntoMirror(callee, use);
+    engine = new LatheEngine(tmp);
+
+    writeNewer(callee, "package com.example; class Callee { void hello() {} }");
+    writeNewer(use, "package com.example; class Use { void u() { new Callee().hello(); } }");
+    final Path a =
+        TestCompiler.writeModuleSource(
+            tmp,
+            "com/example/A.java",
+            "package com.example; class A { int broken = \"text\"; } class Neu {}");
+    final Path b =
+        TestCompiler.writeModuleSource(
+            tmp, "com/example/B.java", "package com.example; class B { Neu n; }");
+
+    assertThat(engine.verifyChange(List.of(callee, use, a, b)).perModule())
+        .flatExtracting(LatheModuleDiagnostics::diagnostics)
+        .extracting(LatheDiagnostic::message)
+        .singleElement()
+        .asString()
+        .contains("incompatible types");
+  }
+
   @Test
   void verifyChange_callerTheBuildFailsToo_onlyTheCallerTheChangeBreaksReported() throws Exception {
     final Path api = apiReactor(List.of("app"), List.of());
@@ -715,6 +754,40 @@ class LatheEngineVerifyTest extends LatheEngineTestBase {
     engine = new LatheEngine(tmp);
 
     TestCompiler.writeAt(api, API_SOURCE.replace("a()", "b()"), synced + 60_000L);
+
+    assertThat(engine.verifyChange(List.of()).perModule())
+        .extracting(LatheModuleDiagnostics::module)
+        .containsExactly("app");
+  }
+
+  // A change that compiles again after a failed write retries the failures downstream of it; a
+  // verify_change during the retry, while the module the build fails too has no failure on record,
+  // still leaves it out.
+  @Test
+  void verifyChange_moduleTheBuildFailsTooRetriedAfterAFix_stillLeftOut() throws Exception {
+    final Path api = apiReactor(List.of("app"), List.of());
+    final Path sourceRoot = tmp.resolve("broken/src/main/java");
+    TestCompiler.writeModuleParams(
+        tmp, "broken", sourceRoot, null, List.of(tmp.resolve("api/target/classes")));
+    final long synced =
+        Files.getLastModifiedTime(
+                tmp.resolve(LatheLayout.LATHE_DIR)
+                    .resolve("broken")
+                    .resolve(LatheLayout.paramsFileName("classes")))
+            .toMillis();
+    TestCompiler.writeAt(
+        sourceRoot.resolve("com/example/broken/Use.java"),
+        "package com.example.broken;\n"
+            + "class Use { int u() { return new com.example.api.Api().a(); } Missing m; }\n",
+        synced - 60_000L);
+    engine = new LatheEngine(tmp);
+    TestCompiler.writeAt(
+        api, API_SOURCE.replace("return 1;", "int broken = \"text\"; return 1;"), synced + 60_000L);
+    assertThat(engine.verifyChange(List.of()).perModule())
+        .extracting(LatheModuleDiagnostics::module)
+        .containsExactly("api");
+
+    TestCompiler.writeAt(api, API_SOURCE.replace("a()", "b()"), synced + 120_000L);
 
     assertThat(engine.verifyChange(List.of()).perModule())
         .extracting(LatheModuleDiagnostics::module)

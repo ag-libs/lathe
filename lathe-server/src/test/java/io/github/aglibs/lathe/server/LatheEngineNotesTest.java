@@ -12,6 +12,7 @@ import io.github.aglibs.lathe.server.engine.LatheVerifyChange;
 import io.github.aglibs.lathe.server.engine.UnreadSources;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -165,6 +166,71 @@ class LatheEngineNotesTest extends LatheEngineTestBase {
         .singleElement()
         .asString()
         .startsWith("%s:1: ".formatted(Path.of("module/src/main/java/com/example/Broken.java")));
+  }
+
+  // A file that fails its write writes no class, so its callers' writes, against its old class,
+  // fail
+  // too: the notes name the failure they follow from and count them, and keep a failure of its own
+  // in a module that does not compile against it.
+  @Test
+  void notes_failedWriteBreaksItsCallers_namesTheCauseAndCountsThem() throws Exception {
+    final Path api =
+        TestCompiler.writeMirroredModule(
+                tmp, "api", Map.of("com/example/api/Api.java", API_SOURCE), List.of(), 1_000L)
+            .get(0);
+    final List<Path> uses = new ArrayList<>();
+    for (final String module : List.of("app", "web")) {
+      uses.addAll(
+          TestCompiler.writeMirroredModule(
+              tmp,
+              module,
+              Map.of(
+                  "com/example/%s/Use.java".formatted(module),
+                  "package com.example.%s;\nclass Use { int u() { return new com.example.api.Api().a(); } }\n"
+                      .formatted(module)),
+              List.of("api"),
+              1_000L));
+    }
+
+    final Path lone =
+        TestCompiler.writeMirroredModule(
+                tmp,
+                "lone",
+                Map.of("com/example/lone/Lone.java", "package com.example.lone;\nclass Lone {}\n"),
+                List.of(),
+                1_000L)
+            .get(0);
+    engine = new LatheEngine(tmp);
+    engine.verifyChange(List.of());
+
+    TestCompiler.writeAt(
+        api,
+        API_SOURCE.replace("a()", "b()").replace("return 1;", "int broken = \"text\"; return 1;"),
+        10_000L);
+    for (final Path use : uses) {
+      TestCompiler.writeAt(use, Files.readString(use).replace("Api().a()", "Api().b()"), 10_000L);
+    }
+
+    TestCompiler.writeAt(lone, "package com.example.lone;\nclass Lone { Missing m; }\n", 10_000L);
+    engine.verifyChange(List.of());
+
+    assertThat(engine.notes(List.of()).notCompiled())
+        .satisfiesExactly(
+            line ->
+                assertThat(line)
+                    .startsWith(
+                        "%s:2: ".formatted(Path.of("api/src/main/java/com/example/api/Api.java")))
+                    .contains("incompatible types"),
+            line ->
+                assertThat(line)
+                    .startsWith(
+                        "%s:2: "
+                            .formatted(Path.of("lone/src/main/java/com/example/lone/Lone.java")))
+                    .contains("cannot find symbol"),
+            line ->
+                assertThat(line)
+                    .isEqualTo(
+                        "2 more file(s) compiled against the last good classes of a file above; they are written again once it compiles"));
   }
 
   // A build that compiles the failed file without changing the workspace (no reload) stamps it.

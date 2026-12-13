@@ -1533,8 +1533,9 @@ public final class LatheEngine {
         changedSet.stream().map(LatheUri::fromPath).collect(Collectors.toUnmodifiableSet());
     // The classes of a changed file the build's compile fails are those of its last good compile:
     // its callers are analyzed with its edited source instead, so they see what it declares now.
+    // So is one with no error of its own, which another file of its write failed.
     final List<TransientSource> failedSources =
-        plan.failedWrites().keySet().stream()
+        plan.unwritten().stream()
             .map(LatheUri::fromPath)
             .filter(contents::containsKey)
             .map(uri -> new TransientSource(uri, contents.get(uri)))

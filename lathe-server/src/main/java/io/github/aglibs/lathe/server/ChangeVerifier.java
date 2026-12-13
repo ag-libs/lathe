@@ -536,7 +536,7 @@ final class ChangeVerifier {
   // workspace-wide one (no files): on every other answer it was the same line each time.
   LatheNotes notes(final List<Path> files, final boolean buildFilesPending) {
     final Map<ModuleSourceConfig, Boolean> neverCompiled = new HashMap<>();
-    final List<String> changeFailures = new ArrayList<>();
+    final List<Map.Entry<Path, WritePass.FailedWrite>> changeFailures = new ArrayList<>();
     final List<Path> sinceSync = new ArrayList<>();
     final Set<ModuleSourceConfig> asked =
         files.stream()
@@ -545,15 +545,32 @@ final class ChangeVerifier {
             .collect(Collectors.toUnmodifiableSet());
     for (final Map.Entry<Path, WritePass.FailedWrite> entry : stillFailing().toList()) {
       if (!failingSinceSync(entry.getKey(), neverCompiled)) {
-        changeFailures.add(failedLine(entry));
+        changeFailures.add(entry);
       } else if (files.isEmpty()
           || state.registry().moduleSourceFor(entry.getKey()).filter(asked::contains).isPresent()) {
         sinceSync.add(entry.getKey());
       }
     }
 
+    final List<Map.Entry<Path, WritePass.FailedWrite>> causing =
+        changeFailures.stream().filter(entry -> !entry.getValue().causes().isEmpty()).toList();
+    final Map<Boolean, List<Map.Entry<Path, WritePass.FailedWrite>>> byFollowing =
+        changeFailures.stream()
+            .collect(Collectors.partitioningBy(entry -> followsAnother(entry, causing)));
+    final int following = byFollowing.get(true).size();
+    final Stream<String> followingLine =
+        following == 0
+            ? Stream.empty()
+            : Stream.of(
+                "%d more file(s) compiled against the last good classes of a file above; they are written again once it compiles"
+                    .formatted(following));
     final List<String> notCompiled =
-        Stream.concat(changeFailures.stream().sorted(), sinceSyncLines(sinceSync)).toList();
+        Stream.of(
+                byFollowing.get(false).stream().map(this::failedLine).sorted(),
+                followingLine,
+                sinceSyncLines(sinceSync))
+            .flatMap(lines -> lines)
+            .toList();
     final Stream<String> pendingBuildFiles =
         buildFilesPending
             ? Stream.of("build files changed — run `%s`".formatted(LatheLayout.SYNC_SCRIPT_COMMAND))
@@ -572,6 +589,28 @@ final class ChangeVerifier {
                     .flatMap(Optional::stream),
                 unsupportedJdkSources())
             .toList());
+  }
+
+  // A failed write whose cause may be another's: javac writes no class for any file of a write that
+  // fails, so a file with no error of its own in a tree with one fails for it, and a tree compiled
+  // against a tree with one compiled against its last good classes. A crash is no code's to fix.
+  private boolean followsAnother(
+      final Map.Entry<Path, WritePass.FailedWrite> failure,
+      final List<Map.Entry<Path, WritePass.FailedWrite>> causing) {
+    final Optional<ModuleSourceConfig> tree = state.registry().moduleSourceFor(failure.getKey());
+    if (tree.isEmpty() || failure.getValue().crashed()) {
+      return false;
+    }
+
+    return causing.stream()
+        .filter(cause -> !cause.getKey().equals(failure.getKey()))
+        .map(cause -> state.registry().moduleSourceFor(cause.getKey()))
+        .flatMap(Optional::stream)
+        .anyMatch(
+            other ->
+                tree.get().equals(other)
+                    ? failure.getValue().causes().isEmpty()
+                    : tree.get().sees(other));
   }
 
   // Modules the server's JDK cannot check are left out of every search as Kotlin is (WS-46): an
@@ -738,9 +777,10 @@ final class ChangeVerifier {
     return "%s:%s".formatted(state.root().relativize(entry.getKey()), entry.getValue().error());
   }
 
-  // A file the build fails too, so no change of the agent's: it still fails to compile, in a tree
-  // that neither the build nor Lathe has ever compiled a file of (a test module that needs the
-  // packaged jar, say), and it is older than the last sync, which wrote its tree's params. An edit
+  // A file the build fails too, so no change of the agent's: it is in a tree that neither the build
+  // nor Lathe has ever compiled a file of (a test module that needs the packaged jar, say), and it
+  // is older than the last sync, which wrote its tree's params. Its failure need not be on record:
+  // a write that compiles again upstream retries it, and until the retry fails it has none. An edit
   // makes it a change again. A tree with any compiled file is checked file by file, as before. The
   // OpenJDK build records no classes, so there every failure counts.
   private boolean failingSinceSync(
@@ -749,7 +789,6 @@ final class ChangeVerifier {
     if (config.isEmpty()
         || config.get().sourceRootOf(file).isEmpty()
         || config.get().externalOutput()
-        || !writePass.failedCompiles().containsKey(file)
         || Files.notExists(file)) {
       return false;
     }
@@ -887,7 +926,8 @@ final class ChangeVerifier {
   // written or changed since the build) and, per module, the files that see them.
   VerifyPlan plan(final ReconcileOutcome outcome, final List<Path> files) {
     if (outcome.deferral() != ReconcileOutcome.DeferReason.NONE) {
-      return new VerifyPlan(outcome, List.of(), Map.of(), List.of(), 0, Map.of(), List.of());
+      return new VerifyPlan(
+          outcome, List.of(), Map.of(), List.of(), 0, Map.of(), List.of(), List.of());
     }
 
     // A file the build fails too is no change of the agent's: the startup pass and every later one
@@ -906,7 +946,8 @@ final class ChangeVerifier {
     final List<Path> changed = differingFromBuild(touched);
     final List<Path> leftCallers = files.isEmpty() ? stillLeftByRename() : List.of();
     if (changed.isEmpty() && leftCallers.isEmpty()) {
-      return new VerifyPlan(outcome, List.of(), Map.of(), List.of(), 0, Map.of(), List.of());
+      return new VerifyPlan(
+          outcome, List.of(), Map.of(), List.of(), 0, Map.of(), List.of(), List.of());
     }
 
     final Map<Path, List<Path>> referrers = referrersOf(changed, moduleDir -> true);
@@ -924,6 +965,7 @@ final class ChangeVerifier {
         downstreamModuleRels(changed, referrers),
         reactorModuleCount(),
         failedWrites(changed),
+        unwritten(changed),
         uncheckedCallers(referrers));
   }
 
@@ -949,6 +991,13 @@ final class ChangeVerifier {
             Collectors.toUnmodifiableMap(Map.Entry::getKey, entry -> entry.getValue().causes()));
   }
 
+  // The changed files whose classes are those of their last good compile, whatever failed their
+  // write: one with no error of its own (another file of its write failed it) too.
+  private List<Path> unwritten(final List<Path> changed) {
+    final Set<Path> changedFiles = Set.copyOf(changed);
+    return stillFailing().map(Map.Entry::getKey).filter(changedFiles::contains).toList();
+  }
+
   record VerifyPlan(
       ReconcileOutcome outcome,
       List<Path> changed,
@@ -956,6 +1005,7 @@ final class ChangeVerifier {
       List<String> downstream,
       int moduleCount,
       Map<Path, List<Diagnostic>> failedWrites,
+      List<Path> unwritten,
       List<Path> uncheckedCallers) {
 
     VerifyPlan {
@@ -966,6 +1016,7 @@ final class ChangeVerifier {
       targets = Collections.unmodifiableMap(new LinkedHashMap<>(targets));
       downstream = List.copyOf(downstream);
       failedWrites = Map.copyOf(failedWrites);
+      unwritten = List.copyOf(unwritten);
       uncheckedCallers = List.copyOf(uncheckedCallers);
     }
   }
