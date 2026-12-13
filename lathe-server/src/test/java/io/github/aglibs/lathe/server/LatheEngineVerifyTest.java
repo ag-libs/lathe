@@ -717,14 +717,12 @@ class LatheEngineVerifyTest extends LatheEngineTestBase {
 
     writeNewer(callee, "package com.example; class Callee { void hello() {} }");
     writeNewer(use, "package com.example; class Use { void u() { new Callee().hello(); } }");
-    final Path a =
-        TestCompiler.writeModuleSource(
-            tmp,
-            "com/example/A.java",
-            "package com.example; class A { int broken = \"text\"; } class Neu {}");
-    final Path b =
-        TestCompiler.writeModuleSource(
-            tmp, "com/example/B.java", "package com.example; class B { Neu n; }");
+    // Written as edits: writeModuleSource rewrites the params, a build-file change verify_change
+    // would wait for.
+    final Path a = callee.resolveSibling("A.java");
+    writeNewer(a, "package com.example; class A { int broken = \"text\"; } class Neu {}");
+    final Path b = callee.resolveSibling("B.java");
+    writeNewer(b, "package com.example; class B { Neu n; }");
 
     assertThat(engine.verifyChange(List.of(callee, use, a, b)).perModule())
         .flatExtracting(LatheModuleDiagnostics::diagnostics)
