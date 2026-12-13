@@ -721,6 +721,40 @@ class LatheEngineVerifyTest extends LatheEngineTestBase {
         .containsExactly("app");
   }
 
+  // A change that compiles again after a failed write retries the failures downstream of it; a
+  // verify_change during the retry, while the module the build fails too has no failure on record,
+  // still leaves it out.
+  @Test
+  void verifyChange_moduleTheBuildFailsTooRetriedAfterAFix_stillLeftOut() throws Exception {
+    final Path api = apiReactor(List.of("app"), List.of());
+    final Path sourceRoot = tmp.resolve("broken/src/main/java");
+    TestCompiler.writeModuleParams(
+        tmp, "broken", sourceRoot, null, List.of(tmp.resolve("api/target/classes")));
+    final long synced =
+        Files.getLastModifiedTime(
+                tmp.resolve(LatheLayout.LATHE_DIR)
+                    .resolve("broken")
+                    .resolve(LatheLayout.paramsFileName("classes")))
+            .toMillis();
+    TestCompiler.writeAt(
+        sourceRoot.resolve("com/example/broken/Use.java"),
+        "package com.example.broken;\n"
+            + "class Use { int u() { return new com.example.api.Api().a(); } Missing m; }\n",
+        synced - 60_000L);
+    engine = new LatheEngine(tmp);
+    TestCompiler.writeAt(
+        api, API_SOURCE.replace("return 1;", "int broken = \"text\"; return 1;"), synced + 60_000L);
+    assertThat(engine.verifyChange(List.of()).perModule())
+        .extracting(LatheModuleDiagnostics::module)
+        .containsExactly("api");
+
+    TestCompiler.writeAt(api, API_SOURCE.replace("a()", "b()"), synced + 120_000L);
+
+    assertThat(engine.verifyChange(List.of()).perModule())
+        .extracting(LatheModuleDiagnostics::module)
+        .containsExactly("app");
+  }
+
   // A broken file older than the sync in a module the build compiles is not the build's failure: a
   // file the agent added there in an earlier session, say. It is reported as any change is.
   @Test

@@ -738,9 +738,10 @@ final class ChangeVerifier {
     return "%s:%s".formatted(state.root().relativize(entry.getKey()), entry.getValue().error());
   }
 
-  // A file the build fails too, so no change of the agent's: it still fails to compile, in a tree
-  // that neither the build nor Lathe has ever compiled a file of (a test module that needs the
-  // packaged jar, say), and it is older than the last sync, which wrote its tree's params. An edit
+  // A file the build fails too, so no change of the agent's: it is in a tree that neither the build
+  // nor Lathe has ever compiled a file of (a test module that needs the packaged jar, say), and it
+  // is older than the last sync, which wrote its tree's params. Its failure need not be on record:
+  // a write that compiles again upstream retries it, and until the retry fails it has none. An edit
   // makes it a change again. A tree with any compiled file is checked file by file, as before. The
   // OpenJDK build records no classes, so there every failure counts.
   private boolean failingSinceSync(
@@ -749,7 +750,6 @@ final class ChangeVerifier {
     if (config.isEmpty()
         || config.get().sourceRootOf(file).isEmpty()
         || config.get().externalOutput()
-        || !writePass.failedCompiles().containsKey(file)
         || Files.notExists(file)) {
       return false;
     }
