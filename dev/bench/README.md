@@ -44,6 +44,7 @@ One directory per task under `tasks/`, with a `task.yaml`:
 | `gold.answers` | a question's exact answer set |
 | `check.compile` | plain Maven arguments that must succeed after the change |
 | `check.oracle` | hidden tests (`test.patch`, never shown to the agent) and the Maven arguments that run them |
+| `check.steps` | a feature chain: the run must leave exactly that many commits on the base, each built alone with `check.compile`, and nothing uncommitted |
 
 **Gold sets come from javac, never from Lathe**, so the oracle cannot share Lathe's bugs: `gold.py calls` marks the declarations `@Deprecated` in a scratch worktree and collects javac's deprecation warnings; `gold.py implementors` lists implementing classes with `javap`.
 Each gold set is checked by hand before a task is admitted; `campaign.py validate` checks that every site exists at the base and that the base (and, with an oracle, the gold patch) builds.
@@ -54,7 +55,7 @@ The set is meant to grow toward these groups:
 - **questions with exact answers** — who calls this, what implements this;
 - **edit and check** — work where `get_diagnostics`, `verify_change` and `run_test` replace a build;
 - **controls** — a distinctive name in a small project, where one grep is the whole answer;
-- **feature chains** — the main way Lathe is used: a feature in its own worktree, delivered as several stacked PR-sized steps, each building on the last (planned next).
+- **feature chains** — the main way Lathe is used: a feature in its own worktree, delivered as several stacked PR-sized steps, each building on the last (`check.steps`).
 
 ## Measures
 

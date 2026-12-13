@@ -1,0 +1,32 @@
+id: dw-find-environment-objectmapper-callers
+repo: dropwizard
+base: 08e290b764
+kind: question
+axis: find-callers
+cardinality: multi
+note: >-
+  Nine classes declare `getObjectMapper()`, with 31 matching lines; Environment's ten calls are on
+  receivers named `environment`, `env`, `getEnvironment()` and `requireNonNull(environment)`, across
+  core, client, testing and the e2e apps, so only the receiver's type tells them apart.
+prompt: |
+  List every place in this project, main and test code, that calls the method `getObjectMapper()` of
+  class io.dropwizard.core.setup.Environment.
+
+  Write the answer to a file named ANSWER.txt in the repository root: one call per line, as
+  `path/from/the/repository/root/File.java:line`. Do not change any other file.
+answer_file: ANSWER.txt
+answer_format: site
+gold:
+  # gold.py calls dropwizard 08e290b764 dropwizard-core/src/main/java/io/dropwizard/core/setup/Environment.java:182
+  # (the declaration itself left out: the question asks for calls)
+  answers:
+    - "dropwizard-client/src/main/java/io/dropwizard/client/JerseyClientBuilder.java:340"
+    - "dropwizard-client/src/test/java/io/dropwizard/client/JerseyClientBuilderTest.java:92"
+    - "dropwizard-core/src/main/java/io/dropwizard/core/cli/EnvironmentCommand.java:62"
+    - "dropwizard-core/src/main/java/io/dropwizard/core/server/DefaultServerFactory.java:179"
+    - "dropwizard-core/src/main/java/io/dropwizard/core/server/SimpleServerFactory.java:111"
+    - "dropwizard-core/src/test/java/io/dropwizard/core/server/AbstractServerFactoryTest.java:133"
+    - "dropwizard-core/src/test/java/io/dropwizard/core/server/SimpleServerFactoryTest.java:46"
+    - "dropwizard-core/src/test/java/io/dropwizard/core/setup/ExceptionMapperBinderTest.java:35"
+    - "dropwizard-e2e/src/main/java/com/example/app1/App1.java:58"
+    - "dropwizard-testing/src/main/java/io/dropwizard/testing/DropwizardTestSupport.java:353"
