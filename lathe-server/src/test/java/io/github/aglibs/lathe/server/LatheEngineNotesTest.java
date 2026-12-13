@@ -174,6 +174,43 @@ class LatheEngineNotesTest extends LatheEngineTestBase {
   // in a module that does not compile against it.
   @Test
   void notes_failedWriteBreaksItsCallers_namesTheCauseAndCountsThem() throws Exception {
+    breakApiItsCallersAndALoneModule();
+
+    assertThat(engine.notes(List.of()).notCompiled())
+        .satisfiesExactly(
+            line ->
+                assertThat(line)
+                    .startsWith(
+                        "%s:2: ".formatted(Path.of("api/src/main/java/com/example/api/Api.java")))
+                    .contains("incompatible types"),
+            line ->
+                assertThat(line)
+                    .startsWith(
+                        "%s:2: "
+                            .formatted(Path.of("lone/src/main/java/com/example/lone/Lone.java")))
+                    .contains("cannot find symbol"),
+            line ->
+                assertThat(line)
+                    .isEqualTo(
+                        "2 more file(s) compiled against the last good classes of a file above; they are written again once it compiles"));
+  }
+
+  // verify_change names, as failing the build's compile, only the files that fail for themselves:
+  // a caller compiled against the failed file's last good classes fails for it.
+  @Test
+  void verifyChange_failedWriteBreaksItsCallers_namesOnlyTheFilesFailingForThemselves()
+      throws Exception {
+    final LatheVerifyChange verify = breakApiItsCallersAndALoneModule();
+
+    assertThat(verify.failedWrites())
+        .containsExactly(
+            "api/src/main/java/com/example/api/Api.java",
+            "lone/src/main/java/com/example/lone/Lone.java");
+  }
+
+  // Api's change fails its write and renames the method that app's and web's Use call, both
+  // changed to match; lone, which depends on nothing, fails for an error of its own.
+  private LatheVerifyChange breakApiItsCallersAndALoneModule() throws Exception {
     final Path api =
         TestCompiler.writeMirroredModule(
                 tmp, "api", Map.of("com/example/api/Api.java", API_SOURCE), List.of(), 1_000L)
@@ -212,25 +249,7 @@ class LatheEngineNotesTest extends LatheEngineTestBase {
     }
 
     TestCompiler.writeAt(lone, "package com.example.lone;\nclass Lone { Missing m; }\n", 10_000L);
-    engine.verifyChange(List.of());
-
-    assertThat(engine.notes(List.of()).notCompiled())
-        .satisfiesExactly(
-            line ->
-                assertThat(line)
-                    .startsWith(
-                        "%s:2: ".formatted(Path.of("api/src/main/java/com/example/api/Api.java")))
-                    .contains("incompatible types"),
-            line ->
-                assertThat(line)
-                    .startsWith(
-                        "%s:2: "
-                            .formatted(Path.of("lone/src/main/java/com/example/lone/Lone.java")))
-                    .contains("cannot find symbol"),
-            line ->
-                assertThat(line)
-                    .isEqualTo(
-                        "2 more file(s) compiled against the last good classes of a file above; they are written again once it compiles"));
+    return engine.verifyChange(List.of());
   }
 
   // A build that compiles the failed file without changing the workspace (no reload) stamps it.
