@@ -69,6 +69,8 @@ final class WritePass {
       Set.of("[UnusedVariable]", "[UnusedMethod]");
   // javac's own errors, which an analysis compile finds too, and an annotation processor's, which
   // only a write does.
+  // A failed write's error when the file had none of its own: another file of the write failed it.
+  private static final String NO_CLASS_WRITTEN = "no class was written";
   private static final String JAVAC_ERROR_PREFIX = "compiler.err.";
   private static final String PROCESSOR_ERROR_CODE = "compiler.err.proc.messager";
   // Long enough for another server's pass after a save; a query waits no longer than this for it.
@@ -628,7 +630,7 @@ final class WritePass {
         causes(written.diagnosticsByUri().getOrDefault(LatheUri.fromPath(source), List.of()));
     return new FailedWrite(
         mtime,
-        causes.stream().findFirst().map(WritePass::errorLine).orElse("no class was written"),
+        causes.stream().findFirst().map(WritePass::errorLine).orElse(NO_CLASS_WRITTEN),
         causes);
   }
 
@@ -686,6 +688,11 @@ final class WritePass {
     FailedWrite {
       ValidCheck.check().notNull(error, "error").notNull(causes, "causes").validate();
       causes = List.copyOf(causes);
+    }
+
+    // The compiler or Lathe failed, not the code: no other file's fix makes it compile.
+    boolean crashed() {
+      return causes.isEmpty() && !NO_CLASS_WRITTEN.equals(error);
     }
   }
 

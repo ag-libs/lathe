@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.eclipse.lsp4j.Diagnostic;
+import org.eclipse.lsp4j.Range;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -182,6 +184,20 @@ class WritePassFilesTest {
             new WritePass.FailedWrite(150L, "1: error", List.of()));
 
     assertThat(WritePass.withoutFailedCompiles(stale, failed)).containsOnlyKeys(edited, fresh);
+  }
+
+  @Test
+  void failedWriteCrashed_compilerOrLatheFailed_true_noClassWrittenOrOwnErrorFalse() {
+    final var error = new Diagnostic(new Range(), "cannot find symbol");
+    assertThat(new WritePass.FailedWrite(1L, "the compiler failed", List.of()).crashed()).isTrue();
+    assertThat(
+            new WritePass.FailedWrite(1L, "internal error, see the server log", List.of())
+                .crashed())
+        .isTrue();
+    assertThat(new WritePass.FailedWrite(1L, "no class was written", List.of()).crashed())
+        .isFalse();
+    assertThat(new WritePass.FailedWrite(1L, "1: cannot find symbol", List.of(error)).crashed())
+        .isFalse();
   }
 
   @Test

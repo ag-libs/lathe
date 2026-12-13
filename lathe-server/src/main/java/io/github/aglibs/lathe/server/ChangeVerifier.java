@@ -536,7 +536,7 @@ final class ChangeVerifier {
   // workspace-wide one (no files): on every other answer it was the same line each time.
   LatheNotes notes(final List<Path> files, final boolean buildFilesPending) {
     final Map<ModuleSourceConfig, Boolean> neverCompiled = new HashMap<>();
-    final List<String> changeFailures = new ArrayList<>();
+    final List<Map.Entry<Path, WritePass.FailedWrite>> changeFailures = new ArrayList<>();
     final List<Path> sinceSync = new ArrayList<>();
     final Set<ModuleSourceConfig> asked =
         files.stream()
@@ -545,15 +545,32 @@ final class ChangeVerifier {
             .collect(Collectors.toUnmodifiableSet());
     for (final Map.Entry<Path, WritePass.FailedWrite> entry : stillFailing().toList()) {
       if (!failingSinceSync(entry.getKey(), neverCompiled)) {
-        changeFailures.add(failedLine(entry));
+        changeFailures.add(entry);
       } else if (files.isEmpty()
           || state.registry().moduleSourceFor(entry.getKey()).filter(asked::contains).isPresent()) {
         sinceSync.add(entry.getKey());
       }
     }
 
+    final List<Map.Entry<Path, WritePass.FailedWrite>> causing =
+        changeFailures.stream().filter(entry -> !entry.getValue().causes().isEmpty()).toList();
+    final Map<Boolean, List<Map.Entry<Path, WritePass.FailedWrite>>> byFollowing =
+        changeFailures.stream()
+            .collect(Collectors.partitioningBy(entry -> followsAnother(entry, causing)));
+    final int following = byFollowing.get(true).size();
+    final Stream<String> followingLine =
+        following == 0
+            ? Stream.empty()
+            : Stream.of(
+                "%d more file(s) compiled against the last good classes of a file above; they are written again once it compiles"
+                    .formatted(following));
     final List<String> notCompiled =
-        Stream.concat(changeFailures.stream().sorted(), sinceSyncLines(sinceSync)).toList();
+        Stream.of(
+                byFollowing.get(false).stream().map(this::failedLine).sorted(),
+                followingLine,
+                sinceSyncLines(sinceSync))
+            .flatMap(lines -> lines)
+            .toList();
     final Stream<String> pendingBuildFiles =
         buildFilesPending
             ? Stream.of("build files changed — run `%s`".formatted(LatheLayout.SYNC_SCRIPT_COMMAND))
@@ -572,6 +589,28 @@ final class ChangeVerifier {
                     .flatMap(Optional::stream),
                 unsupportedJdkSources())
             .toList());
+  }
+
+  // A failed write whose cause may be another's: javac writes no class for any file of a write that
+  // fails, so a file with no error of its own in a tree with one fails for it, and a tree compiled
+  // against a tree with one compiled against its last good classes. A crash is no code's to fix.
+  private boolean followsAnother(
+      final Map.Entry<Path, WritePass.FailedWrite> failure,
+      final List<Map.Entry<Path, WritePass.FailedWrite>> causing) {
+    final Optional<ModuleSourceConfig> tree = state.registry().moduleSourceFor(failure.getKey());
+    if (tree.isEmpty() || failure.getValue().crashed()) {
+      return false;
+    }
+
+    return causing.stream()
+        .filter(cause -> !cause.getKey().equals(failure.getKey()))
+        .map(cause -> state.registry().moduleSourceFor(cause.getKey()))
+        .flatMap(Optional::stream)
+        .anyMatch(
+            other ->
+                tree.get().equals(other)
+                    ? failure.getValue().causes().isEmpty()
+                    : tree.get().sees(other));
   }
 
   // Modules the server's JDK cannot check are left out of every search as Kotlin is (WS-46): an
