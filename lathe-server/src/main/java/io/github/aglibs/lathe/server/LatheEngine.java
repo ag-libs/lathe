@@ -215,12 +215,13 @@ public final class LatheEngine {
   /** Compiler diagnostics for {@code file} at its current on-disk content. */
   public Noted<List<LatheDiagnostic>> diagnostics(final Path file) {
     final String path = displayPath(file, LatheUri.fromPath(file));
+    final String content = ChangeVerifier.read(file);
     return noted(
             List.of(file),
             fileWork(
                 file,
                 (session, uri, found, cancel, progress) ->
-                    CompletableFuture.completedFuture(found)))
+                    session.verifier().besideFailedWrites(uri, content, found, cancel)))
         .map(
             diagnostics ->
                 diagnostics.stream()

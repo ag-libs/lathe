@@ -98,6 +98,54 @@ final class ChangeVerifier {
                     .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue)));
   }
 
+  // A file's diagnostics as verify_change finds them. While a file it sees fails its write for a
+  // change (not as the build does), the classes it compiles against are that file's last good
+  // ones: it is analyzed again with the failing files' sources, and of what its write and analysis
+  // found it keeps only what the build's compile alone finds. With none failing, found stands.
+  CompletableFuture<List<Diagnostic>> besideFailedWrites(
+      final String uri,
+      final String content,
+      final List<Diagnostic> found,
+      final CancelChecker cancel) {
+    final Path file = LatheUri.toPath(uri);
+    final Optional<ModuleSourceConfig> tree = state.registry().moduleSourceFor(file);
+    if (tree.isEmpty()) {
+      return CompletableFuture.completedFuture(found);
+    }
+
+    final Map<ModuleSourceConfig, Boolean> neverCompiled = new HashMap<>();
+    final List<TransientSource> context = new ArrayList<>();
+    for (final Path other : stillFailing().map(Map.Entry::getKey).toList()) {
+      if (other.equals(file)
+          || !seenFrom(tree.get(), other)
+          || failingSinceSync(other, neverCompiled)) {
+        continue;
+      }
+
+      ServerFiles.readIfPresent(other)
+          .ifPresent(text -> context.add(new TransientSource(LatheUri.fromPath(other), text)));
+    }
+
+    if (context.isEmpty()) {
+      return CompletableFuture.completedFuture(found);
+    }
+
+    return features
+        .diagnosticsTransientFuture(Map.of(uri, content), List.copyOf(context), cancel)
+        .thenApply(
+            checked ->
+                WritePass.withWriteOnly(
+                    checked.getOrDefault(uri, List.of()), WritePass.buildOnly(found)));
+  }
+
+  private boolean seenFrom(final ModuleSourceConfig tree, final Path other) {
+    return state
+        .registry()
+        .moduleSourceFor(other)
+        .filter(own -> own.equals(tree) || tree.sees(own))
+        .isPresent();
+  }
+
   // A changed file another changed file's failing write leaves stale classes for is checked with
   // that file's edited source; the failing file itself, and any other file, alone.
   private CompletableFuture<List<Map.Entry<String, List<Diagnostic>>>> checkedAlone(
