@@ -30,7 +30,7 @@ All files live in `dev/` and are never shipped with the distribution.
 | `lsp_staleness.py` | The same outside changes seen by an editor session, polled up to a deadline |
 | `mixed_staleness.py` | An editor and an MCP session on one workspace at once (EqualsVerifier) |
 | `verify_scale.py` | `verify_change` on a type with ~300 callers: time, files checked, server memory (Helidon) |
-| `dogfood.py` | How Lathe's MCP tools did in your own Claude Code sessions (`~/.claude/projects`, or `--transcripts` for the benchmark's): adoption beside grep and builds, then incidents to read: Lathe errors, a grep right after a Lathe answer about the same name, diagnostics the next build contradicts; `--shadow` sets `find_references` counts beside `git grep -w`. The report quotes private paths: keep it out of the repo |
+| `dogfood.py` | How Lathe's MCP tools did in your own Claude Code sessions (`~/.claude/projects`, or `--transcripts` for the benchmark's): adoption beside code searches and builds; value signals (errors `verify_change` caught before a build, clean answers a build confirmed, `run_test` and `verify_change` time beside the median build, outlines that spared a file read, `rename_symbol` edits); missed fits (`spotless:apply`, a Maven run of named tests, a sed rename); incidents to read (Lathe errors, a search right after a Lathe answer about the same name, diagnostics the next build contradicts); `--shadow` sets `find_references` counts beside `git grep -w`. The report quotes private paths: keep it out of the repo |
 | `agent_task.py` | A realistic agent task through MCP only, printing every answer for review (Dropwizard) |
 | `editor-smoke.sh` | Headless editor smoke on real workspaces, in your own Neovim config |
 

@@ -7,15 +7,24 @@
 Reads the transcripts Claude Code keeps under ~/.claude/projects (both sides of every tool call,
 which Lathe's own log cannot see) and reports, in Markdown:
 
-- adoption: per session that had a .lathe/, the Lathe calls beside grep, builds and sed renames,
-  the moments where a Lathe tool would have fit;
+- adoption: per session that offered Lathe's tools, the Lathe calls beside code searches, builds
+  and sed renames;
+- value signals, what Lathe did that grep and the build would not have, or not as fast: errors
+  verify_change found before any build, clean answers the next build confirmed, the time run_test
+  and verify_change took beside the session's median build, outlines that spared a whole-file
+  read, rename_symbol's edits;
+- missed fits, where a Lathe tool fit but the agent did not use it: spotless:apply (format_file),
+  a Maven run of one test class (run_test), a sed rename (rename_symbol);
 - incidents to read by hand, each with the session and time to find it in the transcript:
-  a Lathe error; a grep for the name a Lathe answer was just about (an incomplete answer, or one
-  the agent did not trust); a diagnostics answer with errors that the next build, with no edit
-  between, does not have (a false error); a clean verify_change that the next build contradicts
-  (a missed error);
+  a Lathe error; a code search for the name a Lathe answer was just about (an incomplete answer,
+  or one the agent did not trust); a diagnostics answer with errors that the next build, with no
+  edit between, does not have (a false error); a clean verify_change that the next build
+  contradicts (a missed error);
 - with --shadow, each find_references count beside `git grep -w` on today's tree: where grep
   finds far more, the name is ambiguous and Lathe earned its call (approximate: the tree moved).
+
+The signals are counts for a person to read, not a verdict: a session never ran without Lathe, so
+the time a build would have taken is the session's own median build, an estimate.
 
 Sessions under the benchmark's worktrees (~/work/eff, ~/work/bench) and /tmp are left out unless
 --include-bench. --transcripts reads another folder instead, such as the benchmark's saved
@@ -25,6 +34,7 @@ import argparse
 import collections
 import datetime
 import re
+import statistics
 import subprocess
 import sys
 from pathlib import Path
@@ -46,23 +56,43 @@ QUOTE_CHARS = 300
 
 # A search of the code starts a command; `... | grep x` only filters another command's output.
 GREP_CMD = re.compile(r"(^|[;&(\n])\s*(grep|egrep|rg|ugrep|ag|git\s+grep)\s")
-BUILD_CMD = re.compile(r"(^|[\s;&(/])(mvn|mvnd|mvnw|gradle|gradlew)(\s|$)")
-BUILD_GOAL = re.compile(r"\b(compile|test-compile|verify|install|package|test|build|check)\b")
+# Searches that recurse by themselves; grep does with -r, -R, --recursive or --include.
+RECURSIVE_TOOLS = {"rg", "ag", "git"}
+GREP_TOOLS = {"grep", "egrep", "rg", "ugrep", "ag", "git"}
+BUILD_TOOLS = {"mvn", "mvnd", "mvnw", "mvnw.cmd", "gradle", "gradlew", "gradlew.bat"}
+# A lifecycle phase or a Gradle task that compiles; a plugin goal such as spotless:apply is not one.
+BUILD_GOALS = {"compile", "test-compile", "process-classes", "process-test-classes", "verify", "install",
+               "package", "test", "build", "check", "classes", "testClasses", "compileJava"}
+SEGMENT = re.compile(r"&&|\|\||[;|\n]")
+# Words that run the command after them: VAR=value, env, time, nice, timeout 600, bash -c "...".
+PREFIX_WORDS = {"env", "time", "nice", "command", "exec", "sudo"}
+SHELLS = {"bash", "sh", "zsh"}
 SED_JAVA = re.compile(r"\b(sed|perl)\s+(-[a-zA-Z]*i|-i)\b.*\.java\b|\.java\b.*\b(sed|perl)\s+(-[a-zA-Z]*i|-i)\b")
+# A rename replaces one identifier with another: s/\bfoo\b/bar/g, s/Foo/Bar/. The expression starts
+# a quoted sed argument or follows a ';' in one, so a path such as a/b/c/ is no match.
+SED_RENAME = re.compile(
+    r"(['\";]|-e\s)\s*s([/|#])(\\b|\\<)?[A-Za-z_$][\w$]{2,}(\\b|\\>)?\2[A-Za-z_$][\w$]{2,}\2")
+SPOTLESS_APPLY = {"spotless:apply", "spotlessApply"}
+# A path: a word with a slash, outside quotes. A pattern such as '\bFoo\b' has none and is kept.
+PATH_TOKEN = re.compile(r"[^\s'\"]*/[^\s'\"]*")
 BUILD_OK = re.compile(r"BUILD SUCCESS")
 COMPILE_FAILED = re.compile(r"COMPILATION ERROR|Compilation failed|\.java:\[?\d+[,:\]]\d*\]?:? error:?")
 DIAG_ERRORS = re.compile(r"^(\d+) error\(s\)", re.MULTILINE)
 REF_COUNT = re.compile(r"^(\d+) reference\(s\)", re.MULTILINE)
+RENAME_EDITS = re.compile(r"(\d+) edit\(s\) across (\d+) file\(s\)")
+NO_ERRORS = "No errors"
 IDENTIFIER = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*$")
 
 
 class Step:
     """One tool call and its answer."""
 
-    def __init__(self, name, args, when):
+    def __init__(self, id, name, args, when):
+        self.id = id
         self.name = name
         self.args = args if isinstance(args, dict) else {}
         self.when = when
+        self.done = ""
         self.text = ""
         self.error = False
 
@@ -77,17 +107,53 @@ class Step:
     def is_search(self):
         return self.name == "Grep" or bool(GREP_CMD.search(self.command))
 
+    def is_code_search(self):
+        """A search across the code, not a look for a line in one file."""
+        if self.name == "Grep":
+            return not str(self.args.get("path", "")).endswith(".java")
+
+        return any(recursive_search(words) for words in command_words(self.command))
+
     def search_text(self):
-        return str(self.args.get("pattern", "")) if self.name == "Grep" else self.command
+        """What the search looked for: the pattern, or the command without its paths."""
+        if self.name == "Grep":
+            return str(self.args.get("pattern", ""))
+
+        return PATH_TOKEN.sub(" ", self.command)
+
+    def tool_runs(self):
+        """The words of each part of the command that runs Maven or Gradle (cd, pipes and heredocs aside)."""
+        return [words[1:] for words in command_words(self.command)
+                if words and words[0].rsplit("/", 1)[-1] in BUILD_TOOLS]
 
     def is_build(self):
-        return bool(BUILD_CMD.search(self.command) and BUILD_GOAL.search(self.command))
+        return any(word.rsplit(":", 1)[-1] in BUILD_GOALS for run in self.tool_runs() for word in run)
 
-    def is_sed_rename(self):
+    def runs_formatter(self):
+        return any(word in SPOTLESS_APPLY for run in self.tool_runs() for word in run)
+
+    def runs_named_tests(self):
+        return self.is_build() and any(word.startswith("-Dtest=") for run in self.tool_runs() for word in run)
+
+    def is_sed_edit(self):
         return bool(SED_JAVA.search(self.command))
 
+    def is_sed_rename(self):
+        return self.is_sed_edit() and bool(SED_RENAME.search(self.command))
+
     def is_edit(self):
-        return self.name in EDIT_TOOLS or self.lathe in EDITING_LATHE_TOOLS or self.is_sed_rename()
+        if self.lathe in EDITING_LATHE_TOOLS:
+            return not self.error and "already formatted" not in self.text
+
+        return self.name in EDIT_TOOLS or self.is_sed_edit()
+
+    def seconds(self):
+        """How long the call took, from the transcript's timestamps; None when one is missing or the
+        call ran in the background, whose answer comes back at once."""
+        if not self.when or not self.done or self.args.get("run_in_background"):
+            return None
+
+        return (timestamp(self.done) - timestamp(self.when)).total_seconds()
 
     def build_outcome(self):
         if COMPILE_FAILED.search(self.text):
@@ -97,6 +163,43 @@ class Step:
 
     def quote(self):
         return " ".join(self.text.split())[:QUOTE_CHARS]
+
+
+def command_words(command):
+    """The words of each command in a shell line, past the words that only run the one after them."""
+    found = []
+    for segment in SEGMENT.split(command.replace("\\\n", " ")):
+        words = segment.replace('"', " ").replace("'", " ").split()
+        while words:
+            if "=" in words[0] and not words[0].startswith("-") or words[0] in PREFIX_WORDS:
+                words = words[1:]
+            elif words[0] == "timeout":
+                words = words[2:]
+            elif words[0] in SHELLS and words[1:2] == ["-c"]:
+                words = words[2:]
+            else:
+                break
+        found.append(words)
+    return found
+
+
+def recursive_search(words):
+    if not words or words[0] not in GREP_TOOLS:
+        return False
+
+    if words[0] == "git":
+        return words[1:2] == ["grep"]
+
+    if words[0] in RECURSIVE_TOOLS:
+        return True
+
+    flags = [word for word in words[1:] if word.startswith("-")]
+    return any(flag in ("--recursive", "--include") or flag.startswith("--include=")
+               or (not flag.startswith("--") and ("r" in flag or "R" in flag)) for flag in flags)
+
+
+def timestamp(text):
+    return datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
 class Session:
@@ -143,13 +246,15 @@ def load(path, root):
         content = message.get("content") if isinstance(message.get("content"), list) else []
         for block in content:
             if block.get("type") == "tool_use":
-                step = Step(block.get("name", "?"), block.get("input"), event.get("timestamp", ""))
+                step = Step(block.get("id"), block.get("name", "?"), block.get("input"),
+                            event.get("timestamp", ""))
                 pending[block.get("id")] = step
                 session.steps.append(step)
             elif block.get("type") == "tool_result" and block.get("tool_use_id") in pending:
                 step = pending.pop(block.get("tool_use_id"))
                 step.text = agent.result_text(block)
                 step.error = bool(block.get("is_error"))
+                step.done = event.get("timestamp", "")
     return session
 
 
@@ -175,7 +280,20 @@ def sessions(args):
     offered = {session.id for session in found if session.offered}
     for session in found:
         session.offered = session.offered or session.parent in offered
-    return sorted(found, key=lambda session: session.start)
+    return without_repeats(sorted(found, key=lambda session: session.start))
+
+
+def without_repeats(found):
+    """A resumed or forked session's transcript repeats the calls of the one it came from, ids and
+    all: each call counts once, in the session that made it first."""
+    seen = set()
+    kept = []
+    for session in found:
+        session.steps = [step for step in session.steps if step.id is None or step.id not in seen]
+        seen.update(step.id for step in session.steps)
+        if session.steps:
+            kept.append(session)
+    return kept
 
 
 def symbol_of(step):
@@ -206,16 +324,17 @@ def incidents(session):
         if step.error:
             found.append(("lathe-error", session, step, step.quote(), None))
 
-        name = symbol_of(step) if tool in SYMBOL_TOOLS else None
+        # After an error the agent had no answer to doubt: a search then is its way on.
+        name = symbol_of(step) if tool in SYMBOL_TOOLS and not step.error else None
         if name:
             word = re.compile(r"\b%s\b" % re.escape(name))
             for later in steps[index + 1:index + 1 + REGREP_WINDOW]:
-                if later.is_search() and word.search(later.search_text()):
-                    found.append(("re-grep", session, step, "%s `%s` then: `%s`" % (
-                        tool, name, later.search_text()[:120]), later))
+                if later.is_code_search() and word.search(later.search_text()):
+                    found.append(("searched-after", session, step, "%s `%s` then: `%s`" % (
+                        tool, name, later.search_text().strip()[:120]), later))
                     break
 
-        if tool not in DIAGNOSTIC_TOOLS:
+        if tool not in DIAGNOSTIC_TOOLS or step.error:
             continue
 
         build = next_build(steps, index)
@@ -237,11 +356,82 @@ def adoption(session):
     return {
         "lathe": sum(lathe.values()),
         "tools": lathe,
-        "grep": sum(1 for step in session.steps if step.is_search()),
+        "grep": sum(1 for step in session.steps if step.is_code_search()),
         "build": sum(1 for step in session.steps if step.is_build()),
         "sed": sum(1 for step in session.steps if step.is_sed_rename()),
         "verify": lathe["verify_change"],
     }
+
+
+def next_edit_or_build(steps, index):
+    """The first edit or build after steps[index], whichever comes first."""
+    for step in steps[index + 1:]:
+        if step.is_edit() or step.is_build():
+            return step
+    return None
+
+
+def read_whole(step, file):
+    return step.name == "Read" and step.args.get("file_path") == file and "offset" not in step.args
+
+
+def values(session):
+    """What Lathe did that grep and the build would not have, or not as fast: counts and examples."""
+    found = collections.defaultdict(list)
+    steps = session.steps
+    for index, step in enumerate(steps):
+        tool = step.lathe
+        if tool == "verify_change" and not step.error:
+            after = next_edit_or_build(steps, index)
+            if DIAG_ERRORS.search(step.text) and after is not None and after.is_edit():
+                found["caught"].append((session, step, step.quote()))
+
+            build = next_build(steps, index)
+            if step.text.startswith(NO_ERRORS) and build is not None and build.build_outcome() == "ok":
+                found["confirmed"].append((session, step, ""))
+
+        if tool == "outline" and not step.error:
+            file = step.args.get("file")
+            window = steps[index + 1:index + 1 + REGREP_WINDOW]
+            kind = "outline-read" if any(read_whole(later, file) for later in window) else "outline-spared"
+            found[kind].append((session, step, str(file)))
+
+        match = RENAME_EDITS.search(step.text) if tool == "rename_symbol" and not step.error else None
+        if match:
+            found["renamed"].append((session, step, "%s edit(s) in %s file(s)" % match.groups()))
+    return found
+
+
+def missed(session):
+    """Where a Lathe tool fit but the agent used something else."""
+    found = collections.defaultdict(list)
+    for step in session.steps:
+        if step.runs_formatter():
+            found["format_file"].append((session, step, step.command[:120]))
+
+        if step.runs_named_tests():
+            found["run_test"].append((session, step, step.command[:120]))
+
+        if step.is_sed_rename():
+            found["rename_symbol"].append((session, step, step.command[:120]))
+    return found
+
+
+def timings(sessions_with_lathe):
+    """Seconds per call of the fast checks, and of the builds in the same sessions."""
+    found = collections.defaultdict(list)
+    for session in sessions_with_lathe:
+        for step in session.steps:
+            seconds = step.seconds()
+            if seconds is None:
+                continue
+
+            if step.lathe in ("run_test", "verify_change"):
+                found[step.lathe].append(seconds)
+
+            if step.is_build():
+                found["build"].append(seconds)
+    return found
 
 
 def grep_count(cwd, name):
@@ -286,7 +476,7 @@ def report(found, args):
         totals["sed-sessions"] += 1 if counts["sed"] else 0
         errors.update(step.lathe for step in session.steps if step.lathe and step.error)
     lines += [
-        "| Sessions with Lathe | Used it | Lathe calls | Greps | Builds | sed renames |",
+        "| Sessions with Lathe | Used it | Lathe calls | Code searches | Builds | sed renames |",
         "| --- | --- | --- | --- | --- | --- |",
         "| %d | %d | %d | %d | %d | %d |" % (len(with_lathe), totals["used"], totals["lathe"],
                                            totals["grep"], totals["build"], totals["sed"]),
@@ -300,6 +490,7 @@ def report(found, args):
         lines += ["| %s | %d | %d |" % (tool, count, errors[tool]) for tool, count in tools.most_common()]
         lines.append("")
 
+    lines += value_lines(with_lathe, args)
     lines += ["## Incidents to read", ""]
     all_incidents = [incident for session in with_lathe for incident in incidents(session)]
     if not all_incidents:
@@ -325,6 +516,71 @@ def report(found, args):
     if not args.transcripts:
         lines.append("A session id is the start of its transcript's file name under %s." % PROJECTS)
     return "\n".join(lines) + "\n"
+
+
+EXAMPLES = 5
+
+
+def examples(entries):
+    return ["  - %s %s%s" % (session.where(step), step.lathe or step.name, " — %s" % detail if detail else "")
+            for session, step, detail in entries[:EXAMPLES]]
+
+
+def seconds_text(values_s):
+    if not values_s:
+        return "none"
+
+    return "%d, median %.1f s, total %.0f s" % (len(values_s), statistics.median(values_s), sum(values_s))
+
+
+def value_lines(with_lathe, args):
+    found = collections.defaultdict(list)
+    fits = collections.defaultdict(list)
+    for session in with_lathe:
+        for kind, entries in values(session).items():
+            found[kind] += entries
+
+        for tool, entries in missed(session).items():
+            fits[tool] += entries
+    times = timings(with_lathe)
+    lines = ["## Value signals", ""]
+    labels = [
+        ("caught", "verify_change found errors, fixed before any build"),
+        ("confirmed", "a clean verify_change the next build confirmed"),
+        ("outline-spared", "an outline not followed by a whole-file read"),
+        ("outline-read", "an outline followed by a whole-file read anyway"),
+        ("renamed", "a rename_symbol that edited the code"),
+    ]
+    for kind, label in labels:
+        lines.append("- %s: %d" % (label, len(found[kind])))
+        lines += examples(found[kind])
+    lines += [
+        "",
+        "| Calls | Count, median, total |",
+        "| --- | --- |",
+        "| run_test | %s |" % seconds_text(times["run_test"]),
+        "| verify_change | %s |" % seconds_text(times["verify_change"]),
+        "| builds (mvn, gradle) | %s |" % seconds_text(times["build"]),
+        "",
+    ]
+    checks = len(times["run_test"]) + len(times["verify_change"])
+    if checks and times["build"]:
+        saved = checks * statistics.median(times["build"]) - sum(times["run_test"] + times["verify_change"])
+        lines += ["Had each run_test and verify_change been a build of the median length, they would have "
+                  "taken about %.0f s more (an estimate)." % saved, ""]
+
+    if args.shadow:
+        rows = shadow_rows(with_lathe)
+        narrower = sum(1 for _, _, lathe, grep in rows if grep is not None and lathe < grep)
+        lines += ["find_references narrower than `git grep -w`: %d of %d." % (narrower, len(rows)), ""]
+
+    lines += ["## Missed fits", ""]
+    for tool, label in (("format_file", "spotless:apply"), ("run_test", "a Maven run of named tests"),
+                        ("rename_symbol", "a sed rename")):
+        lines.append("- %s where %s fits: %d" % (label, tool, len(fits[tool])))
+        lines += examples(fits[tool])
+    lines.append("")
+    return lines
 
 
 def main():
