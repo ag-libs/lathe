@@ -19,7 +19,7 @@ which Lathe's own log cannot see) and reports, in Markdown:
   a Lathe error; a code search for the name a Lathe answer was just about (an incomplete answer,
   or one the agent did not trust); a diagnostics answer with errors that the next build, with no
   edit between, does not have (a false error); a clean verify_change that the next build
-  contradicts (a missed error); a Spotless check, in a build or its log, that names a file
+  contradicts (a missed error); a Spotless check, in a shell command's output, that names a file
   format_file passed earlier (a missed format, unless the file was edited since);
 - with --shadow, each find_references count beside `git grep -w` on today's tree: where grep
   finds far more, the name is ambiguous and Lathe earned its call (approximate: the tree moved).
@@ -76,10 +76,15 @@ SED_RENAME = re.compile(
 SPOTLESS_APPLY = {"spotless:apply", "spotlessApply"}
 # Spotless's check lists each file it would change, one indented path per line, the same in Maven and
 # Gradle.
+# Output written into a file: > or >> before a path, not 2>&1.
+REDIRECT = re.compile(r"(?<![\d&])>>?\s*[^\s&|;]+\.java\b")
 FORMAT_VIOLATIONS = "format violations"
+VIOLATIONS_END = "to fix these violations"
+VIOLATING_PROJECT = re.compile(r"on project ([\w.-]+): The following files had format violations")
 VIOLATING_FILE = re.compile(r"^(?:\[\w+\])?\s+(?:- )?(\S+\.java)\s*$", re.MULTILINE)
-# A heredoc's body (<<EOF, <<'EOF', <<-"EOF" ... EOF) is data, not commands.
-HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?^\s*\2\s*$", re.MULTILINE | re.DOTALL)
+# A heredoc (<<EOF, <<'EOF', <<-"EOF" ... EOF): the rest of its opening line, its body, and the
+# line before it, whose first word says whether a shell runs the body or a program reads it as data.
+HEREDOC = re.compile(r"^([^\n]*?)<<-?\s*(['\"]?)(\w+)\2([^\n]*)\n(.*?)^\s*\3\s*$", re.MULTILINE | re.DOTALL)
 # A path: a word with a slash, outside quotes. A pattern such as '\bFoo\b' has none and is kept.
 PATH_TOKEN = re.compile(r"[^\s'\"]*/[^\s'\"]*")
 BUILD_OK = re.compile(r"BUILD SUCCESS")
@@ -163,21 +168,36 @@ class Step:
         return (timestamp(self.done) - timestamp(self.when)).total_seconds()
 
     def edits_file(self, file):
-        """Whether this step may have changed file: an edit tool on it, or a command that edits and names it."""
+        """Whether this step may have changed file: an edit tool on it, a rename (which rewrites call
+        sites in other files), a formatter run, or a sed edit or redirect that names it. A script that
+        edits it without naming it is not seen."""
         if self.name in EDIT_TOOLS:
             return self.args.get("file_path") == file
+
+        if self.lathe == "rename_symbol":
+            return self.is_edit()
 
         if self.lathe in EDITING_LATHE_TOOLS:
             return self.args.get("file") == file and self.is_edit()
 
-        return self.name == "Bash" and Path(file).name in self.command
+        if self.runs_formatter():
+            return True
+
+        named = Path(file).name in self.command
+        return named and (self.is_sed_edit() or bool(REDIRECT.search(self.command)))
 
     def format_violations(self):
         """The files a Spotless check in this output would reformat, as it prints them."""
         if FORMAT_VIOLATIONS not in self.text:
             return []
 
-        return VIOLATING_FILE.findall(self.text.split(FORMAT_VIOLATIONS, 1)[1])
+        listing = self.text.split(FORMAT_VIOLATIONS, 1)[1].split(VIOLATIONS_END, 1)[0]
+        return VIOLATING_FILE.findall(listing)
+
+    def violating_project(self):
+        """The Maven project whose check failed, as `on project X` names it; None from Gradle."""
+        match = VIOLATING_PROJECT.search(self.text)
+        return match.group(1) if match else None
 
     def build_outcome(self):
         if COMPILE_FAILED.search(self.text):
@@ -192,7 +212,7 @@ class Step:
 def command_words(command):
     """The words of each command in a shell line, past the words that only run the one after them."""
     found = []
-    command = HEREDOC.sub(" ", command)
+    command = HEREDOC.sub(without_data, command)
     for segment in SEGMENT.split(command.replace("\\\n", " ")):
         words = segment.replace('"', " ").replace("'", " ").split()
         while words:
@@ -206,6 +226,14 @@ def command_words(command):
                 break
         found.append(words)
     return found
+
+
+def without_data(heredoc):
+    """A heredoc's lines as commands: its body only when a shell runs it."""
+    before, rest, body = heredoc.group(1), heredoc.group(4), heredoc.group(5)
+    reader = SEGMENT.split(before)[-1].split()
+    shell = bool(reader) and reader[0].rsplit("/", 1)[-1] in SHELLS
+    return "%s %s\n%s" % (before, rest, body if shell else "")
 
 
 def recursive_search(words):
@@ -339,22 +367,26 @@ def next_build(steps, index):
 
 
 def format_missed(session):
-    """A Spotless check that names a file format_file had passed earlier in the session: in a build's
-    output, or in a log of it read later."""
+    """A Spotless check that names a file format_file had passed earlier in the session: in a shell
+    command's output, a build's or a grep of its log (a Read or a background task's output is not
+    looked at). Maven names the project, matched as the file's folder; Gradle's path alone may match
+    another module's file of the same path."""
     found = []
     steps = session.steps
     for index, step in enumerate(steps):
         for printed in step.format_violations() if step.name == "Bash" else []:
+            project = step.violating_project()
+            suffix = "/%s/%s" % (project, printed) if project else "/" + printed
             passed = [(at, earlier) for at, earlier in enumerate(steps[:index])
                       if earlier.lathe == "format_file" and not earlier.error
-                      and str(earlier.args.get("file", "")).endswith("/" + printed)]
+                      and str(earlier.args.get("file", "")).endswith(suffix)]
             if not passed:
                 continue
 
             at, check = passed[-1]
             edited = any(later.edits_file(check.args["file"]) for later in steps[at + 1:index])
             found.append(("format-missed?", session, check, "%s; the check at %s %s" % (
-                check.quote(), session.where(step), "after an edit of the file" if edited else "with no edit between"),
+                check.quote(), session.where(step), "after a possible edit of the file" if edited else "with no edit of it seen between"),
                 step))
     return found
 
