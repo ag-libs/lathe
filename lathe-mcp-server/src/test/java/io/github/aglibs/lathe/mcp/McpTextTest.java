@@ -1094,7 +1094,7 @@ class McpTextTest {
                 "← handle  app/Service.java:4:1: store.save();",
                 "  ← route  app/Service.java:5:1: handle();",
                 "    ← main  app/Main.java:9:1: route();",
-                "  ← route  app/Service.java:5:1: handle();  (its callers are listed above)"));
+                "  ← route  app/Service.java:5:1: handle();  (its callers are listed elsewhere in this answer)"));
     assertThat(
             text(
                 McpText.callHierarchyResult(

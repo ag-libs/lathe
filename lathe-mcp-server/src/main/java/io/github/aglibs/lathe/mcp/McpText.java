@@ -681,7 +681,9 @@ final class McpText {
       final String arrow, final String noun, final LatheCall call, final int level) {
     final String line = "%s%s".formatted("  ".repeat(level), callLine(arrow, call));
     final String shown =
-        call.expandedAbove() ? "%s  (its %ss are listed above)".formatted(line, noun) : line;
+        call.expandedElsewhere()
+            ? "%s  (its %ss are listed elsewhere in this answer)".formatted(line, noun)
+            : line;
     return Stream.concat(
         Stream.of(shown),
         call.calls().stream().flatMap(below -> callLines(arrow, noun, below, level + 1)));

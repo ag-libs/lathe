@@ -5,11 +5,11 @@ import java.util.List;
 
 /**
  * One end of a call-hierarchy edge: the caller/callee method and the call-site (or decl) location,
- * with the next level of the hierarchy below it when one was asked for. A method already expanded
- * elsewhere in the answer is not expanded again: expandedAbove marks it, which also cuts a cycle.
+ * with the next level of the hierarchy below it when one was asked for. A method expanded elsewhere
+ * in the answer is not expanded again: expandedElsewhere marks it, which also cuts a cycle.
  */
 public record LatheCall(
-    String name, LatheLocation location, List<LatheCall> calls, boolean expandedAbove) {
+    String name, LatheLocation location, List<LatheCall> calls, boolean expandedElsewhere) {
 
   public LatheCall {
     ValidCheck.check()

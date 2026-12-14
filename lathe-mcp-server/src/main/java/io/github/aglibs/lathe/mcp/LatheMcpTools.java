@@ -251,7 +251,7 @@ final class LatheMcpTools {
                 where the method makes each call, in source order. Use to scope the impact of a \
                 change; text search cannot follow calls. To trace a chain (resource, service, \
                 adapter) in one call, pass depth: each level is indented under the call it came \
-                from, and a method met again is marked, not repeated.\
+                from, and a method met again is marked, not expanded twice.\
                 """,
             LatheMcpTools::handleCallHierarchy),
         tool(

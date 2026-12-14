@@ -715,7 +715,7 @@ class LatheEngineNavigationTest extends LatheEngineTestBase {
     assertThat(tree.calls()).extracting(LatheCall::name).containsExactly("handle", "retry");
     final LatheCall handle = tree.calls().get(0);
     assertThat(handle.calls())
-        .extracting(LatheCall::name, LatheCall::expandedAbove)
+        .extracting(LatheCall::name, LatheCall::expandedElsewhere)
         .containsExactly(tuple("route", false), tuple("route", true));
     assertThat(handle.calls().get(0).calls()).extracting(LatheCall::name).containsExactly("main");
     assertThat(tree.calls().get(1).calls()).isEmpty();
@@ -753,7 +753,7 @@ class LatheEngineNavigationTest extends LatheEngineTestBase {
             .value();
 
     assertThat(tree.calls())
-        .extracting(LatheCall::name, LatheCall::expandedAbove)
+        .extracting(LatheCall::name, LatheCall::expandedElsewhere)
         .containsExactlyInAnyOrder(tuple("fact", true), tuple("use", false));
   }
 
@@ -770,6 +770,19 @@ class LatheEngineNavigationTest extends LatheEngineTestBase {
     assertThat(tree.calls().get(0).calls()).extracting(LatheCall::name).containsExactly("route");
     assertThat(tree.calls().get(0).calls().get(0).calls()).isEmpty();
     assertThat(tree.truncated()).isTrue();
+  }
+
+  // Calls that fill the cap exactly, with none left out, are not a cut answer: retry, past the cap,
+  // has no callers of its own.
+  @Test
+  void callHierarchy_capFilledExactly_notTruncated() throws Exception {
+    final CallChain chain = callChain("void retry() { store.save(); }");
+    engine = new LatheEngine(tmp);
+
+    final LatheCallHierarchy tree = chain.hierarchy("save", CallDirection.INCOMING, 4, 2);
+
+    assertThat(tree.calls().get(0).calls()).hasSize(2);
+    assertThat(tree.truncated()).isFalse();
   }
 
   // Outgoing with scope=all, a call into the JDK is listed and stays a leaf. The engine does not

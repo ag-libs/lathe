@@ -1447,9 +1447,10 @@ public final class LatheEngine {
   }
 
   // Breadth-first, so a cap keeps a whole level before any of the next. Each method is expanded
-  // once, where it first appears: a later call of it, the symbol's own recursion among them, is
-  // marked instead, which also ends a cycle. A callee outside the project stays a leaf: no module
-  // compiles it, so it has no callees to list, and asking would cost a search for each.
+  // once, at its shallowest call: any other call of it, the symbol's own recursion among them, is
+  // marked instead, which also ends a cycle. Printed nested, that expansion may come before or
+  // after the mark. A callee outside the project stays a leaf: no module compiles it, so it has no
+  // callees to list, and asking would cost a search for each.
   // Every site is counted and ordered, but only the kept ones read their snippets, each a read of
   // its file (MC-104).
   private LatheCallHierarchy callTree(
@@ -1475,16 +1476,20 @@ public final class LatheEngine {
           continue;
         }
 
-        if (shown >= maxResults) {
-          truncated = true;
-          break;
-        }
-
-        if (!expanded.add(itemKey(node.site.target()))) {
-          node.expandedAbove = true;
+        final String key = itemKey(node.site.target());
+        if (expanded.contains(key)) {
+          node.expandedElsewhere = true;
           continue;
         }
 
+        // Past the cap a method is searched only to tell whether the answer was cut, until the
+        // first with calls of its own settles it; it is not expanded, so not marked either.
+        if (shown >= maxResults) {
+          truncated |= !truncated && !callSites(node.site.target(), incoming, scope).isEmpty();
+          continue;
+        }
+
+        expanded.add(key);
         final List<CallSite> below = callSites(node.site.target(), incoming, scope);
         total += below.size();
         node.calls = callNodes(below, maxResults - shown);
@@ -1514,7 +1519,7 @@ public final class LatheEngine {
         node.site.name(),
         toLatheLocation(node.site.location()),
         node.calls.stream().map(this::toLatheCall).toList(),
-        node.expandedAbove);
+        node.expandedElsewhere);
   }
 
   // A method by where its name stands, as one call hierarchy item names it.
@@ -1527,7 +1532,7 @@ public final class LatheEngine {
   private static final class CallNode {
     private final CallSite site;
     private List<CallNode> calls = List.of();
-    private boolean expandedAbove;
+    private boolean expandedElsewhere;
 
     private CallNode(final CallSite site) {
       this.site = site;

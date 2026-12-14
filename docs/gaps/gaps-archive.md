@@ -20732,7 +20732,8 @@ and [MC-49](gaps-archive.md#mc-49--call_hierarchy-cannot-leave-out-jdk-and-depen
 
 `call_hierarchy` takes `depth`, 1 (the default, the answer as before) to 5, and answers a tree: each caller's callers, or each callee's callees, indented under the call they came from.
 The tree is built breadth-first, so when `maxResults`, which now counts the calls of every level, cuts it, the whole first level is still there; the header gives every call found and how many are shown.
-Each method is expanded once, where it first appears: a later call of it, recursion among them, says `(its callers are listed above)`, which also ends a cycle.
+Each method is expanded once, at its shallowest call: any other call of it, recursion among them, says `(its callers are listed elsewhere in this answer)`, which also ends a cycle.
+The answer says it was cut only when a call left out has calls of its own: past the cap, methods are searched until one has.
 Outgoing, a callee outside the project is listed and stays a leaf (MC-49's `scope=all`).
 
 Not covered: each expanded method is one more search, so a deep tree on a large codebase takes as long as that many `call_hierarchy` calls ([FR-032](gaps.md#fr-032--implementations-of-an-interface-method-and-incoming-calls-take-seconds-on-a-large-codebase)).
