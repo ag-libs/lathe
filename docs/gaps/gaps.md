@@ -1829,34 +1829,6 @@ Since MC-113 (2026-11-27), `search_symbols` ranks hand-written and generated rea
 
 ---
 
-## MC-50 — `call_hierarchy` returns one level per call
-
-**Status: deferred** (2026-11-15: a new capability, not a defect; one level per call is what the tool says it answers)
-
-**Kind: feature**
-
-**Value: medium — Size: M**
-
-**Affects: MCP `call_hierarchy`.**
-
-Found by an agent's exploration of a private 61-module Maven service (2026-10-30).
-
-### Observed behaviour
-
-Tracing a resource → service → adapter chain takes one `call_hierarchy` call per level, each needing a fresh position.
-
-### Fix direction
-
-A `depth` argument returning a tree, with cycles cut and a total cap.
-Most useful together with [MC-48](gaps-archive.md#mc-48--outgoing-call_hierarchy-lists-where-each-callee-is-defined-not-where-it-is-called--done)
-and [MC-49](gaps-archive.md#mc-49--call_hierarchy-cannot-leave-out-jdk-and-dependency-calls--done), or the tree fills with JDK calls.
-
-### Regression targets
-
-None yet.
-
----
-
 ## MC-55 — No tool finds the `instanceof` and pattern-match sites for a type
 
 **Status: deferred** (2026-11-15: bug fixes only for now; a new tool or view waits)

@@ -120,7 +120,7 @@ One session serves every git checkout it is asked about: each call goes to the c
 | `get_definition` | Finds the location of a declaration, including generated or library sources when available; with `includeBody`, also returns the declaration's source (up to 200 lines). |
 | `find_references` | Finds uses of the selected symbol across modules. |
 | `find_implementations` | Finds implementations of an interface or overrides of a method. |
-| `call_hierarchy` | Lists incoming or outgoing calls. |
+| `call_hierarchy` | Lists incoming or outgoing calls; with `depth` (up to 5), each caller's callers or each callee's callees, indented under it. |
 | `get_diagnostics` | Checks one Java file for errors, warnings, and unused declarations. |
 | `analyze_change` | For a method, lists the declarations it overrides and the methods that override or redeclare it. For a type, lists its subtypes. Reports production and test reference counts, affected modules, and the test classes that reference or implement it. |
 | `verify_change` | Recompiles changed files and their callers and reports the errors that remain. |

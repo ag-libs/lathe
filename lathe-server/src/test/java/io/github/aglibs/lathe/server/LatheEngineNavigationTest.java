@@ -16,6 +16,7 @@ import io.github.aglibs.lathe.core.schema.SourceStatus;
 import io.github.aglibs.lathe.core.schema.WorkspaceManifestData;
 import io.github.aglibs.lathe.server.LatheEngine.CallDirection;
 import io.github.aglibs.lathe.server.LatheEngine.SymbolScope;
+import io.github.aglibs.lathe.server.engine.LatheCall;
 import io.github.aglibs.lathe.server.engine.LatheCallHierarchy;
 import io.github.aglibs.lathe.server.engine.LatheDefinition;
 import io.github.aglibs.lathe.server.engine.LatheDiagnostic;
@@ -699,6 +700,168 @@ class LatheEngineNavigationTest extends LatheEngineTestBase {
     assertThat(incoming.calls())
         .extracting(call -> call.name())
         .containsExactlyInAnyOrder("boot", "run", "go");
+  }
+
+  // MC-50: a call chain in one answer. Each caller's callers stand below it; the second call of a
+  // method already expanded is marked, not expanded again; depth 1 answers one level, as before.
+  @Test
+  void callHierarchy_incomingDepth3_eachLevelUnderItsCaller() throws Exception {
+    final CallChain chain = callChain("void retry() { store.save(); }");
+    engine = new LatheEngine(tmp);
+
+    final LatheCallHierarchy tree = chain.hierarchy("save", CallDirection.INCOMING, 50, 3);
+    final LatheCallHierarchy flat = chain.hierarchy("save", CallDirection.INCOMING, 50, 1);
+
+    assertThat(tree.calls()).extracting(LatheCall::name).containsExactly("handle", "retry");
+    final LatheCall handle = tree.calls().get(0);
+    assertThat(handle.calls())
+        .extracting(LatheCall::name, LatheCall::expandedAbove)
+        .containsExactly(tuple("route", false), tuple("route", true));
+    assertThat(handle.calls().get(0).calls()).extracting(LatheCall::name).containsExactly("main");
+    assertThat(tree.calls().get(1).calls()).isEmpty();
+    assertThat(tree.total()).isEqualTo(5);
+    assertThat(tree.truncated()).isFalse();
+    assertThat(flat.calls()).as("one level").allSatisfy(call -> assertThat(call.calls()).isEmpty());
+  }
+
+  // A recursive method calls itself: its own call is marked and the walk ends.
+  @Test
+  void callHierarchy_recursiveMethod_selfCallMarkedNotExpanded() throws Exception {
+    final String source =
+        """
+        package com.example;
+        class Maths {
+          int fact(int n) { return n < 2 ? 1 : n * fact(n - 1); }
+          int use() { return fact(3); }
+        }
+        """;
+    final Path file = TestCompiler.writeModuleSource(tmp, "com/example/Maths.java", source);
+    compileIntoMirror(file);
+    engine = new LatheEngine(tmp);
+    final var pos = positionOf(source, "fact(int");
+
+    final LatheCallHierarchy tree =
+        engine
+            .callHierarchy(
+                file,
+                pos.getLine(),
+                pos.getCharacter(),
+                CallDirection.INCOMING,
+                SymbolScope.REACTOR,
+                50,
+                LatheEngine.MAX_CALL_DEPTH)
+            .value();
+
+    assertThat(tree.calls())
+        .extracting(LatheCall::name, LatheCall::expandedAbove)
+        .containsExactlyInAnyOrder(tuple("fact", true), tuple("use", false));
+  }
+
+  // The cap counts every call over all levels and stops the expansion where it is reached, after
+  // the whole first level.
+  @Test
+  void callHierarchy_capReachedInTheSecondLevel_firstLevelWholeAndTruncated() throws Exception {
+    final CallChain chain = callChain("void retry() { store.save(); }");
+    engine = new LatheEngine(tmp);
+
+    final LatheCallHierarchy tree = chain.hierarchy("save", CallDirection.INCOMING, 3, 3);
+
+    assertThat(tree.calls()).extracting(LatheCall::name).containsExactly("handle", "retry");
+    assertThat(tree.calls().get(0).calls()).extracting(LatheCall::name).containsExactly("route");
+    assertThat(tree.calls().get(0).calls().get(0).calls()).isEmpty();
+    assertThat(tree.truncated()).isTrue();
+  }
+
+  // Outgoing with scope=all, a call into the JDK is listed and stays a leaf. The engine does not
+  // search it, which only saves time: this fixture's JDK method would list no callees either.
+  @Test
+  void callHierarchy_outgoingDepth4_jdkCalleeListedAsALeaf(@TempDir final Path jdkSources)
+      throws Exception {
+    final CallChain chain = callChain("void retry() { store.save(); }");
+    TestCompiler.writeAt(
+        jdkSources.resolve("java.base/java/lang/String.java"),
+        """
+        package java.lang;
+
+        public final class String {
+          public static String valueOf(int i) {
+            return Integer.toString(i);
+          }
+        }
+        """,
+        1_000L);
+    TestCompiler.recordJdk(
+        tmp,
+        new JdkSourceData(
+            "Vendor", "21.0.1", SourceStatus.PRESENT, tmp.resolve("jdk"), null, jdkSources, null));
+    engine = new LatheEngine(tmp);
+
+    final LatheCallHierarchy tree =
+        chain.hierarchy("main", CallDirection.OUTGOING, SymbolScope.ALL, 50, 4);
+
+    final LatheCall route = tree.calls().get(0);
+    assertThat(route.name()).isEqualTo("route");
+    final LatheCall handle = route.calls().get(0);
+    assertThat(handle.calls()).extracting(LatheCall::name).containsExactly("save", "valueOf");
+    assertThat(handle.calls().get(1).calls()).as("the JDK's valueOf").isEmpty();
+  }
+
+  private CallChain callChain(final String extraMethod) throws Exception {
+    final Path store =
+        TestCompiler.writeModuleSource(
+            tmp, "com/example/Store.java", "package com.example; class Store { void save() {} }");
+    final String service =
+        """
+        package com.example;
+        class Service {
+          Store store = new Store();
+          void handle() { store.save(); String.valueOf(1); }
+          void route() { handle(); handle(); }
+          void main() { route(); }
+          %s
+        }
+        """
+            .formatted(extraMethod);
+    final Path serviceFile =
+        TestCompiler.writeModuleSource(tmp, "com/example/Service.java", service);
+    compileIntoMirror(store, serviceFile);
+    return new CallChain(store, serviceFile, service);
+  }
+
+  // Store.save() and the Service methods that call it, directly or through each other; the test
+  // starts the engine, once what it adds to the workspace is in place.
+  private final class CallChain {
+    private final Path store;
+    private final Path service;
+    private final String serviceSource;
+
+    private CallChain(final Path store, final Path service, final String serviceSource) {
+      this.store = store;
+      this.service = service;
+      this.serviceSource = serviceSource;
+    }
+
+    private LatheCallHierarchy hierarchy(
+        final String method, final CallDirection direction, final int max, final int depth) {
+      return hierarchy(method, direction, SymbolScope.REACTOR, max, depth);
+    }
+
+    private LatheCallHierarchy hierarchy(
+        final String method,
+        final CallDirection direction,
+        final SymbolScope scope,
+        final int max,
+        final int depth) {
+      final boolean onStore = method.equals("save");
+      final Path file = onStore ? store : service;
+      final var pos =
+          positionOf(
+              onStore ? "package com.example; class Store { void save() {} }" : serviceSource,
+              "void %s(".formatted(method));
+      return engine
+          .callHierarchy(file, pos.getLine(), pos.getCharacter() + 5, direction, scope, max, depth)
+          .value();
+    }
   }
 
   // A capped answer keeps what the agent edits: the project's own sources come before generated

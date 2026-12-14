@@ -20703,3 +20703,43 @@ Nor a target file open in an editor with unsaved edits in a session the editor s
 - `LatheEngineNavigationTest.definition_includeBodyIntoJdkSources_returnsTheDeclaration`
 - `LatheEngineNavigationTest.definition_includeBodyOnALongMethod_cutAfter200Lines`
 - `McpTextTest.definitionResult_withSources_eachTargetFollowedByItsDeclaration`
+
+---
+
+## MC-50 — `call_hierarchy` returns one level per call — done
+
+**Status: done.**
+
+**Kind: feature**
+
+**Value: medium — Size: M**
+
+**Affects: MCP `call_hierarchy`.**
+
+Found by an agent's exploration of a private 61-module Maven service (2026-10-30).
+
+### Observed behaviour
+
+Tracing a resource → service → adapter chain takes one `call_hierarchy` call per level, each needing a fresh position.
+
+### Fix direction
+
+A `depth` argument returning a tree, with cycles cut and a total cap.
+Most useful together with [MC-48](gaps-archive.md#mc-48--outgoing-call_hierarchy-lists-where-each-callee-is-defined-not-where-it-is-called--done)
+and [MC-49](gaps-archive.md#mc-49--call_hierarchy-cannot-leave-out-jdk-and-dependency-calls--done), or the tree fills with JDK calls.
+
+### Resolution
+
+`call_hierarchy` takes `depth`, 1 (the default, the answer as before) to 5, and answers a tree: each caller's callers, or each callee's callees, indented under the call they came from.
+The tree is built breadth-first, so when `maxResults`, which now counts the calls of every level, cuts it, the whole first level is still there; the header gives every call found and how many are shown.
+Each method is expanded once, where it first appears: a later call of it, recursion among them, says `(its callers are listed above)`, which also ends a cycle.
+Outgoing, a callee outside the project is listed and stays a leaf (MC-49's `scope=all`).
+
+Not covered: each expanded method is one more search, so a deep tree on a large codebase takes as long as that many `call_hierarchy` calls ([FR-032](gaps.md#fr-032--implementations-of-an-interface-method-and-incoming-calls-take-seconds-on-a-large-codebase)).
+
+### Regression targets
+
+- `LatheEngineNavigationTest.callHierarchy_incomingDepth3_eachLevelUnderItsCaller`
+- `LatheEngineNavigationTest.callHierarchy_recursiveMethod_selfCallMarkedNotExpanded`
+- `LatheEngineNavigationTest.callHierarchy_capReachedInTheSecondLevel_firstLevelWholeAndTruncated`
+- `McpTextTest.callHierarchyResult_depth3_levelsIndentedRepeatMarkedCapCountsEveryLevel`

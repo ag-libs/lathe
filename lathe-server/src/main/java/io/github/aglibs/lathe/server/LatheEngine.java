@@ -62,6 +62,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -123,6 +124,8 @@ public final class LatheEngine {
   private static final int LISTED_MENTIONS = 20;
   // A definition's source past this many lines is cut: a large type would flood the answer.
   private static final int MAX_SOURCE_LINES = 200;
+  // The deepest call hierarchy asked for: resource, service, adapter, client and one more.
+  public static final int MAX_CALL_DEPTH = 5;
   private static final Set<String> JDK_PACKAGES =
       systemPackages(descriptor -> descriptor.packages().stream());
   private static final Set<String> JDK_EXPORTED_PACKAGES =
@@ -1411,6 +1414,22 @@ public final class LatheEngine {
       final CallDirection direction,
       final SymbolScope scope,
       final int maxResults) {
+    return callHierarchy(file, line, column, direction, scope, maxResults, 1);
+  }
+
+  /**
+   * The call hierarchy {@code depth} levels deep (1 to {@value #MAX_CALL_DEPTH}), each call with
+   * the callers or callees of its method below it, at most {@code maxResults} calls in all.
+   */
+  public Noted<LatheCallHierarchy> callHierarchy(
+      final Path file,
+      final int line,
+      final int column,
+      final CallDirection direction,
+      final SymbolScope scope,
+      final int maxResults,
+      final int depth) {
+    ValidCheck.check().assertTrue(depth >= 1 && depth <= MAX_CALL_DEPTH, "depth").validate();
     final boolean incoming = direction == CallDirection.INCOMING;
     return noted(
             List.of(file),
@@ -1421,24 +1440,98 @@ public final class LatheEngine {
                 (session, uri, pos, cancel, progress) ->
                     session.search().prepareCallHierarchyFuture(uri, pos)))
         .map(
-            items -> {
-              if (items.isEmpty()) {
-                return new LatheCallHierarchy(incoming, 0, false, List.of());
-              }
+            items ->
+                items.isEmpty()
+                    ? new LatheCallHierarchy(incoming, depth, 0, false, List.of())
+                    : callTree(items.get(0), incoming, scope, maxResults, depth));
+  }
 
-              // Every site is counted and ordered, but only the kept ones read their snippets,
-              // each a read of its file (MC-104).
-              final List<CallSite> sites =
-                  incoming ? incomingSites(items.get(0)) : outgoingSites(items.get(0), scope);
-              return new LatheCallHierarchy(
-                  incoming,
-                  sites.size(),
-                  sites.size() > maxResults,
-                  sites.stream()
-                      .limit(maxResults)
-                      .map(site -> new LatheCall(site.name(), toLatheLocation(site.location())))
-                      .toList());
-            });
+  // Breadth-first, so a cap keeps a whole level before any of the next. Each method is expanded
+  // once, where it first appears: a later call of it, the symbol's own recursion among them, is
+  // marked instead, which also ends a cycle. A callee outside the project stays a leaf: no module
+  // compiles it, so it has no callees to list, and asking would cost a search for each.
+  // Every site is counted and ordered, but only the kept ones read their snippets, each a read of
+  // its file (MC-104).
+  private LatheCallHierarchy callTree(
+      final CallHierarchyItem root,
+      final boolean incoming,
+      final SymbolScope scope,
+      final int maxResults,
+      final int depth) {
+    final Set<String> expanded = new HashSet<>();
+    expanded.add(itemKey(root));
+    final List<CallSite> first = callSites(root, incoming, scope);
+    int total = first.size();
+    boolean truncated = first.size() > maxResults;
+    final List<CallNode> roots = callNodes(first, maxResults);
+    int shown = roots.size();
+    List<CallNode> level = roots;
+    for (int levelNumber = 2; levelNumber <= depth && !level.isEmpty(); levelNumber++) {
+      final List<CallNode> next = new ArrayList<>();
+      for (final CallNode node : level) {
+        if (!incoming
+            && origin(LatheUri.toPath(node.site.target().getUri()))
+                == LatheLocation.Origin.EXTERNAL) {
+          continue;
+        }
+
+        if (shown >= maxResults) {
+          truncated = true;
+          break;
+        }
+
+        if (!expanded.add(itemKey(node.site.target()))) {
+          node.expandedAbove = true;
+          continue;
+        }
+
+        final List<CallSite> below = callSites(node.site.target(), incoming, scope);
+        total += below.size();
+        node.calls = callNodes(below, maxResults - shown);
+        truncated |= node.calls.size() < below.size();
+        shown += node.calls.size();
+        next.addAll(node.calls);
+      }
+
+      level = next;
+    }
+
+    return new LatheCallHierarchy(
+        incoming, depth, total, truncated, roots.stream().map(this::toLatheCall).toList());
+  }
+
+  private List<CallSite> callSites(
+      final CallHierarchyItem item, final boolean incoming, final SymbolScope scope) {
+    return incoming ? incomingSites(item) : outgoingSites(item, scope);
+  }
+
+  private static List<CallNode> callNodes(final List<CallSite> sites, final int limit) {
+    return sites.stream().limit(limit).map(CallNode::new).toList();
+  }
+
+  private LatheCall toLatheCall(final CallNode node) {
+    return new LatheCall(
+        node.site.name(),
+        toLatheLocation(node.site.location()),
+        node.calls.stream().map(this::toLatheCall).toList(),
+        node.expandedAbove);
+  }
+
+  // A method by where its name stands, as one call hierarchy item names it.
+  private static String itemKey(final CallHierarchyItem item) {
+    final Position start = item.getSelectionRange().getStart();
+    return "%s#%d:%d".formatted(item.getUri(), start.getLine(), start.getCharacter());
+  }
+
+  // A call while the tree is built: the level below it is filled in when the expansion reaches it.
+  private static final class CallNode {
+    private final CallSite site;
+    private List<CallNode> calls = List.of();
+    private boolean expandedAbove;
+
+    private CallNode(final CallSite site) {
+      this.site = site;
+    }
   }
 
   // One site per call, by the caller's name (a caller may invoke the symbol at several ranges).
@@ -1456,7 +1549,8 @@ public final class LatheEngine {
                             range ->
                                 new CallSite(
                                     call.getFrom().getName(),
-                                    new Location(call.getFrom().getUri(), range))))
+                                    new Location(call.getFrom().getUri(), range),
+                                    call.getFrom())))
             .toList();
     return ordered(
         sites,
@@ -1465,10 +1559,14 @@ public final class LatheEngine {
   }
 
   // A call site before its snippet is read: the caller's name for an incoming call, the callee's
-  // for an outgoing one.
-  private record CallSite(String name, Location location) {
+  // for an outgoing one, and that method's item, which the next level expands.
+  private record CallSite(String name, Location location, CallHierarchyItem target) {
     private CallSite {
-      ValidCheck.check().notNull(name, "name").notNull(location, "location").validate();
+      ValidCheck.check()
+          .notNull(name, "name")
+          .notNull(location, "location")
+          .notNull(target, "target")
+          .validate();
     }
   }
 
@@ -1576,7 +1674,9 @@ public final class LatheEngine {
                     .map(
                         range ->
                             new CallSite(
-                                call.getTo().getName(), new Location(item.getUri(), range))))
+                                call.getTo().getName(),
+                                new Location(item.getUri(), range),
+                                call.getTo())))
         .sorted(
             Comparator.comparingInt(
                     (CallSite site) -> site.location().getRange().getStart().getLine())
