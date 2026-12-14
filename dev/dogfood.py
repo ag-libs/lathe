@@ -19,7 +19,8 @@ which Lathe's own log cannot see) and reports, in Markdown:
   a Lathe error; a code search for the name a Lathe answer was just about (an incomplete answer,
   or one the agent did not trust); a diagnostics answer with errors that the next build, with no
   edit between, does not have (a false error); a clean verify_change that the next build
-  contradicts (a missed error);
+  contradicts (a missed error); a Spotless check, in a build or its log, that names a file
+  format_file passed earlier (a missed format, unless the file was edited since);
 - with --shadow, each find_references count beside `git grep -w` on today's tree: where grep
   finds far more, the name is ambiguous and Lathe earned its call (approximate: the tree moved).
 
@@ -73,6 +74,12 @@ SED_JAVA = re.compile(r"\b(sed|perl)\s+(-[a-zA-Z]*i|-i)\b.*\.java\b|\.java\b.*\b
 SED_RENAME = re.compile(
     r"(['\";]|-e\s)\s*s([/|#])(\\b|\\<)?[A-Za-z_$][\w$]{2,}(\\b|\\>)?\2[A-Za-z_$][\w$]{2,}\2")
 SPOTLESS_APPLY = {"spotless:apply", "spotlessApply"}
+# Spotless's check lists each file it would change, one indented path per line, the same in Maven and
+# Gradle.
+FORMAT_VIOLATIONS = "format violations"
+VIOLATING_FILE = re.compile(r"^(?:\[\w+\])?\s+(?:- )?(\S+\.java)\s*$", re.MULTILINE)
+# A heredoc's body (<<EOF, <<'EOF', <<-"EOF" ... EOF) is data, not commands.
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?^\s*\2\s*$", re.MULTILINE | re.DOTALL)
 # A path: a word with a slash, outside quotes. A pattern such as '\bFoo\b' has none and is kept.
 PATH_TOKEN = re.compile(r"[^\s'\"]*/[^\s'\"]*")
 BUILD_OK = re.compile(r"BUILD SUCCESS")
@@ -155,6 +162,23 @@ class Step:
 
         return (timestamp(self.done) - timestamp(self.when)).total_seconds()
 
+    def edits_file(self, file):
+        """Whether this step may have changed file: an edit tool on it, or a command that edits and names it."""
+        if self.name in EDIT_TOOLS:
+            return self.args.get("file_path") == file
+
+        if self.lathe in EDITING_LATHE_TOOLS:
+            return self.args.get("file") == file and self.is_edit()
+
+        return self.name == "Bash" and Path(file).name in self.command
+
+    def format_violations(self):
+        """The files a Spotless check in this output would reformat, as it prints them."""
+        if FORMAT_VIOLATIONS not in self.text:
+            return []
+
+        return VIOLATING_FILE.findall(self.text.split(FORMAT_VIOLATIONS, 1)[1])
+
     def build_outcome(self):
         if COMPILE_FAILED.search(self.text):
             return "compile-failed"
@@ -168,6 +192,7 @@ class Step:
 def command_words(command):
     """The words of each command in a shell line, past the words that only run the one after them."""
     found = []
+    command = HEREDOC.sub(" ", command)
     for segment in SEGMENT.split(command.replace("\\\n", " ")):
         words = segment.replace('"', " ").replace("'", " ").split()
         while words:
@@ -313,8 +338,29 @@ def next_build(steps, index):
     return None
 
 
-def incidents(session):
+def format_missed(session):
+    """A Spotless check that names a file format_file had passed earlier in the session: in a build's
+    output, or in a log of it read later."""
     found = []
+    steps = session.steps
+    for index, step in enumerate(steps):
+        for printed in step.format_violations() if step.name == "Bash" else []:
+            passed = [(at, earlier) for at, earlier in enumerate(steps[:index])
+                      if earlier.lathe == "format_file" and not earlier.error
+                      and str(earlier.args.get("file", "")).endswith("/" + printed)]
+            if not passed:
+                continue
+
+            at, check = passed[-1]
+            edited = any(later.edits_file(check.args["file"]) for later in steps[at + 1:index])
+            found.append(("format-missed?", session, check, "%s; the check at %s %s" % (
+                check.quote(), session.where(step), "after an edit of the file" if edited else "with no edit between"),
+                step))
+    return found
+
+
+def incidents(session):
+    found = format_missed(session)
     steps = session.steps
     for index, step in enumerate(steps):
         tool = step.lathe
