@@ -280,7 +280,7 @@ Put the three blocks in a profile that m2e does not activate, as its `m2e.versio
 </profile>
 ```
 
-Lathe versions before 0.4.0 inject their build wiring into m2e too, which cannot configure the injected `compilerId=lathe`: jdtls then answers nothing (no definition, hover or completion), with no error.
+Lathe 0.3.x and earlier inject their build wiring into m2e too, which cannot configure the injected `compilerId=lathe`: jdtls then answers nothing (no definition, hover or completion), with no error.
 With those versions, start jdtls with `-Dlathe.disabled=true`; with `nvim-jdtls`, `cmd = { "jdtls", "--jvm-arg=-Dlathe.disabled=true" }`.
 
 [Installing Lathe](installation.md#coexisting-with-another-java-language-server-jdtls) has the other half:
