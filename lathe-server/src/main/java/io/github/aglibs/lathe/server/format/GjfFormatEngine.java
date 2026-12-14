@@ -108,11 +108,17 @@ final class GjfFormatEngine implements FormatEngine {
         step(
             type(loader, "RemoveUnusedImports").getMethod("removeUnusedImports", String.class),
             null);
+    // Spotless always orders imports; reorderImports only picks the order: the formatter's style
+    // (AOSP's differs) when set, else Google's. Palantir orders them in its own style.
+    final Object importStyle =
+        family == Family.GOOGLE && !enabled(LatheFlags.FORMAT_REORDER_IMPORTS, false)
+            ? styleType.getMethod("valueOf", String.class).invoke(null, "GOOGLE")
+            : styleValue;
     final Pass reorder =
         step(
             type(loader, "ImportOrderer").getMethod("reorderImports", String.class, styleType),
             null,
-            styleValue);
+            importStyle);
     final List<Pass> pipeline =
         switch (family) {
           case GOOGLE ->
@@ -136,11 +142,7 @@ final class GjfFormatEngine implements FormatEngine {
       final Pass removeUnused,
       final Pass reorder)
       throws ReflectiveOperationException {
-    final List<Pass> pipeline = new ArrayList<>(List.of(format, removeUnused));
-    if (enabled(LatheFlags.FORMAT_REORDER_IMPORTS, false)) {
-      pipeline.add(reorder);
-    }
-
+    final List<Pass> pipeline = new ArrayList<>(List.of(format, removeUnused, reorder));
     if (enabled(LatheFlags.FORMAT_REFLOW_LONG_STRINGS, false)) {
       final Method wrap =
           type(loader, "StringWrapper").getMethod("wrap", String.class, formatterType);
