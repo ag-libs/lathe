@@ -6,6 +6,7 @@ import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ExportsTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ModuleTree;
@@ -263,6 +264,24 @@ public final class TokenScanner extends WrittenSourceScanner {
     if (element != null) {
       emitReference(element, positions.getEndPosition(cu, node) - name.length(), name);
     }
+    return null;
+  }
+
+  // The name of a method reference (`Object::toString`, `this::run`) ends the tree, as a member
+  // select's does. A constructor reference's `new` is the keyword, not a method name.
+  @Override
+  public Void visitMemberReference(final MemberReferenceTree node, final Void ignored) {
+    super.visitMemberReference(node, null);
+    if (node.getMode() == MemberReferenceTree.ReferenceMode.NEW) {
+      return null;
+    }
+
+    final var name = node.getName().toString();
+    final var element = trees.getElement(getCurrentPath());
+    if (element != null) {
+      emitReference(element, positions.getEndPosition(cu, node) - name.length(), name);
+    }
+
     return null;
   }
 

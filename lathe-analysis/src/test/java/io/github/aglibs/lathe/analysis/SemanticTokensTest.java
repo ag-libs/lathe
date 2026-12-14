@@ -295,6 +295,63 @@ class SemanticTokensTest extends SampleFixture {
         .isEqualTo("method");
   }
 
+  // EG-123: a method reference's name is a method, whatever qualifies it; a constructor reference's
+  // `new` stays the keyword.
+  @Test
+  void methodReference_eachQualifier_methodTokenOnTheName_noneOnNew() throws IOException {
+    final var source =
+        """
+        import java.util.List;
+        import java.util.function.IntFunction;
+        import java.util.function.Supplier;
+        class Outer {
+          void g() {}
+          class Inner {
+            void use(List<Object> xs) {
+              xs.stream().map(Object::toString);
+              Runnable a = Outer.this::g;
+              IntFunction<String> b = String::valueOf;
+              Supplier<Integer> c = super::hashCode;
+              Supplier<List<String>> d = List::<String>of;
+              Supplier<Inner> e = Inner::new;
+              Runnable f = this :: toString;
+            }
+          }
+        }
+        """;
+    final List<SemanticToken> toks = TokenScannerTestHelper.scanFile(tmp, "Outer.java", source);
+
+    assertThat(TokenScannerTestHelper.tokenAt(toks, 7, 31))
+        .as("Object::toString")
+        .extracting(SemanticToken::type)
+        .isEqualTo("method");
+    assertThat(TokenScannerTestHelper.tokenAt(toks, 7, 23))
+        .as("Object")
+        .extracting(SemanticToken::type)
+        .isEqualTo("class");
+    assertThat(TokenScannerTestHelper.tokenAt(toks, 8, 31))
+        .as("Outer.this::g")
+        .extracting(SemanticToken::type)
+        .isEqualTo("method");
+    assertThat(TokenScannerTestHelper.tokenAt(toks, 9, 39))
+        .as("String::valueOf")
+        .extracting(SemanticToken::type)
+        .isEqualTo("method");
+    assertThat(TokenScannerTestHelper.tokenAt(toks, 10, 36))
+        .as("super::hashCode")
+        .extracting(SemanticToken::type)
+        .isEqualTo("method");
+    assertThat(TokenScannerTestHelper.tokenAt(toks, 11, 47))
+        .as("List::<String>of")
+        .extracting(SemanticToken::type)
+        .isEqualTo("method");
+    assertThat(TokenScannerTestHelper.tokenAt(toks, 12, 34)).as("Inner::new").isNull();
+    assertThat(TokenScannerTestHelper.tokenAt(toks, 13, 28))
+        .as("this :: toString")
+        .extracting(SemanticToken::type)
+        .isEqualTo("method");
+  }
+
   // A declaration token lands on the name, not on the same word in an annotation string before it.
   @Test
   void declaration_nameRepeatedInItsAnnotation_tokenOnTheName() throws IOException {
