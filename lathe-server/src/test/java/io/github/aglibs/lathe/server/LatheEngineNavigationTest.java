@@ -23,6 +23,7 @@ import io.github.aglibs.lathe.server.engine.LatheImplementations;
 import io.github.aglibs.lathe.server.engine.LatheLocation;
 import io.github.aglibs.lathe.server.engine.LatheOutlineItem;
 import io.github.aglibs.lathe.server.engine.LatheReferences;
+import io.github.aglibs.lathe.server.engine.LatheSource;
 import io.github.aglibs.lathe.server.engine.LatheSymbol;
 import io.github.aglibs.lathe.server.engine.Noted;
 import java.nio.file.Files;
@@ -167,6 +168,149 @@ class LatheEngineNavigationTest extends LatheEngineTestBase {
     assertThat(target.origin()).isEqualTo(LatheLocation.Origin.REACTOR);
     assertThat(target.path()).isEqualTo(FileUtil.slashed(tmp.relativize(fx.callee())));
     assertThat(target.snippet()).as("the target line alone").isEqualTo("void greet() {}");
+  }
+
+  // MC-31: asked for, a definition comes with its declaration as written, from its annotation
+  // through its end, so an agent need not read the file; a field in a nested type with its own.
+  @Test
+  void definition_includeBody_returnsEachDeclarationAsWritten() throws Exception {
+    final String declaration =
+        """
+        package com.example;
+        class Widget {
+          @Deprecated
+          int resize(int size) {
+            return size * 2;
+          }
+
+          static class Part {
+            final String name = "part";
+          }
+        }
+        """;
+    final String source =
+        """
+        package com.example;
+        class Caller {
+          int size = new Widget().resize(1);
+          String name = new Widget.Part().name;
+        }
+        """;
+    final Path widget = TestCompiler.writeModuleSource(tmp, "com/example/Widget.java", declaration);
+    final Path caller = TestCompiler.writeModuleSource(tmp, "com/example/Caller.java", source);
+    compileIntoMirror(widget, caller);
+    engine = new LatheEngine(tmp);
+    final var call = positionOf(source, "resize(");
+    final var read = positionOf(source, "name;");
+
+    final LatheDefinition method =
+        engine.definition(caller, call.getLine(), call.getCharacter(), true).value();
+    final LatheDefinition field =
+        engine.definition(caller, read.getLine(), read.getCharacter(), true).value();
+
+    assertThat(method.targets())
+        .singleElement()
+        .satisfies(
+            target ->
+                assertThat(method.source(target))
+                    .hasValue(
+                        new LatheSource(
+                            2,
+                            5,
+                            List.of(
+                                "  @Deprecated",
+                                "  int resize(int size) {",
+                                "    return size * 2;",
+                                "  }"),
+                            0)));
+    assertThat(field.targets())
+        .singleElement()
+        .satisfies(
+            target ->
+                assertThat(field.source(target))
+                    .hasValue(
+                        new LatheSource(8, 8, List.of("    final String name = \"part\";"), 0)));
+    assertThat(engine.definition(caller, call.getLine(), call.getCharacter()).value().sources())
+        .as("not asked for, no source")
+        .isEmpty();
+  }
+
+  // A local variable has no declaration the outline lists: its target comes without a source.
+  @Test
+  void definition_includeBodyOnALocalVariable_targetWithoutSource() throws Exception {
+    final String source =
+        "package com.example; class Caller { int run() { int count = 1; return count; } }";
+    final Path caller = TestCompiler.writeModuleSource(tmp, "com/example/Caller.java", source);
+    compileIntoMirror(caller);
+    engine = new LatheEngine(tmp);
+    final var pos = positionOf(source, "count;");
+
+    final LatheDefinition answer =
+        engine.definition(caller, pos.getLine(), pos.getCharacter(), true).value();
+
+    assertThat(answer.targets()).hasSize(1);
+    assertThat(answer.sources()).isEmpty();
+  }
+
+  // A long declaration is cut after its first 200 lines; the source still names where it ends.
+  @Test
+  void definition_includeBodyOnALongMethod_cutAfter200Lines() throws Exception {
+    final String body =
+        IntStream.range(0, 250)
+            .mapToObj(i -> "    int v%d = %d;".formatted(i, i))
+            .collect(Collectors.joining("\n"));
+    final String declaration =
+        "package com.example;\nclass Widget {\n  void fill() {\n%s\n  }\n}\n".formatted(body);
+    final String source = "package com.example; class Caller { { new Widget().fill(); } }";
+    final Path widget = TestCompiler.writeModuleSource(tmp, "com/example/Widget.java", declaration);
+    final Path caller = TestCompiler.writeModuleSource(tmp, "com/example/Caller.java", source);
+    compileIntoMirror(widget, caller);
+    engine = new LatheEngine(tmp);
+    final var pos = positionOf(source, "fill(");
+
+    final LatheDefinition answer =
+        engine.definition(caller, pos.getLine(), pos.getCharacter(), true).value();
+
+    assertThat(answer.targets())
+        .singleElement()
+        .satisfies(
+            target ->
+                assertThat(answer.source(target))
+                    .hasValueSatisfying(
+                        cut -> {
+                          assertThat(cut.lines()).hasSize(200).startsWith("  void fill() {");
+                          assertThat(cut.endLine()).isEqualTo(253);
+                          assertThat(cut.omittedLines()).isEqualTo(52);
+                        }));
+  }
+
+  // A JDK source no module compiles is parsed on its own for its declaration.
+  @Test
+  void definition_includeBodyIntoJdkSources_returnsTheDeclaration(@TempDir final Path jdkSources)
+      throws Exception {
+    final String source = "package com.example; class Caller { String text = \"x\"; }";
+    final Path caller = TestCompiler.writeModuleSource(tmp, "com/example/Caller.java", source);
+    compileIntoMirror(caller);
+    TestCompiler.writeAt(
+        jdkSources.resolve("java.base/java/lang/String.java"),
+        "package java.lang;\n\npublic final class String {}\n",
+        1_000L);
+    TestCompiler.recordJdk(
+        tmp,
+        new JdkSourceData(
+            "Vendor", "21.0.1", SourceStatus.PRESENT, tmp.resolve("jdk"), null, jdkSources, null));
+    engine = new LatheEngine(tmp);
+    final var pos = positionOf(source, "String text");
+
+    final LatheDefinition answer =
+        engine.definition(caller, pos.getLine(), pos.getCharacter(), true).value();
+
+    assertThat(answer.targets())
+        .singleElement()
+        .satisfies(
+            target ->
+                assertThat(answer.source(target))
+                    .hasValue(new LatheSource(2, 2, List.of("public final class String {}"), 0)));
   }
 
   // MC-102: a qualified name stands at its last segment that is a name: a module name in a

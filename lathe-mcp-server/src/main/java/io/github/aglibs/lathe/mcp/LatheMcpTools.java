@@ -124,14 +124,20 @@ final class LatheMcpTools {
             engines,
             mapper,
             "get_definition",
-            positionSchema(""),
+            positionSchema(
+                """
+                    ,"includeBody":{"type":"boolean",
+                     "description":"Also return each definition's source as written: the whole method, constructor, field or type, up to 200 lines (default false)."}\
+                    """),
             READ_ONLY,
             """
                 Resolve the symbol at a position to its definition — across modules and into \
                 dependency, JDK, and generated sources — returning each target as \
                 `path:line:column: code`, its source line included. A dependency's source is \
                 given by its absolute path in Lathe's cache, \
-                `deps/<group>/<artifact>/<version>/...`, which names the version resolved.\
+                `deps/<group>/<artifact>/<version>/...`, which names the version resolved. \
+                To read the code, pass includeBody instead of reading the file: each target \
+                then comes with its declaration's lines.\
                 """,
             LatheMcpTools::handleDefinition),
         tool(
@@ -614,7 +620,9 @@ final class LatheMcpTools {
         tool,
         request,
         (file, line, column) ->
-            render(engine.definition(file, line, column), McpText::definitionResult));
+            render(
+                engine.definition(file, line, column, boolArg(request, "includeBody")),
+                McpText::definitionResult));
   }
 
   private static CallToolResult handleReferences(
@@ -1072,6 +1080,11 @@ final class LatheMcpTools {
   private static String stringArg(final CallToolRequest request, final String name) {
     final Object value = args(request).get(name);
     return value == null ? null : value.toString();
+  }
+
+  // Absent is false; an agent that writes the flag as the string "true" means it too.
+  private static boolean boolArg(final CallToolRequest request, final String name) {
+    return Boolean.parseBoolean(String.valueOf(args(request).get(name)));
   }
 
   private static Integer intArg(final CallToolRequest request, final String name) {

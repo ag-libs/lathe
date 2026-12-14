@@ -1787,39 +1787,6 @@ None yet.
 
 ---
 
-## MC-31 — `get_definition` cannot return the definition's body
-
-**Status: deferred** (2026-11-15: bug fixes only for now; a new tool or view waits)
-
-**Kind: feature**
-
-**Value: medium — Size: M**
-
-Found by the agent-tooling landscape review (2026-10-24);
-confirmed by an agent's exploration of a private 61-module Maven service (2026-10-30).
-
-### Gap
-
-`get_definition` returns one line; reading a dependency or JDK method then takes a second read of a
-cache path. mcp-language-server's `definition` returns the implementation, and Serena's
-`find_symbol` has `include_body`.
-
-In the 2026-10-30 session the agent's pattern was `outline`, then a whole-file read.
-That read was its largest single cost: about 11k tokens for a file when it needed four methods,
-although `outline` already knows each member's line range.
-
-### Fix direction
-
-An optional `includeBody` returning the declaration's source range (the javac tree span), capped.
-Also a tool returning one member's source by name (`source("OrderCommand#store")`),
-resolved the way [MC-30](gaps-archive.md#mc-30--position-tools-need-an-exact-column-which-agents-get-wrong--done) resolves a name path.
-
-### Regression targets
-
-None yet.
-
----
-
 ## MC-39 — `rename_symbol` refuses a generated symbol without naming the blueprint method to rename
 
 **Status: deferred** (triaged 2026-11-16: waits on FR-034's generator link)

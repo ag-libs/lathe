@@ -20656,3 +20656,50 @@ A constructor reference's `new` gets none: it is the keyword.
 ### Regression targets
 
 - `SemanticTokensTest.methodReference_eachQualifier_methodTokenOnTheName_noneOnNew`
+
+---
+
+## MC-31 — `get_definition` cannot return the definition's body — done
+
+**Status: done.**
+
+**Kind: feature**
+
+**Value: medium — Size: M**
+
+Found by the agent-tooling landscape review (2026-10-24);
+confirmed by an agent's exploration of a private 61-module Maven service (2026-10-30).
+
+### Gap
+
+`get_definition` returns one line; reading a dependency or JDK method then takes a second read of a
+cache path. mcp-language-server's `definition` returns the implementation, and Serena's
+`find_symbol` has `include_body`.
+
+In the 2026-10-30 session the agent's pattern was `outline`, then a whole-file read.
+That read was its largest single cost: about 11k tokens for a file when it needed four methods,
+although `outline` already knows each member's line range.
+
+### Fix direction
+
+An optional `includeBody` returning the declaration's source range (the javac tree span), capped.
+Also a tool returning one member's source by name (`source("OrderCommand#store")`),
+resolved the way [MC-30](gaps-archive.md#mc-30--position-tools-need-an-exact-column-which-agents-get-wrong--done) resolves a name path.
+
+### Resolution
+
+`get_definition` takes `includeBody` (default false), the fix direction's first form.
+With it, each target comes with its declaration as written, from its first annotation or modifier through its end, under a `lines N–M:` header, cut after 200 lines with a line naming how many are left out.
+The span is the one the outline already has (the javac tree's), found by the target's name position, so it works alike in reactor, generated, dependency and JDK sources; a dependency's or the JDK's file is parsed on the external worker, as `outline` does.
+A local variable or a parameter has no declaration the outline lists, and its target keeps its one line.
+The javadoc is not included: `describe_symbol` gives it.
+
+Not covered: a tool returning one member's source by name (`source("OrderCommand#store")`), the fix direction's second form.
+Nor a target file open in an editor with unsaved edits in a session the editor shares: the span comes from the buffer and the lines from the disk, so they can disagree; the MCP server has its own session today ([WS-58](gaps.md#ws-58--every-editor-and-agent-session-starts-its-own-server)).
+
+### Regression targets
+
+- `LatheEngineNavigationTest.definition_includeBody_returnsEachDeclarationAsWritten`
+- `LatheEngineNavigationTest.definition_includeBodyIntoJdkSources_returnsTheDeclaration`
+- `LatheEngineNavigationTest.definition_includeBodyOnALongMethod_cutAfter200Lines`
+- `McpTextTest.definitionResult_withSources_eachTargetFollowedByItsDeclaration`
