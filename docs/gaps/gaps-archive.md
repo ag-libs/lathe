@@ -20625,3 +20625,34 @@ signature and Javadoc (was "No symbol information at that position.").
 
 - `LatheEngineNavigationTest.describe_methodInADependencySource_returnsSignatureAndJavadoc` (fails without the
   fix; also checks that the dependency reports no diagnostics).
+
+---
+
+## EG-123 — The method name in a method reference gets no semantic token — done
+
+**Status: done.**
+
+**Kind: bug**
+
+**Affects: semantic highlighting in the editor.**
+
+Found by the 2026-11-24 QA round on Dropwizard (`0.1.0-SNAPSHOT` at `7a4ab21`; report `dev/reports/qa-2026-11-24-dropwizard.md`, B4).
+
+### Observed behaviour
+
+In `dropwizard-migrations`' `DbRollbackCommand.java:98`, `.map(Object::toString)` gives `map` a method token and `Object` a class token, and `toString` none.
+In-buffer, `this::g`, `Outer.this::g`, `String::valueOf` and `super::hashCode` lack a method token too; hover on each name works.
+
+### Expected
+
+A `method` token on the name of a method reference, as for a call; `status.md` says every method is tokenized.
+
+### Resolution
+
+The token scanner had no case for a method reference, so only its qualifier was tokenized.
+It now gives the name a `method` token, with the method's modifiers, found at the end of the reference as a member select's name is, whatever qualifies it (a type, `this`, `Outer.this`, `super`, an expression, explicit type arguments).
+A constructor reference's `new` gets none: it is the keyword.
+
+### Regression targets
+
+- `SemanticTokensTest.methodReference_eachQualifier_methodTokenOnTheName_noneOnNew`

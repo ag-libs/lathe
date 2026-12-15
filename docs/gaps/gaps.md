@@ -670,29 +670,6 @@ None yet.
 
 ---
 
-## EG-123 — The method name in a method reference gets no semantic token
-
-**Status: deferred** (triaged 2026-11-24: low; highlighting only, hover and navigation on the name work)
-
-**Kind: bug**
-
-**Affects: semantic highlighting in the editor.**
-
-Found by the 2026-11-24 QA round on Dropwizard (`0.1.0-SNAPSHOT` at `7a4ab21`; report `dev/reports/qa-2026-11-24-dropwizard.md`, B4).
-
-### Observed behaviour
-
-In `dropwizard-migrations`' `DbRollbackCommand.java:98`, `.map(Object::toString)` gives `map` a method token and `Object` a class token, and `toString` none.
-In-buffer, `this::g`, `Outer.this::g`, `String::valueOf` and `super::hashCode` lack a method token too; hover on each name works.
-
-### Expected
-
-A `method` token on the name of a method reference, as for a call; `status.md` says every method is tokenized.
-
-### Regression targets
-
-None yet.
-
 ## EG-130 — A `:LatheNew` test skeleton fails a build that checks formatting until it is formatted
 
 **Status: deferred** (triaged 2026-11-26: low; the first save formats the file where format-on-save is on, and the real fix, formatting the skeleton, is a feature)
