@@ -62,7 +62,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -1459,67 +1458,86 @@ public final class LatheEngine {
       final SymbolScope scope,
       final int maxResults,
       final int depth) {
-    final Set<String> expanded = new HashSet<>();
-    expanded.add(itemKey(root));
-    final List<CallSite> first = callSites(root, incoming, scope);
-    int total = first.size();
-    boolean truncated = first.size() > maxResults;
-    final List<CallNode> roots = callNodes(first, maxResults);
-    int shown = roots.size();
-    List<CallNode> level = roots;
-    for (int levelNumber = 2; levelNumber <= depth && !level.isEmpty(); levelNumber++) {
-      final List<CallNode> next = new ArrayList<>();
-      for (final CallNode node : level) {
-        if (!incoming
-            && origin(LatheUri.toPath(node.site.target().getUri()))
-                == LatheLocation.Origin.EXTERNAL) {
-          continue;
-        }
+    final Function<CallHierarchyItem, List<CallSite>> sitesOf =
+        item -> incoming ? incomingSites(item) : outgoingSites(item, scope);
+    final List<CallSite> first = sitesOf.apply(root);
+    final List<CallSite> kept = first.stream().limit(maxResults).toList();
+    final CallExpansion expansion =
+        expandLevels(
+            new CallExpansion(
+                Set.of(itemKey(root)),
+                Map.of(),
+                Set.of(),
+                kept,
+                kept.size(),
+                first.size(),
+                first.size() > maxResults),
+            depth - 1,
+            sitesOf,
+            incoming,
+            maxResults);
+    return new LatheCallHierarchy(
+        incoming,
+        depth,
+        expansion.total(),
+        expansion.truncated(),
+        kept.stream().map(site -> toLatheCall(site, expansion)).toList());
+  }
 
-        final String key = itemKey(node.site.target());
-        if (expanded.contains(key)) {
-          node.expandedElsewhere = true;
-          continue;
-        }
-
-        // Past the cap a method is searched only to tell whether the answer was cut, until the
-        // first with calls of its own settles it; it is not expanded, so not marked either.
-        if (shown >= maxResults) {
-          truncated |= !truncated && !callSites(node.site.target(), incoming, scope).isEmpty();
-          continue;
-        }
-
-        expanded.add(key);
-        final List<CallSite> below = callSites(node.site.target(), incoming, scope);
-        total += below.size();
-        node.calls = callNodes(below, maxResults - shown);
-        truncated |= node.calls.size() < below.size();
-        shown += node.calls.size();
-        next.addAll(node.calls);
-      }
-
-      level = next;
+  // Each site of the level just found, in order, expands into the next level.
+  private CallExpansion expandLevels(
+      final CallExpansion expansion,
+      final int levelsLeft,
+      final Function<CallHierarchyItem, List<CallSite>> sitesOf,
+      final boolean incoming,
+      final int maxResults) {
+    if (levelsLeft == 0 || expansion.level().isEmpty()) {
+      return expansion;
     }
 
-    return new LatheCallHierarchy(
-        incoming, depth, total, truncated, roots.stream().map(this::toLatheCall).toList());
+    CallExpansion next = expansion.nextLevel();
+    for (final CallSite site : expansion.level()) {
+      next = expandSite(next, site, sitesOf, incoming, maxResults);
+    }
+
+    return expandLevels(next, levelsLeft - 1, sitesOf, incoming, maxResults);
   }
 
-  private List<CallSite> callSites(
-      final CallHierarchyItem item, final boolean incoming, final SymbolScope scope) {
-    return incoming ? incomingSites(item) : outgoingSites(item, scope);
+  private CallExpansion expandSite(
+      final CallExpansion expansion,
+      final CallSite site,
+      final Function<CallHierarchyItem, List<CallSite>> sitesOf,
+      final boolean incoming,
+      final int maxResults) {
+    if (!incoming
+        && origin(LatheUri.toPath(site.target().getUri())) == LatheLocation.Origin.EXTERNAL) {
+      return expansion;
+    }
+
+    final String key = itemKey(site.target());
+    if (expansion.expanded().contains(key)) {
+      return expansion.repeated(site);
+    }
+
+    // Past the cap a method is searched only to tell whether the answer was cut, until the first
+    // with calls of its own settles it; it is not expanded, so not marked either.
+    if (expansion.shown() >= maxResults) {
+      return expansion.truncated() || sitesOf.apply(site.target()).isEmpty()
+          ? expansion
+          : expansion.cut();
+    }
+
+    return expansion.expand(
+        key, site, sitesOf.apply(site.target()), maxResults - expansion.shown());
   }
 
-  private static List<CallNode> callNodes(final List<CallSite> sites, final int limit) {
-    return sites.stream().limit(limit).map(CallNode::new).toList();
-  }
-
-  private LatheCall toLatheCall(final CallNode node) {
+  private LatheCall toLatheCall(final CallSite site, final CallExpansion expansion) {
+    final List<CallSite> below = expansion.below().getOrDefault(site, List.of());
     return new LatheCall(
-        node.site.name(),
-        toLatheLocation(node.site.location()),
-        node.calls.stream().map(this::toLatheCall).toList(),
-        node.expandedElsewhere);
+        site.name(),
+        toLatheLocation(site.location()),
+        below.stream().map(call -> toLatheCall(call, expansion)).toList(),
+        expansion.repeats().contains(site));
   }
 
   // A method by where its name stands, as one call hierarchy item names it.
@@ -1528,14 +1546,62 @@ public final class LatheEngine {
     return "%s#%d:%d".formatted(item.getUri(), start.getLine(), start.getCharacter());
   }
 
-  // A call while the tree is built: the level below it is filled in when the expansion reaches it.
-  private static final class CallNode {
-    private final CallSite site;
-    private List<CallNode> calls = List.of();
-    private boolean expandedElsewhere;
+  // A call hierarchy expanded so far: the methods expanded, the calls kept below each expanded
+  // call,
+  // the calls marked as repeats, the level being found, and the counts. A site stands at most once
+  // in the tree, as a method's calls are listed under one call of it, so it keys the calls below.
+  private record CallExpansion(
+      Set<String> expanded,
+      Map<CallSite, List<CallSite>> below,
+      Set<CallSite> repeats,
+      List<CallSite> level,
+      int shown,
+      int total,
+      boolean truncated) {
+    private CallExpansion {
+      ValidCheck.check()
+          .notNull(expanded, "expanded")
+          .notNull(below, "below")
+          .notNull(repeats, "repeats")
+          .notNull(level, "level")
+          .validate();
+      expanded = Set.copyOf(expanded);
+      below = Map.copyOf(below);
+      repeats = Set.copyOf(repeats);
+      level = List.copyOf(level);
+    }
 
-    private CallNode(final CallSite site) {
-      this.site = site;
+    private CallExpansion nextLevel() {
+      return new CallExpansion(expanded, below, repeats, List.of(), shown, total, truncated);
+    }
+
+    private CallExpansion repeated(final CallSite site) {
+      return new CallExpansion(
+          expanded,
+          below,
+          Stream.concat(repeats.stream(), Stream.of(site)).collect(Collectors.toSet()),
+          level,
+          shown,
+          total,
+          truncated);
+    }
+
+    private CallExpansion cut() {
+      return new CallExpansion(expanded, below, repeats, level, shown, total, true);
+    }
+
+    private CallExpansion expand(
+        final String key, final CallSite site, final List<CallSite> found, final int room) {
+      final List<CallSite> kept = found.stream().limit(room).toList();
+      return new CallExpansion(
+          Stream.concat(expanded.stream(), Stream.of(key)).collect(Collectors.toSet()),
+          Stream.concat(below.entrySet().stream(), Stream.of(Map.entry(site, kept)))
+              .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue)),
+          repeats,
+          Stream.concat(level.stream(), kept.stream()).toList(),
+          shown + kept.size(),
+          total + found.size(),
+          truncated || kept.size() < found.size());
     }
   }
 
