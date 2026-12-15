@@ -269,42 +269,51 @@ public final class LatheEngine {
       return CompletableFuture.completedFuture(new SourcedDefinition(answer, Map.of()));
     }
 
-    final List<Location> locations = answer.locations();
-    final List<CompletableFuture<Optional<Range>>> ranges =
-        locations.stream()
+    final List<CompletableFuture<Optional<Map.Entry<Location, Range>>>> ranges =
+        answer.locations().stream()
             .map(
                 location ->
                     session
                         .features()
-                        .declarationRangeFuture(location.getUri(), location.getRange().getStart()))
+                        .declarationRangeFuture(location.getUri(), location.getRange().getStart())
+                        .thenApply(range -> range.map(found -> Map.entry(location, found))))
             .toList();
     return CompletableFuture.allOf(ranges.toArray(CompletableFuture[]::new))
         .thenApply(
-            done -> {
-              final var byLocation = new HashMap<Location, Range>();
-              for (int i = 0; i < locations.size(); i++) {
-                final Location location = locations.get(i);
-                ranges.get(i).join().ifPresent(range -> byLocation.put(location, range));
-              }
-
-              return new SourcedDefinition(answer, byLocation);
-            });
+            done ->
+                new SourcedDefinition(
+                    answer,
+                    ranges.stream()
+                        .map(CompletableFuture::join)
+                        .flatMap(Optional::stream)
+                        .collect(
+                            Collectors.toMap(
+                                Map.Entry::getKey, Map.Entry::getValue, (first, same) -> first))));
   }
 
   private LatheDefinition toLatheDefinition(final SourcedDefinition sourced) {
-    final var targets = new ArrayList<LatheLocation>();
-    final var sources = new HashMap<LatheLocation, LatheSource>();
-    for (final Location location : sourced.answer().locations()) {
-      final LatheLocation target = toLatheLocation(location);
-      targets.add(target);
-      final Range range = sourced.ranges().get(location);
-      if (range != null) {
-        declarationSource(LatheUri.toPath(location.getUri()), range)
-            .ifPresent(source -> sources.put(target, source));
-      }
-    }
-
-    return new LatheDefinition(targets, sources, definitionNote(sourced.answer()));
+    // Each target once, as toLatheLocation reads its snippet from disk.
+    final List<Map.Entry<Location, LatheLocation>> targets =
+        sourced.answer().locations().stream()
+            .map(location -> Map.entry(location, toLatheLocation(location)))
+            .toList();
+    final Map<LatheLocation, LatheSource> sources =
+        targets.stream()
+            .flatMap(
+                target ->
+                    sourced
+                        .range(target.getKey())
+                        .flatMap(
+                            range ->
+                                declarationSource(LatheUri.toPath(target.getKey().getUri()), range))
+                        .map(source -> Map.entry(target.getValue(), source))
+                        .stream())
+            .collect(
+                Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (first, same) -> first));
+    return new LatheDefinition(
+        targets.stream().map(Map.Entry::getValue).toList(),
+        sources,
+        definitionNote(sourced.answer()));
   }
 
   private static String definitionNote(final ExplainedDefinition answer) {
@@ -342,6 +351,10 @@ public final class LatheEngine {
     SourcedDefinition {
       ValidCheck.check().notNull(answer, "answer").notNull(ranges, "ranges").validate();
       ranges = Map.copyOf(ranges);
+    }
+
+    Optional<Range> range(final Location location) {
+      return Optional.ofNullable(ranges.get(location));
     }
   }
 

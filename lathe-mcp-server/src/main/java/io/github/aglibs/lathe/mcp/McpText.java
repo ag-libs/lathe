@@ -965,18 +965,21 @@ final class McpText {
 
   // The declaration's lines under a header naming them, so an edit can go straight to them.
   static String sourceBlock(final LatheSource source) {
-    final var lines = new ArrayList<String>();
-    lines.add("lines %d–%d:".formatted(toWire(source.startLine()), toWire(source.endLine())));
-    lines.add("```java");
-    lines.addAll(source.lines());
-    lines.add("```");
-    if (source.omittedLines() > 0) {
-      lines.add(
-          "… %d more line(s), to line %d; outline lists its members."
-              .formatted(source.omittedLines(), toWire(source.endLine())));
-    }
-
-    return String.join(System.lineSeparator(), lines);
+    final Stream<String> omitted =
+        source.omittedLines() > 0
+            ? Stream.of(
+                "… %d more line(s), to line %d; outline lists its members."
+                    .formatted(source.omittedLines(), toWire(source.endLine())))
+            : Stream.empty();
+    return Stream.of(
+            Stream.of(
+                "lines %d–%d:".formatted(toWire(source.startLine()), toWire(source.endLine())),
+                "```java"),
+            source.lines().stream(),
+            Stream.of("```"),
+            omitted)
+        .flatMap(Function.identity())
+        .collect(Collectors.joining(System.lineSeparator()));
   }
 
   static String locationLines(final List<LatheLocation> locations) {

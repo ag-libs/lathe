@@ -648,19 +648,18 @@ final class DocumentFeatures {
 
   private static Optional<Range> declarationRange(
       final List<DocumentSymbol> symbols, final Position pos) {
-    final var pending = new ArrayDeque<DocumentSymbol>(symbols);
-    while (!pending.isEmpty()) {
-      final DocumentSymbol symbol = pending.pop();
-      if (symbol.getSelectionRange().getStart().equals(pos)) {
-        return Optional.of(symbol.getRange());
-      }
+    return symbols.stream()
+        .flatMap(DocumentFeatures::withNested)
+        .filter(symbol -> symbol.getSelectionRange().getStart().equals(pos))
+        .findFirst()
+        .map(DocumentSymbol::getRange);
+  }
 
-      if (symbol.getChildren() != null) {
-        pending.addAll(symbol.getChildren());
-      }
-    }
-
-    return Optional.empty();
+  private static Stream<DocumentSymbol> withNested(final DocumentSymbol symbol) {
+    final List<DocumentSymbol> children =
+        symbol.getChildren() == null ? List.of() : symbol.getChildren();
+    return Stream.concat(
+        Stream.of(symbol), children.stream().flatMap(DocumentFeatures::withNested));
   }
 
   private static String contentOf(final OpenDocument doc, final String uri) {
