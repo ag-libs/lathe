@@ -161,8 +161,8 @@ those grants).
   The loader lives as long as its engine; it is not closed.
 - **Engines** — `GjfFormatEngine` (google-java-format and its fork palantir, one reflective engine over their
   shared API) and `EclipseFormatEngine`, each implementing whole-file and range formatting:
-  - google/aosp run **Spotless's pipeline**: format → remove unused imports → reorder imports (only if
-    `reorderImports`) → reflow long strings (only if `reflowLongStrings`); palantir runs Spotless's palantir
+  - google/aosp run **Spotless's pipeline**: format → remove unused imports → reorder imports (always; in the
+    formatter's style if `reorderImports`, else Google's) → reflow long strings (only if `reflowLongStrings`); palantir runs Spotless's palantir
     order: reorder imports → remove unused imports → format;
   - eclipse calls `ToolFactory.createCodeFormatter` with the profile's settings (an Eclipse XML export, properties
     XML, or `.prefs`, read with the JDK) and applies the returned `TextEdit`, as Spotless's eclipse step does;

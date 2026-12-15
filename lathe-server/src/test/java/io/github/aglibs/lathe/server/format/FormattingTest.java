@@ -119,27 +119,41 @@ class FormattingTest {
     assertThat(apply(unformatted, edit)).isEqualTo(original);
   }
 
+  // Spotless always orders imports: reorderImports only picks the order, AOSP's own groups when
+  // set, else Google's single block.
   @Test
   @EnabledForJreRange(minVersion = FormatterFixtures.GOOGLE_JAVA_FORMAT_MIN_JDK)
-  void format_reorderImportsOption_followsSpotlessDefault() throws Exception {
+  void format_unsortedImports_orderedAsSpotlessDoes_aospGroupsOnlyWithReorderImports()
+      throws Exception {
     final var unsorted =
         """
-        import java.util.Map;
+        import org.junit.Test;
         import java.util.List;
+        import java.util.Map;
 
         final class Sample {
-          Map<String, List<String>> values;
+          Map<String, List<Test>> values;
         }
         """;
-    final var reordering =
-        FormatterFixtures.googleJavaFormat(Map.of(LatheFlags.FORMAT_REORDER_IMPORTS, "true"));
+    final var googleOrder =
+        "import java.util.List;\nimport java.util.Map;\nimport org.junit.Test;\n";
+    final var aospOrder =
+        "import org.junit.Test;\n\nimport java.util.List;\nimport java.util.Map;\n";
 
-    assertThat(JavaFormatter.format(ENGINE, unsorted, FILE)).isEmpty();
-    assertThat(apply(unsorted, JavaFormatter.format(reordering, unsorted, FILE).get(0)))
-        .isEqualTo(
-            unsorted.replace(
-                "import java.util.Map;\nimport java.util.List;",
-                "import java.util.List;\nimport java.util.Map;"));
+    assertThat(formatted(ENGINE, unsorted)).startsWith(googleOrder);
+    assertThat(formatted(FormatterFixtures.aospJavaFormat(Map.of()), unsorted))
+        .startsWith(googleOrder);
+    assertThat(
+            formatted(
+                FormatterFixtures.aospJavaFormat(Map.of(LatheFlags.FORMAT_REORDER_IMPORTS, "true")),
+                unsorted))
+        .startsWith(aospOrder);
+  }
+
+  private static String formatted(final FormatEngine engine, final String source) throws Exception {
+    final List<TextEdit> edits = JavaFormatter.format(engine, source, FILE);
+    assertThat(edits).hasSize(1);
+    return apply(source, edits.get(0));
   }
 
   @Test

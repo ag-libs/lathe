@@ -39,6 +39,14 @@ public final class FormatterFixtures {
         googleJavaFormatClasspath());
   }
 
+  static FormatEngine aospJavaFormat(final Map<String, String> options) {
+    return new GjfFormatEngine(
+        GjfFormatEngine.Family.GOOGLE,
+        LatheFlags.FORMAT_STYLE_AOSP,
+        options,
+        googleJavaFormatClasspath());
+  }
+
   static FormatEngine palantirJavaFormat() {
     return new GjfFormatEngine(
         GjfFormatEngine.Family.PALANTIR,
