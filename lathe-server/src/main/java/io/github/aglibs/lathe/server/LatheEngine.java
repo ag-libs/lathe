@@ -269,26 +269,28 @@ public final class LatheEngine {
       return CompletableFuture.completedFuture(new SourcedDefinition(answer, Map.of()));
     }
 
-    final List<CompletableFuture<Optional<Map.Entry<Location, Range>>>> ranges =
-        answer.locations().stream()
-            .map(
-                location ->
-                    session
-                        .features()
-                        .declarationRangeFuture(location.getUri(), location.getRange().getStart())
-                        .thenApply(range -> range.map(found -> Map.entry(location, found))))
-            .toList();
-    return CompletableFuture.allOf(ranges.toArray(CompletableFuture[]::new))
-        .thenApply(
-            done ->
-                new SourcedDefinition(
-                    answer,
-                    ranges.stream()
-                        .map(CompletableFuture::join)
-                        .flatMap(Optional::stream)
-                        .collect(
-                            Collectors.toMap(
-                                Map.Entry::getKey, Map.Entry::getValue, (first, same) -> first))));
+    return answer.locations().stream()
+        .map(location -> declarationRange(session, location))
+        .reduce(
+            CompletableFuture.completedFuture(Map.of()),
+            (left, right) -> left.thenCombine(right, LatheEngine::merged))
+        .thenApply(ranges -> new SourcedDefinition(answer, ranges));
+  }
+
+  // The target's declaration range, keyed by the target; none for a name the outline does not list.
+  private static CompletableFuture<Map<Location, Range>> declarationRange(
+      final WorkspaceSession session, final Location location) {
+    return session
+        .features()
+        .declarationRangeFuture(location.getUri(), location.getRange().getStart())
+        .thenApply(range -> range.map(found -> Map.of(location, found)).orElse(Map.of()));
+  }
+
+  // A target listed twice has the same range both times.
+  private static Map<Location, Range> merged(
+      final Map<Location, Range> left, final Map<Location, Range> right) {
+    return Stream.concat(left.entrySet().stream(), right.entrySet().stream())
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (first, same) -> first));
   }
 
   private LatheDefinition toLatheDefinition(final SourcedDefinition sourced) {
