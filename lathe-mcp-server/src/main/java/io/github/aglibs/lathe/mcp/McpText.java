@@ -604,10 +604,12 @@ final class McpText {
     // Outgoing entries are call sites: a callee called twice is two.
     final String noun = ch.incoming() ? "caller" : "call";
     final String arrow = ch.incoming() ? "←" : "→";
+    final String levels = ch.depth() > 1 ? " over %d levels".formatted(ch.depth()) : "";
     final String header =
         ch.truncated()
-            ? "%d %ss (showing first %d):".formatted(ch.total(), noun, ch.calls().size())
-            : "%d %s(s):".formatted(ch.total(), noun);
+            ? "%d %ss%s (showing first %d):"
+                .formatted(ch.total(), noun, levels, shownCalls(ch.calls()))
+            : "%d %s(s)%s:".formatted(ch.total(), noun, levels);
     final String none =
         !ch.incoming() && scope == SymbolScope.REACTOR
             ? "No callees in the reactor; scope=all includes calls into the JDK and dependencies."
@@ -619,7 +621,7 @@ final class McpText {
                 .formatted(
                     header,
                     ch.calls().stream()
-                        .map(call -> callLine(arrow, call))
+                        .flatMap(call -> callLines(arrow, noun, call, 0))
                         .collect(Collectors.joining(System.lineSeparator())));
     // Its callees are on the classpath, Kotlin and Groovy ones too; its callers may be in unread
     // sources.
@@ -672,6 +674,23 @@ final class McpText {
 
   static String callLine(final String arrow, final LatheCall call) {
     return "%s %s  %s".formatted(arrow, call.name(), locationLine(call.location()));
+  }
+
+  // A call, then the level below it indented under it; a method expanded elsewhere says so.
+  private static Stream<String> callLines(
+      final String arrow, final String noun, final LatheCall call, final int level) {
+    final String line = "%s%s".formatted("  ".repeat(level), callLine(arrow, call));
+    final String shown =
+        call.expandedElsewhere()
+            ? "%s  (its %ss are listed elsewhere in this answer)".formatted(line, noun)
+            : line;
+    return Stream.concat(
+        Stream.of(shown),
+        call.calls().stream().flatMap(below -> callLines(arrow, noun, below, level + 1)));
+  }
+
+  private static int shownCalls(final List<LatheCall> calls) {
+    return calls.stream().mapToInt(call -> 1 + shownCalls(call.calls())).sum();
   }
 
   static CallToolResult testRunResult(final LatheTestRun run, final LatheNotes notes) {

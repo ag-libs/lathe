@@ -764,7 +764,7 @@ class McpTextTest {
     assertThat(
             text(
                 McpText.callHierarchyResult(
-                    new LatheCallHierarchy(true, 1, false, List.of(caller)),
+                    new LatheCallHierarchy(true, 1, 1, false, List.of(caller)),
                     SymbolScope.REACTOR,
                     withKotlin)))
         .as("its callers may be in Kotlin")
@@ -772,7 +772,7 @@ class McpTextTest {
     assertThat(
             text(
                 McpText.callHierarchyResult(
-                    new LatheCallHierarchy(false, 1, false, List.of(caller)),
+                    new LatheCallHierarchy(false, 1, 1, false, List.of(caller)),
                     SymbolScope.REACTOR,
                     withKotlin)))
         .as("its callees are on the classpath")
@@ -1030,7 +1030,7 @@ class McpTextTest {
     assertThat(
             text(
                 McpText.callHierarchyResult(
-                    new LatheCallHierarchy(true, 3, true, List.of(caller)),
+                    new LatheCallHierarchy(true, 1, 3, true, List.of(caller)),
                     SymbolScope.REACTOR,
                     McpText.NO_NOTES)))
         .isEqualTo(
@@ -1038,14 +1038,14 @@ class McpTextTest {
     assertThat(
             text(
                 McpText.callHierarchyResult(
-                    new LatheCallHierarchy(false, 1, false, List.of(callee)),
+                    new LatheCallHierarchy(false, 1, 1, false, List.of(callee)),
                     SymbolScope.ALL,
                     McpText.NO_NOTES)))
         .isEqualTo(lines("1 call(s):", "→ total  app/Shop.java:9:1: return total();"));
     assertThat(
             text(
                 McpText.callHierarchyResult(
-                    new LatheCallHierarchy(false, 0, false, List.of()),
+                    new LatheCallHierarchy(false, 1, 0, false, List.of()),
                     SymbolScope.REACTOR,
                     McpText.NO_NOTES)))
         .isEqualTo(
@@ -1053,17 +1053,55 @@ class McpTextTest {
     assertThat(
             text(
                 McpText.callHierarchyResult(
-                    new LatheCallHierarchy(false, 0, false, List.of()),
+                    new LatheCallHierarchy(false, 1, 0, false, List.of()),
                     SymbolScope.ALL,
                     McpText.NO_NOTES)))
         .isEqualTo("No calls found.");
     assertThat(
             text(
                 McpText.callHierarchyResult(
-                    new LatheCallHierarchy(true, 0, false, List.of()),
+                    new LatheCallHierarchy(true, 1, 0, false, List.of()),
                     SymbolScope.REACTOR,
                     McpText.NO_NOTES)))
         .isEqualTo("No callers found.");
+  }
+
+  // MC-50: each level indented under the call it came from; a method expanded elsewhere says so;
+  // a capped tree counts every call it shows, at every level.
+  @Test
+  void callHierarchyResult_depth3_levelsIndentedRepeatMarkedCapCountsEveryLevel() {
+    final var main = new LatheCall("main", location("app/Main.java", 9, "route();"));
+    final var route =
+        new LatheCall("route", location("app/Service.java", 5, "handle();"), List.of(main), false);
+    final var again =
+        new LatheCall("route", location("app/Service.java", 5, "handle();"), List.of(), true);
+    final var handle =
+        new LatheCall(
+            "handle",
+            location("app/Service.java", 4, "store.save();"),
+            List.of(route, again),
+            false);
+
+    assertThat(
+            text(
+                McpText.callHierarchyResult(
+                    new LatheCallHierarchy(true, 3, 4, false, List.of(handle)),
+                    SymbolScope.REACTOR,
+                    McpText.NO_NOTES)))
+        .isEqualTo(
+            lines(
+                "4 caller(s) over 3 levels:",
+                "← handle  app/Service.java:4:1: store.save();",
+                "  ← route  app/Service.java:5:1: handle();",
+                "    ← main  app/Main.java:9:1: route();",
+                "  ← route  app/Service.java:5:1: handle();  (its callers are listed elsewhere in this answer)"));
+    assertThat(
+            text(
+                McpText.callHierarchyResult(
+                    new LatheCallHierarchy(true, 3, 9, true, List.of(handle)),
+                    SymbolScope.REACTOR,
+                    McpText.NO_NOTES)))
+        .startsWith("9 callers over 3 levels (showing first 4):");
   }
 
   @Test

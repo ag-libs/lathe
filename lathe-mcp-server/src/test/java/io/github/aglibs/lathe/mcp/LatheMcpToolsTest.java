@@ -260,6 +260,49 @@ class LatheMcpToolsTest {
         .isEqualTo("call_hierarchy 'scope' must be one of reactor, all");
   }
 
+  // MC-50: depth runs from 1 to the engine's deepest; one outside is refused before any search,
+  // one inside reaches the tool.
+  @Test
+  void callHierarchy_depthOutsideItsRange_returnsError_insideReachesTheTool() throws Exception {
+    final Path file = tmp.resolve("B.java");
+    Files.writeString(file, "class B { void run() { run(); } }\n");
+    final String range =
+        "call_hierarchy 'depth' must be between 1 and %d".formatted(LatheEngine.MAX_CALL_DEPTH);
+
+    assertThat(tool("call_hierarchy").tool().inputSchema().toString()).contains("depth");
+    assertThat(List.of(0, LatheEngine.MAX_CALL_DEPTH + 1))
+        .allSatisfy(
+            depth ->
+                assertThat(
+                        text(
+                            call(
+                                "call_hierarchy",
+                                Map.of(
+                                    "file",
+                                    file.toString(),
+                                    "line",
+                                    1,
+                                    "symbol",
+                                    "run",
+                                    "depth",
+                                    depth))))
+                    .isEqualTo(range));
+    assertThat(
+            call(
+                    "call_hierarchy",
+                    Map.of(
+                        "file",
+                        file.toString(),
+                        "line",
+                        1,
+                        "symbol",
+                        "run",
+                        "depth",
+                        LatheEngine.MAX_CALL_DEPTH))
+                .isError())
+        .isNotEqualTo(true);
+  }
+
   @Test
   void runTest_invalidArguments_returnError() {
     final String file = tmp.resolve("FooTest.java").toString();

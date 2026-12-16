@@ -238,15 +238,20 @@ final class LatheMcpTools {
                      "description":"incoming = callers of the symbol (default); outgoing = what it calls."},
                     "scope":{"type":"string","enum":["reactor","all"],
                      "description":"reactor (default) leaves out calls into the JDK and dependencies; all keeps them."},
-                    "maxResults":{"type":"integer","minimum":1,"maximum":2147483647,"description":"Max calls to return (default 50)."}\
-                    """),
+                    "maxResults":{"type":"integer","minimum":1,"maximum":2147483647,"description":"Max calls to return, over all levels (default 50)."},
+                    "depth":{"type":"integer","minimum":1,"maximum":%d,
+                     "description":"Levels to follow (default 1): 2 also lists each caller's callers, or each callee's callees, indented under it."}\
+                    """
+                    .formatted(LatheEngine.MAX_CALL_DEPTH)),
             READ_ONLY,
             """
                 Trace the symbol's callers (incoming) or the methods it calls (outgoing) across the \
                 whole reactor — javac-accurate, following the real call graph (resolving overrides \
                 and cross-module edges), one `path:line:column: code` line per call site: for outgoing, \
                 where the method makes each call, in source order. Use to scope the impact of a \
-                change; text search cannot follow calls.\
+                change; text search cannot follow calls. To trace a chain (resource, service, \
+                adapter) in one call, pass depth: each level is indented under the call it came \
+                from, and a method met again is marked, not expanded twice.\
                 """,
             LatheMcpTools::handleCallHierarchy),
         tool(
@@ -496,7 +501,7 @@ final class LatheMcpTools {
       final CallToolRequest request,
       final String tool,
       final ToolHandler handler) {
-    for (final String argument : List.of("line", "column", "maxResults")) {
+    for (final String argument : List.of("line", "column", "maxResults", "depth")) {
       try {
         intArg(request, argument);
       } catch (final NumberFormatException | ArithmeticException e) {
@@ -818,13 +823,21 @@ final class LatheMcpTools {
       return McpText.error("call_hierarchy 'scope' must be one of reactor, all");
     }
 
+    final Integer depthArg = intArg(request, "depth");
+    final int depth = depthArg == null ? 1 : depthArg;
+    if (depth < 1 || depth > LatheEngine.MAX_CALL_DEPTH) {
+      return McpText.error(
+          "call_hierarchy 'depth' must be between 1 and %d".formatted(LatheEngine.MAX_CALL_DEPTH));
+    }
+
     return atPosition(
         engine,
         tool,
         request,
         (file, line, column) ->
             render(
-                engine.callHierarchy(file, line, column, direction, scope, maxResults(request)),
+                engine.callHierarchy(
+                    file, line, column, direction, scope, maxResults(request), depth),
                 (hierarchy, notes) -> McpText.callHierarchyResult(hierarchy, scope, notes)));
   }
 
