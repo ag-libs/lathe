@@ -639,6 +639,29 @@ final class DocumentFeatures {
             worker.submit(session -> session.files().documentSymbol(uri, contentOf(doc, uri))));
   }
 
+  // The whole declaration whose name stands at pos, as the outline spans it: a type, method,
+  // constructor or field from its first annotation or modifier through its end. A name the outline
+  // does not list, such as a local variable's, has none.
+  CompletableFuture<Optional<Range>> declarationRangeFuture(final String uri, final Position pos) {
+    return documentSymbolFuture(uri).thenApply(symbols -> declarationRange(symbols, pos));
+  }
+
+  private static Optional<Range> declarationRange(
+      final List<DocumentSymbol> symbols, final Position pos) {
+    return symbols.stream()
+        .flatMap(DocumentFeatures::withNested)
+        .filter(symbol -> symbol.getSelectionRange().getStart().equals(pos))
+        .findFirst()
+        .map(DocumentSymbol::getRange);
+  }
+
+  private static Stream<DocumentSymbol> withNested(final DocumentSymbol symbol) {
+    final List<DocumentSymbol> children =
+        symbol.getChildren() == null ? List.of() : symbol.getChildren();
+    return Stream.concat(
+        Stream.of(symbol), children.stream().flatMap(DocumentFeatures::withNested));
+  }
+
   private static String contentOf(final OpenDocument doc, final String uri) {
     return doc != null
         ? doc.content()

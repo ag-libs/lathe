@@ -398,6 +398,47 @@ class LatheMcpToolsTest {
         .allSatisfy(result -> assertThat(text(result)).contains("has no symbol named"));
   }
 
+  // MC-31: get_definition takes includeBody, as a boolean or as the string an agent may write; a
+  // misspelled flag is refused, not ignored.
+  @Test
+  void getDefinition_includeBodyFlag_acceptedAsBooleanOrString_misspeltRefused() throws Exception {
+    final Path file = tmp.resolve("B.java");
+    Files.writeString(file, "class B { int size() { return 1; } }\n");
+
+    assertThat(tool("get_definition").tool().inputSchema().toString()).contains("includeBody");
+    assertThat(List.<Object>of(true, "true", false))
+        .allSatisfy(
+            flag ->
+                assertThat(
+                        call(
+                                "get_definition",
+                                Map.of(
+                                    "file",
+                                    file.toString(),
+                                    "line",
+                                    1,
+                                    "symbol",
+                                    "size",
+                                    "includeBody",
+                                    flag))
+                            .isError())
+                    .isNotEqualTo(true));
+    assertThat(
+            text(
+                call(
+                    "get_definition",
+                    Map.of(
+                        "file",
+                        file.toString(),
+                        "line",
+                        1,
+                        "symbol",
+                        "size",
+                        "includeBodies",
+                        true))))
+        .startsWith("get_definition does not take includeBodies");
+  }
+
   // Every file tool reads a Java source: anything else would be answered about a file never
   // compiled.
   @Test

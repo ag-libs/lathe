@@ -26,6 +26,7 @@ import io.github.aglibs.lathe.server.engine.LatheOutside;
 import io.github.aglibs.lathe.server.engine.LatheReference;
 import io.github.aglibs.lathe.server.engine.LatheReferences;
 import io.github.aglibs.lathe.server.engine.LatheRename;
+import io.github.aglibs.lathe.server.engine.LatheSource;
 import io.github.aglibs.lathe.server.engine.LatheSymbol;
 import io.github.aglibs.lathe.server.engine.LatheTestFailure;
 import io.github.aglibs.lathe.server.engine.LatheTestRun;
@@ -35,6 +36,7 @@ import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.eclipse.lsp4j.Diagnostic;
@@ -105,12 +107,70 @@ class McpTextTest {
     assertThat(
             McpFixtures.text(
                 McpText.definitionResult(
-                    new LatheDefinition(List.of(), "JDK sources are missing: install them"),
+                    new LatheDefinition(
+                        List.of(), Map.of(), "JDK sources are missing: install them"),
                     notes)))
         .isEqualTo("JDK sources are missing: install them");
     assertThat(
-            McpFixtures.text(McpText.definitionResult(new LatheDefinition(List.of(), null), notes)))
+            McpFixtures.text(
+                McpText.definitionResult(new LatheDefinition(List.of(), Map.of(), null), notes)))
         .isEqualTo("No definition found.");
+  }
+
+  // A cut declaration says how much is left out and where it ends; a whole one says nothing more.
+  @Test
+  void sourceBlock_cutDeclaration_namesTheLinesLeftOut_wholeOneDoesNot() {
+    final var cut = new LatheSource(9, 509, List.of("class Big {"), 500);
+    final var whole = new LatheSource(9, 9, List.of("int x;"), 0);
+
+    assertThat(McpText.sourceBlock(cut))
+        .isEqualTo(
+            String.join(
+                System.lineSeparator(),
+                "lines 10–510:",
+                "```java",
+                "class Big {",
+                "```",
+                "… 500 more line(s), to line 510; outline lists its members."));
+    assertThat(McpText.sourceBlock(whole)).doesNotContain("more line(s)");
+  }
+
+  // MC-31: each target's line, then its declaration's lines; a target without one (a local
+  // variable) keeps its line alone; the targets stand a blank line apart.
+  @Test
+  void definitionResult_withSources_eachTargetFollowedByItsDeclaration() {
+    final var method =
+        new LatheLocation(
+            "file:///w/app/A.java",
+            "app/A.java",
+            1,
+            6,
+            LatheLocation.Origin.REACTOR,
+            "int size() {");
+    final var local =
+        new LatheLocation(
+            "file:///w/app/A.java", "app/A.java", 4, 8, LatheLocation.Origin.REACTOR, "int n = 1;");
+    final var definition =
+        new LatheDefinition(
+            List.of(method, local),
+            Map.of(
+                method,
+                new LatheSource(1, 3, List.of("  int size() {", "    return 1;", "  }"), 0)),
+            null);
+
+    assertThat(McpFixtures.text(McpText.definitionResult(definition, McpText.NO_NOTES)))
+        .isEqualTo(
+            String.join(
+                System.lineSeparator(),
+                "app/A.java:2:7: int size() {",
+                "lines 2–4:",
+                "```java",
+                "  int size() {",
+                "    return 1;",
+                "  }",
+                "```",
+                "",
+                "app/A.java:5:9: int n = 1;"));
   }
 
   @Test

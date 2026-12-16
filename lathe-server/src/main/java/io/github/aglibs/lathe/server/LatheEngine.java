@@ -44,6 +44,7 @@ import io.github.aglibs.lathe.server.engine.LatheOutside;
 import io.github.aglibs.lathe.server.engine.LatheReference;
 import io.github.aglibs.lathe.server.engine.LatheReferences;
 import io.github.aglibs.lathe.server.engine.LatheRename;
+import io.github.aglibs.lathe.server.engine.LatheSource;
 import io.github.aglibs.lathe.server.engine.LatheSymbol;
 import io.github.aglibs.lathe.server.engine.LatheTestRun;
 import io.github.aglibs.lathe.server.engine.LatheVerifyChange;
@@ -120,6 +121,8 @@ public final class LatheEngine {
   // A JDK type in a package its module does not export to everyone: listed last.
   private static final int JDK_INTERNAL_RANK = 2;
   private static final int LISTED_MENTIONS = 20;
+  // A definition's source past this many lines is cut: a large type would flood the answer.
+  private static final int MAX_SOURCE_LINES = 200;
   private static final Set<String> JDK_PACKAGES =
       systemPackages(descriptor -> descriptor.packages().stream());
   private static final Set<String> JDK_EXPORTED_PACKAGES =
@@ -234,6 +237,16 @@ public final class LatheEngine {
    * with a source snippet and where it resolved.
    */
   public Noted<LatheDefinition> definition(final Path file, final int line, final int column) {
+    return definition(file, line, column, false);
+  }
+
+  /**
+   * As {@link #definition(Path, int, int)}; with {@code includeBody}, each target also with its
+   * declaration as written, cut after {@value #MAX_SOURCE_LINES} lines, so an agent need not read
+   * the target's whole file.
+   */
+  public Noted<LatheDefinition> definition(
+      final Path file, final int line, final int column, final boolean includeBody) {
     return noted(
             List.of(file),
             positionWork(
@@ -242,23 +255,109 @@ public final class LatheEngine {
                 column,
                 true,
                 (session, uri, pos, cancel, progress) ->
-                    session.features().explainedDefinitionFuture(uri, pos)))
-        .map(
-            answer ->
-                new LatheDefinition(
-                    answer.locations().stream().map(this::toLatheLocation).toList(),
-                    answer
-                        .jdkSourcesNote()
-                        .or(
-                            () ->
-                                answer
-                                    .sourcelessNote()
-                                    .or(answer::otherLanguageNote)
-                                    .map(
-                                        note ->
-                                            "%s; describe_symbol shows its declaration from the class file."
-                                                .formatted(note)))
-                        .orElse(null)));
+                    session
+                        .features()
+                        .explainedDefinitionFuture(uri, pos)
+                        .thenCompose(answer -> declarations(session, answer, includeBody))))
+        .map(this::toLatheDefinition);
+  }
+
+  // On the loop, where the definition's answer arrives: each target's declaration range.
+  private static CompletableFuture<SourcedDefinition> declarations(
+      final WorkspaceSession session, final ExplainedDefinition answer, final boolean includeBody) {
+    if (!includeBody) {
+      return CompletableFuture.completedFuture(new SourcedDefinition(answer, Map.of()));
+    }
+
+    return answer.locations().stream()
+        .map(location -> declarationRange(session, location))
+        .reduce(
+            CompletableFuture.completedFuture(Map.of()),
+            (left, right) -> left.thenCombine(right, LatheEngine::merged))
+        .thenApply(ranges -> new SourcedDefinition(answer, ranges));
+  }
+
+  // The target's declaration range, keyed by the target; none for a name the outline does not list.
+  private static CompletableFuture<Map<Location, Range>> declarationRange(
+      final WorkspaceSession session, final Location location) {
+    return session
+        .features()
+        .declarationRangeFuture(location.getUri(), location.getRange().getStart())
+        .thenApply(range -> range.map(found -> Map.of(location, found)).orElse(Map.of()));
+  }
+
+  // A target listed twice has the same range both times.
+  private static Map<Location, Range> merged(
+      final Map<Location, Range> left, final Map<Location, Range> right) {
+    return Stream.concat(left.entrySet().stream(), right.entrySet().stream())
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (first, same) -> first));
+  }
+
+  private LatheDefinition toLatheDefinition(final SourcedDefinition sourced) {
+    // Each target once, as toLatheLocation reads its snippet from disk.
+    final List<Map.Entry<Location, LatheLocation>> targets =
+        sourced.answer().locations().stream()
+            .map(location -> Map.entry(location, toLatheLocation(location)))
+            .toList();
+    final Map<LatheLocation, LatheSource> sources =
+        targets.stream()
+            .flatMap(
+                target ->
+                    sourced
+                        .range(target.getKey())
+                        .flatMap(
+                            range ->
+                                declarationSource(LatheUri.toPath(target.getKey().getUri()), range))
+                        .map(source -> Map.entry(target.getValue(), source))
+                        .stream())
+            .collect(
+                Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (first, same) -> first));
+    return new LatheDefinition(
+        targets.stream().map(Map.Entry::getValue).toList(),
+        sources,
+        definitionNote(sourced.answer()));
+  }
+
+  private static String definitionNote(final ExplainedDefinition answer) {
+    return answer
+        .jdkSourcesNote()
+        .or(
+            () ->
+                answer
+                    .sourcelessNote()
+                    .or(answer::otherLanguageNote)
+                    .map(
+                        note ->
+                            "%s; describe_symbol shows its declaration from the class file."
+                                .formatted(note)))
+        .orElse(null);
+  }
+
+  // The declaration's lines as the disk holds them, where the snippets come from too; none when the
+  // file has shrunk below it since it was parsed.
+  private static Optional<LatheSource> declarationSource(final Path file, final Range range) {
+    final List<String> lines = IOUtil.unchecked(() -> Files.readAllLines(file));
+    final int start = range.getStart().getLine();
+    if (start >= lines.size()) {
+      return Optional.empty();
+    }
+
+    final int end = Math.min(range.getEnd().getLine(), lines.size() - 1);
+    final int shownEnd = Math.min(end, start + MAX_SOURCE_LINES - 1);
+    return Optional.of(
+        new LatheSource(start, end, lines.subList(start, shownEnd + 1), end - shownEnd));
+  }
+
+  // A definition's targets with the declaration range of each that has one.
+  private record SourcedDefinition(ExplainedDefinition answer, Map<Location, Range> ranges) {
+    SourcedDefinition {
+      ValidCheck.check().notNull(answer, "answer").notNull(ranges, "ranges").validate();
+      ranges = Map.copyOf(ranges);
+    }
+
+    Optional<Range> range(final Location location) {
+      return Optional.ofNullable(ranges.get(location));
+    }
   }
 
   /**

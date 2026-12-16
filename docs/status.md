@@ -117,7 +117,7 @@ One session serves every git checkout it is asked about: each call goes to the c
 | `search_symbols` | Finds types in the project, dependencies, or JDK by name. |
 | `outline` | Lists declarations in a file with their locations and signatures. |
 | `describe_symbol` | Shows a declaration’s signature, type, and Javadoc. |
-| `get_definition` | Finds the location of a declaration, including generated or library sources when available. |
+| `get_definition` | Finds the location of a declaration, including generated or library sources when available; with `includeBody`, also returns the declaration's source (up to 200 lines). |
 | `find_references` | Finds uses of the selected symbol across modules. |
 | `find_implementations` | Finds implementations of an interface or overrides of a method. |
 | `call_hierarchy` | Lists incoming or outgoing calls. |

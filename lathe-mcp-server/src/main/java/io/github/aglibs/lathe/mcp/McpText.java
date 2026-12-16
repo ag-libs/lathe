@@ -22,6 +22,7 @@ import io.github.aglibs.lathe.server.engine.LatheOutside;
 import io.github.aglibs.lathe.server.engine.LatheReference;
 import io.github.aglibs.lathe.server.engine.LatheReferences;
 import io.github.aglibs.lathe.server.engine.LatheRename;
+import io.github.aglibs.lathe.server.engine.LatheSource;
 import io.github.aglibs.lathe.server.engine.LatheSymbol;
 import io.github.aglibs.lathe.server.engine.LatheTestFailure;
 import io.github.aglibs.lathe.server.engine.LatheTestRun;
@@ -937,11 +938,48 @@ final class McpText {
 
   // An empty answer says why: what to install for the JDK, or the dependency without sources.
   static CallToolResult definitionResult(final LatheDefinition definition, final LatheNotes notes) {
-    final String text =
-        definition.targets().isEmpty()
-            ? definition.explanation().orElse("No definition found.")
-            : locationLines(definition.targets());
-    return result(text, notes);
+    if (definition.targets().isEmpty()) {
+      return result(definition.explanation().orElse("No definition found."), notes);
+    }
+
+    if (definition.sources().isEmpty()) {
+      return result(locationLines(definition.targets()), notes);
+    }
+
+    final String targets =
+        definition.targets().stream()
+            .map(target -> definitionTarget(definition, target))
+            .collect(Collectors.joining(System.lineSeparator() + System.lineSeparator()));
+    return result(targets, notes);
+  }
+
+  private static String definitionTarget(
+      final LatheDefinition definition, final LatheLocation target) {
+    return definition
+        .source(target)
+        .map(
+            source ->
+                String.join(System.lineSeparator(), locationLine(target), sourceBlock(source)))
+        .orElseGet(() -> locationLine(target));
+  }
+
+  // The declaration's lines under a header naming them, so an edit can go straight to them.
+  static String sourceBlock(final LatheSource source) {
+    final Stream<String> omitted =
+        source.omittedLines() > 0
+            ? Stream.of(
+                "… %d more line(s), to line %d; outline lists its members."
+                    .formatted(source.omittedLines(), toWire(source.endLine())))
+            : Stream.empty();
+    return Stream.of(
+            Stream.of(
+                "lines %d–%d:".formatted(toWire(source.startLine()), toWire(source.endLine())),
+                "```java"),
+            source.lines().stream(),
+            Stream.of("```"),
+            omitted)
+        .flatMap(Function.identity())
+        .collect(Collectors.joining(System.lineSeparator()));
   }
 
   static String locationLines(final List<LatheLocation> locations) {
