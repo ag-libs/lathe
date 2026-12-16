@@ -479,6 +479,28 @@ class HoverTest extends SampleFixture {
         .doesNotContain("class ");
   }
 
+  // A name javac cannot resolve stands for an error symbol it made up, printed as a class of that
+  // name: there is no declaration to describe. A variable declared with such a type is still one.
+  @Test
+  void hover_unresolvedName_nothing() {
+    final var src =
+        """
+        class Test {
+          Missing field;
+          void use(String path) {
+            Object probe = MissingEngine.definition(path, 1);
+            path.nope();
+          }
+        }
+        """;
+
+    assertThat(hoverText(src, "Object probe", "MissingEngine")).isNull();
+    assertThat(hoverText(src, "Object probe", "definition")).isNull();
+    assertThat(hoverText(src, "path.nope", "nope")).isNull();
+    assertThat(hoverText(src, "Missing field", "Missing")).isNull();
+    assertThat(hoverText(src, "Missing field", "field")).contains("Missing field");
+  }
+
   @Test
   void hover_constructorReferenceNew_describesConstructor() {
     assertThat(hoverText(VAR_SOURCE, "Box::new", "new"))

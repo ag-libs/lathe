@@ -626,8 +626,13 @@ final class McpText {
     return ch.incoming() ? usesResult(text, notes) : result(text, notes);
   }
 
+  // An empty answer points to the compiler's error, as a name that does not resolve has none.
   static CallToolResult describeResult(final String markup, final LatheNotes notes) {
-    final String text = markup.isBlank() ? "No symbol information at that position." : markup;
+    final String text =
+        markup.isBlank()
+            ? "No symbol information at that position. If the name there does not resolve,"
+                + " get_diagnostics shows the compiler's error."
+            : markup;
     return result(text, notes);
   }
 
