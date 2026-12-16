@@ -24,6 +24,7 @@ import javax.lang.model.element.ModuleElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.ArrayType;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
@@ -138,6 +139,12 @@ public final class NavigationFeatures {
       final String operation,
       final Stopwatch t) {
     final Element element = elementForNavigation(cur);
+    if (unresolved(element)) {
+      LOG.fine(
+          () -> "[%s] %dms element=%s unresolved".formatted(operation, t.elapsedMs(), element));
+      return null;
+    }
+
     final TypeMirror type =
         cur.path() != null ? cur.analysis().trees().getTypeMirror(cur.path()) : null;
     final List<Path> allRoots = request.allSourceRoots();
@@ -172,6 +179,15 @@ public final class NavigationFeatures {
     return HoverFormatter.format(element, type, doc, origin, fmt, sourceParamNames)
         .map(md -> new Hover(new MarkupContent("markdown", md)))
         .orElse(null);
+  }
+
+  // For a name it cannot resolve javac makes up an error symbol, a class bearing the name: there is
+  // no declaration to describe, and the diagnostics say what is wrong. A variable declared with an
+  // unresolved type is a declaration all the same.
+  private static boolean unresolved(final Element element) {
+    return element != null
+        && (element.getKind().isClass() || element.getKind().isInterface())
+        && element.asType().getKind() == TypeKind.ERROR;
   }
 
   // What hover and definition describe at the cursor: the type a `var` keyword stands for, the

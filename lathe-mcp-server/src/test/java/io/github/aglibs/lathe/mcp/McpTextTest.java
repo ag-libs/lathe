@@ -117,6 +117,16 @@ class McpTextTest {
         .isEqualTo("No definition found.");
   }
 
+  @Test
+  void describeResult_empty_pointsToTheDiagnostics_otherwiseTheMarkup() {
+    assertThat(McpFixtures.text(McpText.describeResult("", McpText.NO_NOTES)))
+        .isEqualTo(
+            "No symbol information at that position. If the name there does not resolve,"
+                + " get_diagnostics shows the compiler's error.");
+    assertThat(McpFixtures.text(McpText.describeResult("```java\nint x\n```", McpText.NO_NOTES)))
+        .isEqualTo("```java\nint x\n```");
+  }
+
   // A cut declaration says how much is left out and where it ends; a whole one says nothing more.
   @Test
   void sourceBlock_cutDeclaration_namesTheLinesLeftOut_wholeOneDoesNot() {
