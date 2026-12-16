@@ -128,10 +128,13 @@
   <profiles>
     <profile>
       <!-- Surefire runs from a directory, where the JVM ignores META-INF/versions. On JDK 21+ the
-           tests run from a copy of the classes with the versions/21 classes laid over the base
-           ones, as the multi-release jar resolves them at run time. A module that depends on this
-           one sees the versions/21 classes only from the jar: a reactor `test` hands it the
-           classes directory instead. -->
+           tests run on the class path with the versions/21 classes ahead of the base ones, as the
+           multi-release jar resolves them at run time. Both are compile output directories, which
+           Lathe mirrors, so its test runs see the latest edits; a merged copy would hold the last
+           build's classes (TE-11). On the module path Surefire's own patch of the test classes
+           leaves no room for the overlay: the JVM takes one patch per module. A module that
+           depends on this one sees the versions/21 classes only from the jar: a reactor `test`
+           hands it the classes directory instead. -->
       <id>multi-release-jdk21</id>
       <activation>
         <jdk>[21,)</jdk>
@@ -140,49 +143,15 @@
         <plugins>
           <plugin>
             <groupId>org.apache.maven.plugins</groupId>
-            <artifactId>maven-resources-plugin</artifactId>
-            <executions>
-              <execution>
-                <id>copy-base-classes</id>
-                <goals>
-                  <goal>copy-resources</goal>
-                </goals>
-                <phase>process-test-classes</phase>
-                <configuration>
-                  <outputDirectory>${project.build.directory}/classes-jdk21</outputDirectory>
-                  <resources>
-                    <resource>
-                      <directory>${project.build.outputDirectory}</directory>
-                      <excludes>
-                        <exclude>META-INF/versions/**</exclude>
-                      </excludes>
-                    </resource>
-                  </resources>
-                </configuration>
-              </execution>
-              <execution>
-                <id>overlay-jdk21-classes</id>
-                <goals>
-                  <goal>copy-resources</goal>
-                </goals>
-                <phase>process-test-classes</phase>
-                <configuration>
-                  <outputDirectory>${project.build.directory}/classes-jdk21</outputDirectory>
-                  <overwrite>true</overwrite>
-                  <resources>
-                    <resource>
-                      <directory>${project.build.outputDirectory}/META-INF/versions/21</directory>
-                    </resource>
-                  </resources>
-                </configuration>
-              </execution>
-            </executions>
-          </plugin>
-          <plugin>
-            <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-surefire-plugin</artifactId>
             <configuration>
-              <classesDirectory>${project.build.directory}/classes-jdk21</classesDirectory>
+              <useModulePath>false</useModulePath>
+              <classesDirectory>${project.build.outputDirectory}/META-INF/versions/21</classesDirectory>
+              <additionalClasspathElements>
+                <additionalClasspathElement>${project.build.outputDirectory}</additionalClasspathElement>
+              </additionalClasspathElements>
+              <!-- The base argLine opens a package of the module, which the class path has not. -->
+              <argLine>@{argLine}</argLine>
             </configuration>
           </plugin>
         </plugins>

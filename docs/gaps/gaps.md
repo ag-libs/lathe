@@ -1393,7 +1393,7 @@ None yet — to be defined when the fix is scheduled.
 
 ## TE-11 — A test run whose Surefire tests a copy of the classes replays the last build's classes
 
-**Status: deferred** (2026-11-04: the silent part fixed; replaying the copy from `.lathe/` deferred)
+**Status: deferred** (2026-11-04: the silent part fixed; 2026-12-14: this repo's copy removed, so base classes replay from `.lathe/`; the multi-release classes still come from the last build)
 
 **Kind: bug**
 
@@ -1443,6 +1443,15 @@ Since the copy moved to `lathe-analysis` (2026-11-05), `lathe-server` tests its 
 
 Replaying the copy from the mirrors (the `classes` mirror with the `21` tree's in front: on the module path through
 `--patch-module`) is deferred.
+
+2026-12-14: `lathe-analysis` no longer tests a copy.
+On JDK 21+ its tests run on the class path, `target/classes/META-INF/versions/21` ahead of `target/classes`, as the multi-release jar resolves them; on JDK 17 they still run as a module.
+The module path cannot do this from the build alone: Surefire passes `--patch-module` for the test classes itself, and the JVM refuses a second one for the same module ("specified more than once"), though one flag with a path list works.
+`target/classes` is a mirrored output, so `run_test` now runs the base classes from `.lathe/`: a deliberate break in `TokenScanner` failed 10 `SemanticTokensTest` tests through `run_test` with no build.
+Before, a worktree no build had touched could not run a `lathe-analysis` test at all (`classes-jdk21` did not exist, so the module was unknown), with no note: the gate leaves missing directories alone.
+Still open: `META-INF/versions/21` is no output the manifest lists, so the replay takes it as the last build left it, with the note; an edit under `src/main/java21` needs a build, and a fresh worktree lacks those classes until one: the gate notes a missing directory inside a mirrored output ("does not exist yet"), so the run does not quietly use the base `CompilerTrees` in their place (`CompletenessGateTest.verify_missingDirectoryInsideAnOutput_openWithNote_builtOneAsLastBuild`).
+Listing each captured tree's output directory (from its `lsp-params-*.json`) as an output of its mirror would close it, for any multi-release module; deferred, as few projects build multi-release jars.
+The cost here: on JDK 21+ a module mistake (a missing `requires` or `opens`) in `lathe-analysis` shows only in the JDK 17 build.
 It is mostly this repository's own setup, Surefire tests `target/classes` by default, and the module-path patching
 would touch every replayed launch; reconsider if a project asks for it.
 

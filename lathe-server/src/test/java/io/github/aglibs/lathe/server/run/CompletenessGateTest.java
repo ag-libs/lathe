@@ -148,6 +148,37 @@ final class CompletenessGateTest {
     assertThat(CompletenessGate.verify(testLaunch(), workspaceRoot, rewrite()).notes()).isEmpty();
   }
 
+  // A multi-release module tests its versions/21 classes from inside its compile output: before the
+  // first build that directory is missing, and the run says so rather than quietly running the base
+  // classes in their place; once built it runs as the last build left it.
+  @Test
+  void verify_missingDirectoryInsideAnOutput_openWithNote_builtOneAsLastBuild() throws IOException {
+    seedModule("dep", LatheLayout.CLASSES_DIR);
+    seedModule("app", LatheLayout.TEST_CLASSES_DIR);
+    final Path versions = workspaceRoot.resolve("dep/target/classes/META-INF/versions/21");
+    final var data =
+        testLaunch(
+            List.of(),
+            List.of(
+                workspaceRoot.resolve("app/target/test-classes").toString(),
+                versions.toString(),
+                workspaceRoot.resolve("dep/target/classes").toString()));
+
+    final CompletenessResult missing = CompletenessGate.verify(data, workspaceRoot, rewrite());
+    mavenBuilt("dep/target/classes/META-INF/versions/21");
+    final CompletenessResult built = CompletenessGate.verify(data, workspaceRoot, rewrite());
+
+    assertThat(missing.complete()).isTrue();
+    assertThat(missing.notes())
+        .singleElement()
+        .asString()
+        .startsWith("dep/target/classes/META-INF/versions/21 does not exist yet");
+    assertThat(built.notes())
+        .singleElement()
+        .asString()
+        .startsWith("dep/target/classes/META-INF/versions/21 runs as the last build left it");
+  }
+
   // A jar the build deleted after the capture (Develocity's test launcher copies its jars to a
   // temporary directory) blocks the run, naming it, rather than failing midway on a missing class;
   // an output directory that was never created does not.

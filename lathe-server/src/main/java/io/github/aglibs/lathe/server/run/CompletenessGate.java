@@ -100,20 +100,40 @@ public final class CompletenessGate {
             .filter(Objects::nonNull)
             .collect(Collectors.toUnmodifiableSet());
     final Path root = workspaceRoot.normalize();
-    return paths.stream()
-        .map(path -> Path.of(path).normalize())
-        .filter(
-            path ->
-                reactorRewrite.kept(path)
-                    || (!reactorRewrite.mirrors().containsKey(path)
-                        && buildDirs.stream().anyMatch(path::startsWith)
-                        && Files.isDirectory(path)))
-        .distinct()
-        .map(
-            path ->
-                "%s runs as the last build left it, not from .lathe: it may not hold your latest edits"
-                    .formatted(FileUtil.slashed(root.relativize(path))))
-        .toList();
+    final List<Path> normal =
+        paths.stream().map(path -> Path.of(path).normalize()).distinct().toList();
+    final Stream<String> stale =
+        normal.stream()
+            .filter(
+                path ->
+                    reactorRewrite.kept(path)
+                        || (!reactorRewrite.mirrors().containsKey(path)
+                            && buildDirs.stream().anyMatch(path::startsWith)
+                            && Files.isDirectory(path)))
+            .map(
+                path ->
+                    "%s runs as the last build left it, not from .lathe: it may not hold your latest edits"
+                        .formatted(FileUtil.slashed(root.relativize(path))));
+    final Stream<String> missing =
+        normal.stream()
+            .filter(path -> isMissingInsideAnOutput(path, reactorRewrite))
+            .map(
+                path ->
+                    "%s does not exist yet: the run goes without the classes the build puts there; build the module once"
+                        .formatted(FileUtil.slashed(root.relativize(path))));
+    return Stream.concat(stale, missing).toList();
+  }
+
+  // A directory inside a mirrored output that the build has not made yet, such as a multi-release
+  // jar's META-INF/versions/21: the mirror stands for the output, not for this part of it, so the
+  // run would quietly go without the classes it holds. A missing directory anywhere else is left
+  // alone, as builds list output directories they never create.
+  private static boolean isMissingInsideAnOutput(
+      final Path path, final ReactorRewrite reactorRewrite) {
+    return !reactorRewrite.mirrors().containsKey(path)
+        && !Files.exists(path)
+        && reactorRewrite.mirrors().keySet().stream()
+            .anyMatch(output -> !output.equals(path) && path.startsWith(output));
   }
 
   // A tree is incomplete when its compile was never captured (no params) or its classes never
