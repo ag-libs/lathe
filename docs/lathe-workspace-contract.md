@@ -54,7 +54,7 @@ On Maven a tree is current when its compile source roots hold Java, or its outpu
 |---|---|---|
 | `<moduleRel>/lsp-params-<tree>.json` | `ModuleConfigData` | required |
 | `lathe-launcher.sh`, `lathe-mcp-launcher.sh` (`.cmd` on Windows) | scripts (executable on POSIX) | required |
-| `lathe-server.args`, `lathe-mcp.args` | java @argfiles the launchers read | required |
+| `lathe-server.args`, `lathe-mcp-router.args`, `lathe-mcp.args` | java @argfiles the launchers and the MCP router read | required |
 | `lathe.lock`, `<moduleRel>/module.lock` | UTF-8 PID + process start time, mtime | required while writing |
 | `workspace.json` | `WorkspaceManifestData` | recommended |
 | `<moduleRel>/lsp-stamps-<tree>.json` | `CompiledStampsData` | recommended |
@@ -110,12 +110,14 @@ looked up in `workspace.json`'s `outputs`; any other path is used as written.
 ### `lathe-launcher.sh`, `lathe-mcp-launcher.sh`, and their argfiles
 
 Copies of the launcher scripts and their argfiles the front-end installs under `~/.cache/lathe/servers/<version>/` (`ServerInstaller`, `LauncherCopier`, shared by both front-ends).
-A launcher names no jar: it starts Java with the argfile beside it (`lathe-server.args`, `lathe-mcp.args`), which holds the module path or classpath and ends with the entry point, so a copy runs the same as the original.
+A launcher names no jar: it starts Java with the argfile beside it (`lathe-server.args`, `lathe-mcp-router.args`), which holds the module path or classpath and ends with the entry point, so a copy runs the same as the original.
+The MCP launcher starts the MCP router, which compiles nothing: it starts a worker per JDK the checkouts record, the recorded JDK's `java` with the checkout's `lathe-mcp.args`, and sends each tool call to the worker of its checkout.
 Argfiles are written in `native.encoding`, the charset the Java launcher reads them in.
 They are plain files, not symlinks, so `.lathe/` works where links can't be created (Windows without admin rights).
 Every sync rewrites them when their content changes.
 The scripts pick the JVM as `$LATHE_JAVA_HOME`, else the content of `.lathe/java-home`, else `java` on `PATH`,
 then add `@.lathe/jvm.args` when present and `$LATHE_JVM_OPTS`, before the argfile.
+The MCP launcher adds neither: the router compiles nothing, and starts each worker with them, so an option that claims a port or a file is claimed once.
 `java-home` and `jvm.args` are read from the nearest `.lathe/` in the working directory or above it, the one the
 server walks up to as well, so a launcher started in a module directory still uses the root's.
 

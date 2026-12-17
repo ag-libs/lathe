@@ -72,7 +72,12 @@ final class EngineRegistry {
   }
 
   // Each engine closes on its own, so one that fails leaves no other's compile temp dirs behind.
+  // Once: the end of input and a shutdown hook may both close the session.
   synchronized void close() {
+    if (closed) {
+      return;
+    }
+
     closed = true;
     for (final CheckoutEngine opened : engines.values()) {
       closeEngine(opened);

@@ -16,7 +16,8 @@ import org.junit.jupiter.api.io.TempDir;
 class ServerInstallerTest {
 
   // The server is a named module and grants nothing itself; only the classpath MCP server exports
-  // javac internals to the unnamed module. Each ends with its entry point, after the jar path.
+  // javac internals to the unnamed module, and the MCP router, which compiles nothing, needs none.
+  // Each ends with its entry point, after the jar path.
   @Test
   void serverAndMcpArgs_joinJarsWithThePathSeparator_endWithTheEntryPoint() {
     final List<Path> jars = List.of(Path.of("/m2/a.jar"), Path.of("/m2 dir/b.jar"));
@@ -38,6 +39,14 @@ class ServerInstallerTest {
             "jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED",
             "-Dsun.misc.unsafe.memory.access=allow")
         .endsWith("-cp", joined, "io.github.aglibs.lathe.mcp.LatheMcpServer");
+    assertThat(ServerInstaller.mcpRouterArgs(jars))
+        .containsExactly(
+            "--add-modules",
+            "java.net.http",
+            "-Dsun.misc.unsafe.memory.access=allow",
+            "-cp",
+            joined,
+            "io.github.aglibs.lathe.mcp.LatheMcpRouter");
   }
 
   @Test

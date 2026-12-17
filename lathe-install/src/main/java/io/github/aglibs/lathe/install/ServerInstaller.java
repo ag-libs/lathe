@@ -100,14 +100,19 @@ public final class ServerInstaller {
           versionDir.resolve(LatheLayout.MCP_ARGS_FILE),
           mcpArgs(mcpJars),
           JavaArgfile.NATIVE_CHARSET);
+      JavaArgfile.write(
+          versionDir,
+          versionDir.resolve(LatheLayout.MCP_ROUTER_ARGS_FILE),
+          mcpRouterArgs(mcpJars),
+          JavaArgfile.NATIVE_CHARSET);
       writeLauncher(
           versionDir,
           LatheLayout.LAUNCHER_SCRIPT,
-          new LauncherScript(version, LatheLayout.SERVER_ARGS_FILE).render());
+          new LauncherScript(version, LatheLayout.SERVER_ARGS_FILE, true).render());
       writeLauncher(
           versionDir,
           LatheLayout.MCP_LAUNCHER_SCRIPT,
-          new LauncherScript(version, LatheLayout.MCP_ARGS_FILE).render());
+          new LauncherScript(version, LatheLayout.MCP_ROUTER_ARGS_FILE, false).render());
     } catch (final IOException e) {
       throw new SyncException("Lathe sync failed to install server files", e);
     }
@@ -189,6 +194,16 @@ public final class ServerInstaller {
             javacAccess("--add-exports", JAVAC_EXPORT_PACKAGES),
             javacAccess("--add-opens", JAVAC_OPEN_PACKAGES),
             List.of("-cp", pathList(jars), "io.github.aglibs.lathe.mcp.LatheMcpServer"))
+        .flatMap(List::stream)
+        .toList();
+  }
+
+  // The router compiles nothing, so it needs no javac internals; its classpath is the MCP server's,
+  // whose tool list it offers.
+  static List<String> mcpRouterArgs(final List<Path> jars) {
+    return Stream.of(
+            COMMON_JVM_ARGS,
+            List.of("-cp", pathList(jars), "io.github.aglibs.lathe.mcp.LatheMcpRouter"))
         .flatMap(List::stream)
         .toList();
   }

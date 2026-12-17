@@ -12,15 +12,24 @@ import io.github.aglibs.validcheck.ValidCheck;
 // LATHE_JAVA_HOME, else the build JDK in .lathe/java-home, else PATH java. stdout is the LSP
 // channel, so the guard sends JVM startup errors and -Xlog output to stderr, and both streams are
 // UTF-8. The guard comes first, so the workspace's own options win: .lathe/jvm.args, then
-// LATHE_JVM_OPTS. The argfile comes last; it ends with the entry point.
-public record LauncherScript(String version, String argfile) {
+// LATHE_JVM_OPTS. The argfile comes last; it ends with the entry point. Without workspaceOptions
+// (the MCP router's) neither is passed: the router compiles nothing, and passes them to the
+// workers it starts, so an option that claims a port or a file is claimed once.
+public record LauncherScript(String version, String argfile, boolean workspaceOptions) {
 
   // The variable that runs the server on another JDK than the build's.
-  static final String JAVA_HOME_ENV = "LATHE_JAVA_HOME";
+  static final String JAVA_HOME_ENV = LatheFlags.JAVA_HOME_ENV;
+
+  // The cmd launcher's lines that read the workspace's .lathe/jvm.args into jvm_args.
+  private static final String CMD_JVM_ARGS =
+      """
+      set "jvm_args="
+      if defined lathe_dir if exist "%%lathe_dir%%\\%s" set jvm_args=@"%%lathe_dir%%\\%s"
+      """
+          .formatted(LatheLayout.JVM_ARGS_FILE, LatheLayout.JVM_ARGS_FILE);
 
   private static final String STDOUT_GUARD =
-      "-XX:+DisplayVMOutputToStderr -Xlog:disable -Xlog:all=warning:stderr %s"
-          .formatted(String.join(" ", LatheFlags.UTF8_OUTPUT_JVM_ARGS));
+      String.join(" ", LatheFlags.SERVER_STDOUT_GUARD_JVM_ARGS);
 
   public LauncherScript {
     ValidCheck.check().notBlank(version, "version").notBlank(argfile, "argfile").validate();
@@ -59,11 +68,7 @@ public record LauncherScript(String version, String argfile) {
           fi
         fi
         argfile="$(dirname "$0")/%s"
-        if [ -n "$lathe_dir" ] && [ -r "$lathe_dir/%s" ]; then
-          set -- "@$lathe_dir/%s" ${LATHE_JVM_OPTS:-} "@$argfile" "$@"
-        else
-          set -- ${LATHE_JVM_OPTS:-} "@$argfile" "$@"
-        fi
+        %s
         exec "$java_bin" %s "$@"
         """
         .formatted(
@@ -74,9 +79,22 @@ public record LauncherScript(String version, String argfile) {
             LatheLayout.JAVA_HOME_FILE,
             LatheLayout.JAVA_HOME_FILE,
             argfile,
-            LatheLayout.JVM_ARGS_FILE,
-            LatheLayout.JVM_ARGS_FILE,
+            posixArguments(),
             STDOUT_GUARD);
+  }
+
+  private String posixArguments() {
+    if (!workspaceOptions) {
+      return "set -- \"@$argfile\" \"$@\"";
+    }
+
+    return """
+        if [ -n "$lathe_dir" ] && [ -r "$lathe_dir/%s" ]; then
+          set -- "@$lathe_dir/%s" ${LATHE_JVM_OPTS:-} "@$argfile" "$@"
+        else
+          set -- ${LATHE_JVM_OPTS:-} "@$argfile" "$@"
+        fi"""
+        .formatted(LatheLayout.JVM_ARGS_FILE, LatheLayout.JVM_ARGS_FILE);
   }
 
   // chcp 65001 first, so a non-ASCII path in the script reads right on any console code page.
@@ -108,9 +126,7 @@ public record LauncherScript(String version, String argfile) {
         :nojava
         echo lathe: no bin\\java.exe under "%%jhome%%"; using PATH java 1>&2
         :args
-        set "jvm_args="
-        if defined lathe_dir if exist "%%lathe_dir%%\\%s" set jvm_args=@"%%lathe_dir%%\\%s"
-        "%%java_bin%%" %s %%jvm_args%% %%LATHE_JVM_OPTS%% @"%%~dp0%s" %%*
+        %s"%%java_bin%%" %s%s @"%%~dp0%s" %%*
         exit /b %%ERRORLEVEL%%
         :up
         set "up=%%~f1"
@@ -123,9 +139,9 @@ public record LauncherScript(String version, String argfile) {
             JAVA_HOME_ENV,
             LatheLayout.JAVA_HOME_FILE,
             LatheLayout.JAVA_HOME_FILE,
-            LatheLayout.JVM_ARGS_FILE,
-            LatheLayout.JVM_ARGS_FILE,
+            workspaceOptions ? CMD_JVM_ARGS : "",
             STDOUT_GUARD,
+            workspaceOptions ? " %jvm_args% %LATHE_JVM_OPTS%" : "",
             argfile)
         .replace("\n", "\r\n");
   }

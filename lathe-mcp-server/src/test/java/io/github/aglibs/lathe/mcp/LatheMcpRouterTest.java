@@ -1,0 +1,340 @@
+package io.github.aglibs.lathe.mcp;
+
+import static io.github.aglibs.lathe.mcp.McpFixtures.text;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.github.aglibs.lathe.core.LatheFlags;
+import io.github.aglibs.lathe.core.LatheLayout;
+import io.github.aglibs.lathe.core.Platform;
+import io.github.aglibs.lathe.mcp.LatheMcpRouter.WorkerStart;
+import io.modelcontextprotocol.json.McpJsonDefaults;
+import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification;
+import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
+import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+// The router against fake workers (FakeWorker on the test JDK): a checkout's recorded java-home
+// names a fake JDK, a folder with a bin/java, so two checkouts can record two JDKs on a test JDK.
+@Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+class LatheMcpRouterTest {
+
+  private static final Pattern PID = Pattern.compile("pid=(\\d+)");
+
+  @TempDir private Path tmp;
+  private LatheMcpRouter router;
+
+  @AfterEach
+  void close() {
+    if (router != null) {
+      router.close();
+    }
+  }
+
+  @Test
+  void tools_noWorkerYet_everyToolOfThisVersion() {
+    router = router(tmp, Map.of());
+
+    assertThat(router.tools())
+        .extracting(spec -> spec.tool().name())
+        .containsExactlyElementsOf(
+            LatheMcpTools.all(paths -> List.of(), McpJsonDefaults.getMapper()).stream()
+                .map(spec -> spec.tool().name())
+                .toList());
+  }
+
+  @Test
+  void startInstructions_startInACheckout_theWorkersInstructions() throws IOException {
+    final Path checkout = checkout("repo", jdk("jdk-a"));
+    router = router(checkout, Map.of());
+
+    assertThat(router.startInstructions()).isEqualTo("fake worker on %s".formatted(jdk("jdk-a")));
+  }
+
+  // The session has a workspace: each call says why it is not answered, until a worker starts.
+  @Test
+  void startInstructions_workerDoesNotStart_thisVersionsInstructions() throws IOException {
+    final Path checkout = checkout("repo", tmp.resolve("jdk-removed"));
+    router = router(checkout, Map.of());
+
+    assertThat(router.startInstructions()).isEqualTo(LatheMcpServer.INSTRUCTIONS);
+  }
+
+  @Test
+  void startInstructions_noCheckout_theReasonAfterTheProlog() throws IOException {
+    final Path bare = Files.createDirectories(tmp.resolve("bare"));
+    router = router(bare, Map.of());
+
+    assertThat(router.startInstructions())
+        .startsWith("Lathe has no workspace for this session yet")
+        .contains(bare.toString(), LatheLayout.LATHE_DIR);
+  }
+
+  // A main checkout and its worktrees, as a session serves them now: one JVM.
+  @Test
+  void call_twoCheckoutsOnOneJdk_oneWorker() throws IOException {
+    final Path main = checkout("repo", jdk("jdk-a"));
+    final Path feature = checkout("repo-feature", jdk("jdk-a"));
+    router = router(main, Map.of());
+
+    final String inMain = call(source(main));
+    final String inFeature = call(source(feature));
+
+    assertThat(pid(inFeature)).isEqualTo(pid(inMain));
+    assertThat(inFeature).contains("jdk=%s".formatted(jdk("jdk-a")));
+  }
+
+  @Test
+  void call_checkoutsOnTwoJdks_aWorkerOnEach() throws IOException {
+    final Path lathe = checkout("lathe", jdk("jdk-a"));
+    final Path other = checkout("other", jdk("jdk-b"));
+    router = router(lathe, Map.of());
+
+    final String inLathe = call(source(lathe));
+    final String inOther = call(source(other));
+
+    assertThat(inLathe).contains("jdk=%s".formatted(jdk("jdk-a")), "dir=%s".formatted(lathe));
+    assertThat(inOther).contains("jdk=%s".formatted(jdk("jdk-b")), "dir=%s".formatted(other));
+    assertThat(pid(inOther)).isNotEqualTo(pid(inLathe));
+    assertThat(pid(call(source(lathe)))).isEqualTo(pid(inLathe));
+  }
+
+  // A call naming no file goes where the last call went, as a session's does.
+  @Test
+  void call_noFile_theLastCallsWorker() throws IOException {
+    final Path lathe = checkout("lathe", jdk("jdk-a"));
+    final Path other = checkout("other", jdk("jdk-b"));
+    router = router(lathe, Map.of());
+
+    call(source(other));
+
+    assertThat(call(null)).contains("jdk=%s".formatted(jdk("jdk-b")));
+  }
+
+  // A worktree not yet synced is served on its main checkout's JDK, by a worker started there,
+  // which seeds the worktree.
+  @Test
+  void call_linkedWorktreeWithoutLathe_theMainCheckoutsWorker() throws IOException {
+    final Path main = checkout("repo", jdk("jdk-a"));
+    final Path worktree = worktree(main, "wt");
+    router = router(worktree, Map.of());
+
+    assertThat(call(source(worktree)))
+        .contains("jdk=%s".formatted(jdk("jdk-a")), "dir=%s".formatted(main));
+  }
+
+  @Test
+  void call_javaHomeOverride_everyCheckoutOnIt() throws IOException {
+    final Path lathe = checkout("lathe", jdk("jdk-a"));
+    final Path other = checkout("other", jdk("jdk-b"));
+    router = router(lathe, Map.of(LatheFlags.JAVA_HOME_ENV, jdk("jdk-c").toString()));
+
+    assertThat(pid(call(source(other)))).isEqualTo(pid(call(source(lathe))));
+    assertThat(call(source(other))).contains("jdk=%s".formatted(jdk("jdk-c")));
+  }
+
+  // A JDK update changes the folder the checkout recorded.
+  @Test
+  void call_recordedJdkNotInstalled_answersWithTheStep() throws IOException {
+    final Path checkout = checkout("repo", tmp.resolve("jdk-removed"));
+    router = router(tmp, Map.of());
+
+    final CallToolResult result = callResult(source(checkout));
+
+    assertThat(result.isError()).isTrue();
+    assertThat(text(result))
+        .contains("jdk-removed", "not installed", "Sync", LatheFlags.JAVA_HOME_ENV);
+  }
+
+  @Test
+  void call_filesOnTwoJdks_refused() throws IOException {
+    final Path lathe = checkout("lathe", jdk("jdk-a"));
+    final Path other = checkout("other", jdk("jdk-b"));
+    router = router(lathe, Map.of());
+
+    final CallToolResult result =
+        forward(
+            "verify_change",
+            Map.of("files", List.of(source(lathe).toString(), source(other).toString())));
+
+    assertThat(result.isError()).isTrue();
+    assertThat(text(result)).contains("2 JDKs", "call once for each checkout");
+  }
+
+  // An error the worker answers with is the call's answer; the worker keeps serving.
+  @Test
+  void call_toolTheWorkerLacks_errorAndTheWorkerKept() throws IOException {
+    final Path checkout = checkout("repo", jdk("jdk-a"));
+    router = router(checkout, Map.of());
+    final long worker = pid(call(source(checkout)));
+
+    final CallToolResult lacked =
+        forward(FakeWorker.LACKED_TOOL, Map.of("file", source(checkout).toString()));
+
+    assertThat(lacked.isError()).isTrue();
+    assertThat(text(lacked)).contains("Unknown tool").doesNotContain("stopped");
+    assertThat(pid(call(source(checkout)))).isEqualTo(worker);
+  }
+
+  // A worker that dies is replaced: the call that finds it gone says so, and the next starts a new
+  // one.
+  @Test
+  void call_workerKilled_theNextCallStartsANewOne() throws IOException {
+    final Path checkout = checkout("repo", jdk("jdk-a"));
+    router = router(checkout, Map.of());
+    final long first = pid(call(source(checkout)));
+
+    final ProcessHandle worker = ProcessHandle.of(first).orElseThrow();
+    worker.destroyForcibly();
+    worker.onExit().join();
+    final CallToolResult failed = callResult(source(checkout));
+
+    assertThat(failed.isError()).isTrue();
+    assertThat(text(failed)).contains("stopped", "the next call starts a new one");
+    assertThat(pid(call(source(checkout)))).isNotEqualTo(first);
+  }
+
+  @Test
+  void close_workersRunning_endsThem() throws IOException {
+    final Path lathe = checkout("lathe", jdk("jdk-a"));
+    final Path other = checkout("other", jdk("jdk-b"));
+    router = router(lathe, Map.of());
+    final List<ProcessHandle> workers =
+        List.of(
+            ProcessHandle.of(pid(call(source(lathe)))).orElseThrow(),
+            ProcessHandle.of(pid(call(source(other)))).orElseThrow());
+
+    router.close();
+
+    workers.forEach(worker -> worker.onExit().join());
+    assertThat(workers).noneMatch(ProcessHandle::isAlive);
+  }
+
+  // The launcher's order: its fixed options, the workspace's .lathe/jvm.args, LATHE_JVM_OPTS, then
+  // the argfile that ends with the entry point.
+  @Test
+  void workerCommand_jvmArgsAndOptions_inTheLaunchersOrder() throws IOException {
+    final Path checkout = checkout("repo", jdk("jdk-a"));
+    final Path lathe = checkout.resolve(LatheLayout.LATHE_DIR);
+    Files.writeString(lathe.resolve(LatheLayout.JVM_ARGS_FILE), "-Xmx1g");
+
+    final List<String> command =
+        LatheMcpRouter.workerCommand(
+            new WorkerStart(checkout, jdk("jdk-a")),
+            Map.of(LatheFlags.JVM_OPTS_ENV, " -Da=1  -Db=2 "));
+
+    assertThat(command.get(0)).isEqualTo(javaBinary(jdk("jdk-a")).toString());
+    assertThat(command.subList(1, 1 + LatheFlags.SERVER_STDOUT_GUARD_JVM_ARGS.size()))
+        .isEqualTo(LatheFlags.SERVER_STDOUT_GUARD_JVM_ARGS);
+    assertThat(command)
+        .endsWith(
+            "@%s".formatted(lathe.resolve(LatheLayout.JVM_ARGS_FILE)),
+            "-Da=1",
+            "-Db=2",
+            "@%s".formatted(lathe.resolve(LatheLayout.MCP_ARGS_FILE)));
+  }
+
+  @Test
+  void workerCommand_noJvmArgsNoOptions_onlyTheArgfile() throws IOException {
+    final Path checkout = checkout("repo", jdk("jdk-a"));
+
+    final List<String> command =
+        LatheMcpRouter.workerCommand(new WorkerStart(checkout, jdk("jdk-a")), Map.of());
+
+    assertThat(command)
+        .hasSize(2 + LatheFlags.SERVER_STDOUT_GUARD_JVM_ARGS.size())
+        .endsWith(
+            "@%s"
+                .formatted(
+                    checkout.resolve(LatheLayout.LATHE_DIR).resolve(LatheLayout.MCP_ARGS_FILE)));
+  }
+
+  private LatheMcpRouter router(final Path startDir, final Map<String, String> env) {
+    return new LatheMcpRouter(
+        startDir, env, LatheMcpRouterTest::fakeWorker, McpJsonDefaults.getMapper());
+  }
+
+  // FakeWorker on the test JDK, told the JDK its checkout records.
+  private static List<String> fakeWorker(final WorkerStart start, final Map<String, String> env) {
+    return List.of(
+        javaBinary(Path.of(System.getProperty(LatheLayout.JAVA_HOME_PROPERTY))).toString(),
+        "-cp",
+        System.getProperty("java.class.path"),
+        FakeWorker.class.getName(),
+        start.javaHome().toString());
+  }
+
+  private String call(final Path file) {
+    final CallToolResult result = callResult(file);
+    assertThat(result.isError()).as(text(result)).isNotEqualTo(Boolean.TRUE);
+    return text(result);
+  }
+
+  private CallToolResult callResult(final Path file) {
+    return forward("outline", file == null ? Map.of() : Map.of("file", file.toString()));
+  }
+
+  private CallToolResult forward(final String tool, final Map<String, Object> arguments) {
+    final SyncToolSpecification spec =
+        router.tools().stream()
+            .filter(candidate -> candidate.tool().name().equals(tool))
+            .findFirst()
+            .orElseThrow();
+    return spec.callHandler()
+        .apply(null, CallToolRequest.builder(tool).arguments(arguments).build());
+  }
+
+  // A JDK folder under tmp with a bin/java, real path, as the router keys it.
+  private Path jdk(final String name) throws IOException {
+    final Path home = Files.createDirectories(tmp.resolve(name).resolve(LatheLayout.BIN_DIR));
+    final Path java = javaBinary(home.getParent());
+    if (Files.notExists(java)) {
+      Files.createFile(java);
+    }
+
+    return home.getParent().toRealPath();
+  }
+
+  // A clone's directory under tmp, with a .lathe/ that records javaHome and holds an MCP argfile.
+  private Path checkout(final String name, final Path javaHome) throws IOException {
+    final Path dir = Files.createDirectories(tmp.resolve(name));
+    Files.createDirectories(dir.resolve(LatheLayout.GIT_DIR));
+    final Path lathe = Files.createDirectories(dir.resolve(LatheLayout.LATHE_DIR));
+    Files.writeString(lathe.resolve(LatheLayout.JAVA_HOME_FILE), javaHome.toString());
+    Files.writeString(lathe.resolve(LatheLayout.MCP_ARGS_FILE), "");
+    return dir.toRealPath();
+  }
+
+  // A linked worktree of main at name below it, as git worktree add writes one.
+  private static Path worktree(final Path main, final String name) throws IOException {
+    final Path dir = Files.createDirectories(main.resolve(name));
+    final Path gitDir =
+        Files.createDirectories(main.resolve(LatheLayout.GIT_DIR).resolve("worktrees/x"));
+    Files.writeString(gitDir.resolve("commondir"), "../..");
+    Files.writeString(dir.resolve(LatheLayout.GIT_DIR), "gitdir: %s%n".formatted(gitDir));
+    return dir;
+  }
+
+  private static Path source(final Path checkout) {
+    return checkout.resolve("app/src/main/java/com/example/App.java");
+  }
+
+  private static Path javaBinary(final Path javaHome) {
+    return javaHome.resolve(LatheLayout.BIN_DIR).resolve(Platform.WINDOWS ? "java.exe" : "java");
+  }
+
+  private static long pid(final String answer) {
+    final Matcher matcher = PID.matcher(answer);
+    assertThat(matcher.find()).as(answer).isTrue();
+    return Long.parseLong(matcher.group(1));
+  }
+}
