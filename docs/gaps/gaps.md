@@ -2146,3 +2146,132 @@ Found by the exploratory round on Helidon and spring-petclinic (2026-11-29, `0.1
 ### Regression targets
 
 None yet.
+
+---
+
+## MC-119 — One MCP session compiles every checkout on the JDK it started on
+
+**Status: accepted** (2026-12-17: a router in front of one worker per recorded JDK; replaces the per-checkout refusal first filed here)
+
+**Kind: bug**
+
+**Value: high — Size: L**
+
+**Affects: every MCP tool called about a checkout whose `.lathe/java-home` names another JDK than the one the session started on; a session started where no launcher is registered; a recorded JDK that changes while Lathe runs.**
+
+Found by the 2026-12-16 exploratory trial on real commits (Lathe 0.4.1).
+
+### Observed behaviour
+
+Each project's `lathe-mcp-launcher.sh` (`.cmd` on Windows) starts Lathe on the JDK its `.lathe/java-home` records.
+Since [MC-87](gaps-archive.md#mc-87--one-mcp-server-answers-for-one-worktree-only--done) one session also serves every other checkout it is asked about, in its own JVM, whatever JDK that checkout records.
+A session started in the Lathe checkout (JDK 27) was asked about a Dropwizard worktree (JDK 25): the first compile after an edit loaded Dropwizard's Error Prone 2.42.0, which reads a javac field JDK 27 no longer has, and the server exited (`NoSuchFieldError: JCCompilationUnit ... endPositions`, see [MC-121](#mc-121--a-processors-or-plugins-linkage-error-exits-the-server)).
+Without such a plugin the answers are still compiled against the wrong JDK, with no word that they are.
+
+Two more cases come from the same start-once design:
+
+- The launcher reads `java-home` once: after a sync records another JDK, the running server goes on compiling on the old one.
+- The user registers a launcher per project, and a sibling worktree has no `.lathe/` until its first sync, so its launcher finds no `java-home` and starts on the `java` on the PATH.
+
+### Fix direction
+
+A router is the one MCP server Claude Code starts; it compiles nothing, and each checkout is compiled by a worker on the JDK the checkout records.
+
+- **Entry.** `LatheMcpServer.main` is the router unless it gets `--worker`, so every registration in use (a project's `.lathe/lathe-mcp-launcher`, the shared `~/.cache/lathe/latest/` one, an `.mcp.json`) starts the router from the release that ships it.
+  A worker is today's server for the checkouts it is given; a server of 0.4.1 or older ignores `--worker` and serves the same way, so a checkout pinned to it needs no special case.
+- **Tools and instructions.** The router offers its own version's tool list and instructions at once and starts no worker before the first call.
+  A worker pinned to an older Lathe that lacks a tool or an argument answers with its own error.
+- **Workers keyed by `java-home`.** For each call the router resolves the checkout as the worker does (the nearest `.lathe/`; for a linked worktree without one, its main checkout, through the same `LatheWorkspace` code) and reads its recorded `java-home` (`LATHE_JAVA_HOME` wins when set).
+  Checkouts that record the same JDK directory share one worker, with [MC-87](gaps-archive.md#mc-87--one-mcp-server-answers-for-one-worktree-only--done)'s routing and seeding inside it, so a main checkout and its worktrees keep one JVM.
+  A checkout on another JDK gets its own worker, so no JVM compiles a checkout on a JDK it does not record.
+- **Starting a worker.** The router runs `bin/java` of that JDK itself, with the first such checkout's `.lathe/jvm.args` and `.lathe/lathe-mcp.args` (the Lathe version that checkout pins) and `--worker`, in that checkout's directory, as the launcher would.
+  No shell is involved on any OS: no `cmd.exe` quoting on Windows, and the worker is the router's own child.
+  The launcher's fixed JVM options move to `lathe-core`, so the launcher and the router share them.
+- **Cleanup.** When Claude Code closes the router's input, the router closes each worker's input; a worker closes its engines, deleting its compile temp folders, and exits, as the server does today.
+  A router that is killed leaves no worker: a worker's input is the router's pipe, so it sees its end and exits the same way.
+  A worker that exits is started again at the next call, whose answer says why the last one stopped, so a crash in a project's processor no longer ends the session.
+  When a checkout's recorded `java-home` changes, its calls move to the worker for the new JDK.
+- **A checkout that cannot get a worker** gets an answer naming the cause and the step: its recorded JDK is no longer installed (often after a JDK update, which changes its folder), or the Lathe version it pins is no longer in the cache; sync it again, or set `LATHE_JAVA_HOME`.
+
+Three PRs: the router with workers keyed by `java-home` (entry, tools, starting, forwarding, cleanup); recovery (a worker that exits, a changed `java-home`, a checkout that cannot get a worker); the agent guide (registration, and a table of situations: a session in a checkout, a nested or sibling worktree, another repository on another JDK, `LATHE_JAVA_HOME`, a JDK updated under a checkout).
+
+### Registering the router once
+
+The shared launcher (`~/.cache/lathe/latest/`, the newest installed version) is the one registration that serves every case, sibling worktrees included: a project's own `.lathe/` launcher, registered by a relative path, does not exist in a sibling worktree before its first sync.
+Where it does not work:
+
+- **A session outside any Lathe checkout** (another language, a clone not yet built): the router starts on `JAVA_HOME` or the `java` on the PATH and answers that there is no workspace; with no Java 17 or newer there, Claude Code shows a failed server.
+  Each such session also runs one small JVM; a user who minds registers per project instead.
+- **Before the first sync with a release that has the router**, `latest` is an older server, which runs as today.
+- **An emptied cache** (`~/.cache/lathe` deleted) breaks every launcher until the next sync installs the server again, as today.
+- **Each project's JVM options** (`.lathe/jvm.args`) apply to the router started in it; they size what a worker might use, and the router uses little of it.
+
+### Not covered
+
+- One worker per checkout, without [MC-87](gaps-archive.md#mc-87--one-mcp-server-answers-for-one-worktree-only--done)'s sharing, would be simpler, but a main checkout and its worktrees would each pay a JVM; not measured.
+- A worker that sits idle is not stopped; checkouts that share a JDK share a worker, so a session holds one worker per JDK it touched.
+- Claude Code does not restart a stdio server that exits in an interactive session; the router stays up because it compiles nothing.
+
+### Regression targets
+
+None yet.
+In `lathe-mcp-server`, the router against fake workers (a test class run on the test JDK's own `java`; a test switch keys two checkouts as two `java-home`s, since CI has one JDK a row): the tool list and instructions without a worker; one worker for a checkout and its worktrees; two keys, two workers; a call forwarded and answered, an error passed through; closing the router, or killing it, ends its workers; a worker that exits restarted with the reason; a changed `java-home` moves the checkout; a missing JDK or pinned version answered with the step.
+The invoker fixtures' `McpSession` starts the real launcher, so router and worker run end to end there.
+One manual check with two real JDKs (the Lathe checkout on 27, Dropwizard on 25) in one session.
+
+---
+
+## MC-120 — A project without `.lathe/` gives an agent no next step
+
+**Status: deferred** (2026-12-16: feature freeze; follows the router of [MC-119](#mc-119--one-mcp-session-compiles-every-checkout-on-the-jdk-it-started-on))
+
+**Kind: feature**
+
+**Affects: a session started in a Java project that has never been built with Lathe.**
+
+Found while designing [MC-119](#mc-119--one-mcp-session-compiles-every-checkout-on-the-jdk-it-started-on).
+
+### Observed behaviour
+
+With no `.lathe/` there is no launcher, so an MCP server registered for every project has nothing to start, and the agent sees a failed server or no tools, not a reason.
+
+### Fix direction
+
+The router of [MC-119](#mc-119--one-mcp-session-compiles-every-checkout-on-the-jdk-it-started-on), for a call about a project without `.lathe/`, answers with the next step instead of starting a worker: build once with Lathe (the command for the project's build tool).
+
+### Regression targets
+
+None yet.
+
+---
+
+## MC-121 — A processor's or plugin's linkage error exits the server
+
+**Status: accepted** (2026-12-16)
+
+**Kind: bug**
+
+**Value: high — Size: S**
+
+**Affects: every compile that runs a project's annotation processor or javac plugin (Error Prone, Lombok, code generators).**
+
+Found by the 2026-12-16 exploratory trial on real commits (Lathe 0.4.1), twice.
+
+### Observed behaviour
+
+`JavaSourceCompiler.fatalErrorCause` treats any `Error` in a compile's cause chain as fatal, except javac's own assertions, and `CompilationWorker` then ends the process (`FATAL_EXIT_STATUS`).
+A `LinkageError` thrown by the project's own code that javac loads is not a fault of Lathe's JVM, yet it ends the server, and with it every checkout the session serves (after [MC-119](#mc-119--one-mcp-session-compiles-every-checkout-on-the-jdk-it-started-on), every checkout its worker serves):
+
+- Helidon: the write pass recompiled `codegen/class-model` in a worktree seeded from a main checkout at another commit; Helidon's processor read mismatched classes (`NoSuchFieldError: ClassBase$Builder ... sealed`).
+- Dropwizard: Error Prone 2.42.0 on a JDK it does not support (`NoSuchFieldError: JCCompilationUnit ... endPositions`, see [MC-119](#mc-119--one-mcp-session-compiles-every-checkout-on-the-jdk-it-started-on)).
+
+### Fix direction
+
+A `LinkageError` whose stack shows a processor's or plugin's frame (not Lathe's or javac's) fails that compile: the module's answers say which processor or plugin failed and why, and the server keeps running.
+A javac plugin only adds diagnostics the build reports anyway, so the compile may be retried without it; a processor that generates code may not be dropped.
+Errors from Lathe's own code or the JVM (`OutOfMemoryError`, a `LinkageError` in Lathe) stay fatal.
+
+### Regression targets
+
+None yet.
+Beside the fatal-error tests in `SourceAnalysisSessionTest`, with a test processor that throws `NoSuchFieldError`: the compile fails with the processor named and no exit; an `OutOfMemoryError` still ends the process.
