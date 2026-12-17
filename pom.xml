@@ -85,7 +85,7 @@
          JDK 17 to 27. -->
     <lombok.version>1.18.48</lombok.version>
     <compiler.version>3.16.0</compiler.version>
-    <git-commit-id.version>10.0.2</git-commit-id.version>
+    <git-commit-id.version>10.1.0</git-commit-id.version>
     <!-- 3.5.5 regresses the forked-VM exit handshake (ThreadedStreamConsumer.Pumper hang,
          "VM terminated without properly saying goodbye", Tests run: 0) when the build runs
          under a directly-launched mvn process (not the mvnd daemon); see
@@ -106,7 +106,7 @@
     <maven-shade-plugin.version>3.6.2</maven-shade-plugin.version>
     <validcheck.version>0.11.0</validcheck.version>
     <java-debug.version>0.53.1</java-debug.version>
-    <mcp-sdk.version>2.2.0</mcp-sdk.version>
+    <mcp-sdk.version>2.2.1</mcp-sdk.version>
     <exec-maven-plugin.version>3.8.0</exec-maven-plugin.version>
     <maven-invoker-plugin.version>3.10.1</maven-invoker-plugin.version>
 
