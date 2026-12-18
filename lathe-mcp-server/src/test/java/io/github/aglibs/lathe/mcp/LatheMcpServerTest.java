@@ -220,8 +220,13 @@ class LatheMcpServerTest {
           .as("the worker's diagnostics answer")
           .contains("\"result\"")
           .doesNotContain("\"isError\":true");
-      final List<ProcessHandle> workers = router.toHandle().children().toList();
-      assertThat(workers).as("the worker").hasSize(1);
+      // Windows may give a console program a console host, a child that is no worker.
+      final List<ProcessHandle> children = router.children().toList();
+      final List<ProcessHandle> workers =
+          children.stream().filter(LatheMcpServerTest::runsJava).toList();
+      assertThat(workers)
+          .as("the worker, of %s", children.stream().map(ProcessHandle::info).toList())
+          .hasSize(1);
 
       stdin.close();
 
@@ -234,6 +239,15 @@ class LatheMcpServerTest {
       router.descendants().forEach(ProcessHandle::destroyForcibly);
       router.destroyForcibly().waitFor();
     }
+  }
+
+  private static boolean runsJava(final ProcessHandle process) {
+    return process
+        .info()
+        .command()
+        .map(command -> Path.of(command).getFileName().toString())
+        .filter(name -> name.equals("java") || name.equals("java.exe"))
+        .isPresent();
   }
 
   // One module, app, with one source in src/, as a sync writes its params; returns the source.
