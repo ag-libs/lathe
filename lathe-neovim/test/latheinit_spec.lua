@@ -354,7 +354,7 @@ spec.check("a finished fetch is renamed into place", vim.uv.fs_stat(boot .. "/li
 spec.check(
   "then the first build, Lathe on the ext class path",
   table.concat(last_cmd(), " "),
-  ("/opt/bin/mvn -B -Dmaven.ext.class.path=%s/lib/lathe-core-9.9.9.jar:%s/lib/lathe-maven-extension-9.9.9.jar -Dlathe.capture.only=true -DfailIfNoTests=false -Dmaven.compiler.failOnError=false clean test"):format(
+  ("/opt/bin/mvn -B -Dmaven.ext.class.path=%s/lib/lathe-core-9.9.9.jar:%s/lib/lathe-maven-extension-9.9.9.jar -Dmaven.compiler.failOnError=false clean process-test-classes"):format(
     boot,
     boot
   )
@@ -571,7 +571,7 @@ spec.check(
   table.concat(last_cmd(), " "),
   "/opt/bin/gradle --init-script "
     .. boot
-    .. "/lathe.init.gradle.kts -Plathe.capture.only=true --continue latheSync"
+    .. "/lathe.init.gradle.kts --continue latheSync"
 )
 local init_script = table.concat(vim.fn.readfile(boot .. "/lathe.init.gradle.kts"), "\n")
 spec.check(
@@ -623,7 +623,7 @@ spec.check(
 spec.check(
   "a registered Maven build runs the same first build, without the activation",
   table.concat(last_cmd(), " "),
-  "/opt/bin/mvn -B -Dlathe.capture.only=true -DfailIfNoTests=false -Dmaven.compiler.failOnError=false clean test"
+  "/opt/bin/mvn -B -Dmaven.compiler.failOnError=false clean process-test-classes"
 )
 executable(work .. "/team/.lathe/lathe-launcher.sh")
 write(work .. "/team/.lathe/workspace.json", '{"serverVersion": "9.9.9"}')
@@ -649,7 +649,7 @@ spec.check(
   table.concat(last_cmd(), " "),
   "/opt/bin/gradle --init-script "
     .. keep_errors
-    .. " -Plathe.capture.only=true --continue latheSync"
+    .. " --continue latheSync"
 )
 local keep_errors_text = table.concat(vim.fn.readfile(keep_errors), "\n")
 spec.check(

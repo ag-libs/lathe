@@ -25,7 +25,8 @@ Your usual builds then keep that workspace current, and Lathe writes a `.gitigno
 You can instead try Lathe without changing the build: on Maven, run `mvn -N io.github.ag-libs:lathe-maven-plugin:personal` and then the first build it prints ([details](docs/guide/maven.md#set-up-without-changing-the-project)); on Gradle, pass a [personal init script](docs/guide/gradle.md#setup); in Neovim, open a Java file and run `:LatheInit`, which does either for you.
 It sets up only the checkout you run it in, and only its sync script (`.lathe/lathe-sync.sh`, or `:LatheSync` in Neovim) refreshes it; a plain `mvn` or `gradle` run does not.
 
-The first build compiles every module and records how your tests launch without running them, so the editor can run and debug them later.
+The first build compiles every module, tests included, and runs no tests.
+Before you first run a test from the editor or an agent, [record how the tests start](docs/guide/test-capture.md#capture-without-running-tests).
 
 <details>
 <summary>Maven</summary>
@@ -45,12 +46,11 @@ If the file already exists, add the `<extension>` entry inside its existing `<ex
 ```
 
 ```sh
-mvn clean test -Dlathe.capture.only=true
+mvn clean process-test-classes
 ```
 
-In Windows PowerShell, quote the property: `mvn clean test '-Dlathe.capture.only=true'`.
 If the project uses the Maven build cache extension, add `-Dmaven.build.cache.enabled=false`.
-Otherwise the cache stores this run, whose tests were skipped, and your next build restores it and skips the tests too.
+Otherwise modules restored from the cache skip the compilation Lathe needs to observe.
 Fix any compile errors first: a build that stops at one does not finish setting Lathe up.
 A later sync can stop at one too, before it picks up a new dependency; see [Initialize](docs/guide/maven.md#initialize).
 
@@ -71,7 +71,7 @@ plugins {
 ```
 
 ```sh
-./gradlew latheSync -Plathe.capture.only=true --continue
+./gradlew latheSync
 ```
 
 Fix any compile errors first: one can stop the build before it finishes setting Lathe up.
@@ -102,7 +102,7 @@ To move a project to a new Lathe version, change the version where you registere
 - **Maven:** change the version in `.mvn/extensions.xml` or the `pom.xml`, then sync: `:LatheSync`, or a build that reaches `process-test-classes`.
   To record every module's settings with the new version, run the first build again, `clean` included; a release that needs this says so in its notes.
   [Updating on Maven](docs/guide/maven.md#updating-lathe)
-- **Gradle:** change the version in the settings file or your init script, then run `./gradlew latheSync -Plathe.capture.only=true --continue`.
+- **Gradle:** change the version in the settings file or your init script, then run `./gradlew latheSync`.
   The new plugin version makes Gradle compile again, so this records every source set with the new version.
 - **`:LatheInit`:** update lathe.nvim, then run `:LatheInit` again to set the project up with the new version.
 
@@ -165,7 +165,7 @@ After changing dependencies, compiler settings, or modules, run `:LatheSync` in 
   You can copy those pieces into your existing config.
   [Example init.lua](examples/nvim/init.lua) · [Try the example separately](examples/nvim/README.md#try-it)
 - **JUnit tests.** Install neotest and add `require("lathe.neotest")` to its `adapters` list.
-  The Maven and Gradle steps above capture the test launch for supported JUnit Platform projects.
+  Before your first test run, run `:LatheSyncCaptureTest` once: it records how the tests start, without running them.
   [Neotest setup](docs/guide/editors/neovim.md#tests-neotest) · [Test capture requirements](docs/guide/test-capture.md#requirements-and-current-limits)
 - **Breakpoints.** Load nvim-dap before Lathe so the plugin can register `:LatheDebug`.
   With lazy.nvim, add `dependencies = { "mfussenegger/nvim-dap" },` to the Lathe spec above.
