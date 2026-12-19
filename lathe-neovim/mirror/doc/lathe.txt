@@ -24,8 +24,9 @@ SETTING UP A PROJECT                                    *:LatheInit*
     build's root and asks you to confirm it (edit the path to correct it). A
     Maven or Gradle build that does not register Lathe gets it from outside,
     without changing the project's files; one that does builds as it is.
-    The first build is a clean one that records the tests without running
-    them; code that does not compile still sets up. An OpenJDK checkout
+    The first build is a clean one that compiles the tests without running
+    them; code that does not compile still sets up. To run tests from the
+    editor, record their launches with `:LatheSyncCaptureTest`. An OpenJDK checkout
     runs Lathe's OpenJDK goal once the JDK is built. The
     server attaches when the build ends. Run it again to move the project to
     this client's Lathe version; |:LatheSync| refreshes the workspace.

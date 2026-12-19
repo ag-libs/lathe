@@ -103,7 +103,7 @@ class PersonalSetupTest {
 
     assertThat(PersonalSetup.firstBuild(tmp, jars, false))
         .isEqualTo(
-            "mvn '-Dmaven.ext.class.path=%s:%s' -Dlathe.capture.only=true -DfailIfNoTests=false -Dmaven.compiler.failOnError=false clean test"
+            "mvn '-Dmaven.ext.class.path=%s:%s' -Dmaven.compiler.failOnError=false clean process-test-classes"
                 .formatted(jars.get(0), jars.get(1)));
     assertThat(PersonalSetup.firstBuild(tmp, jars, true))
         .startsWith("mvn \"-Dmaven.ext.class.path=%s;%s\" ".formatted(jars.get(0), jars.get(1)));

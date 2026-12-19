@@ -27,17 +27,15 @@ local FAIL_ON_ERROR_SCRIPT = "lathe.failonerror.gradle.kts"
 local OPENJDK_SYNC = "io.github.ag-libs:lathe-openjdk-maven-plugin:%s:sync"
 local KINDS = { maven = "Maven", gradle = "Gradle", openjdk = "OpenJDK" }
 -- The first build: clean, as Maven compiles nothing it finds up to date and Lathe captures a module
--- only as it compiles it; the tests captured without running; compile errors kept from stopping
--- it. Gradle reruns a compile whose inputs changed, so it needs no clean. Capture only comes first,
--- so the command shows at a glance that the tests do not run.
+-- only as it compiles it; compile errors kept from stopping it. Gradle reruns a compile whose
+-- inputs changed, so it needs no clean. Neither reaches the tests: :LatheSyncCaptureTest records
+-- how they launch.
 local MAVEN_FIRST_BUILD = {
-  "-Dlathe.capture.only=true",
-  "-DfailIfNoTests=false",
   "-Dmaven.compiler.failOnError=false",
   "clean",
-  "test",
+  "process-test-classes",
 }
-local GRADLE_FIRST_BUILD = { "-Plathe.capture.only=true", "--continue", "latheSync" }
+local GRADLE_FIRST_BUILD = { "--continue", "latheSync" }
 -- A check over the whole project directory, named in the root build file. Lathe excludes `.lathe/`
 -- from it only in the builds it runs, so after a personal setup the project's own build finds the
 -- class mirror there.
@@ -545,7 +543,7 @@ local function maven_personal(build_, tool, version, warning)
         { tool, "-B", "-Dmaven.ext.class.path=" .. table.concat(jars, ":") },
         MAVEN_FIRST_BUILD
       ),
-      ("%s clean test (capture only, Lathe %s)"):format(vim.fs.basename(tool), version),
+      ("%s clean process-test-classes (Lathe %s)"):format(vim.fs.basename(tool), version),
       version,
       warning
     )
@@ -654,7 +652,7 @@ local function set_up(found)
     progress(found.root, ("building %s, which registers Lathe…"):format(found.root))
     if found.kind == "maven" then
       local cmd = vim.list_extend({ tool, "-B" }, MAVEN_FIRST_BUILD)
-      build(found.root, cmd, ("%s clean test (capture only)"):format(vim.fs.basename(tool)))
+      build(found.root, cmd, ("%s clean process-test-classes"):format(vim.fs.basename(tool)))
       return
     end
 

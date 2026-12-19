@@ -3,13 +3,23 @@
 To rerun one JUnit test from Neovim or an AI agent, Lathe needs to know how your build starts that test's JVM.
 A Lathe-enabled Maven or Gradle build records the launch once, so you can rerun the method with the same JDK and flags.
 
-The [first build](../../README.md#set-up-a-project) captures supported JUnit Platform launches without executing the tests.
+The [first build](../../README.md#set-up-a-project) compiles the tests but records no launch: do that once before you run a test, for the module you need or for the whole build.
 Skipping the test task or building a module with no discoverable tests records no new launch.
 See the [requirements](#requirements-and-current-limits) for supported JDKs, test engines, and build tasks.
 
 ## Capture without running tests
 
-To refresh a captured launch, run the command for your build from the project root.
+To record or refresh launches, run the sync script from the project root, with a module to record only its tests.
+
+```bash
+.lathe/lathe-sync.sh --tests <module>   # one module
+.lathe/lathe-sync.sh --tests            # every module
+```
+
+On Windows, use `.lathe\lathe-sync.cmd`; in Neovim, `:LatheSyncCaptureTest` records every module.
+A test run without a recorded launch names the command for its module.
+
+In a build that registers Lathe, the build's own command does the same.
 
 ```bash
 mvn test -Dlathe.capture.only=true                        # Maven
@@ -23,8 +33,7 @@ Each module with supported tests starts a test JVM so Lathe can record its launc
 JUnit 5.10 and later reports the selected tests as skipped.
 On older JUnit, Lathe filters them out.
 
-**Maven.** Add `clean` for the first capture so every module compiles with Lathe.
-A build with `-DskipTests` skips the JVM that records the launch.
+**Maven.** A build with `-DskipTests` skips the JVM that records the launch.
 If older JUnit and `failIfNoTests` cause the build to fail, add `-DfailIfNoTests=false`.
 On JUnit 4 without the vintage engine, an older Surefire runs the tests in full, where a failing one fails the build; see [Requirements](#requirements-and-current-limits).
 Skipped-test warnings are expected.

@@ -1,7 +1,7 @@
 # Lathe for Maven
 
 Register Lathe at the root of your Maven build so each module records its own compiler settings.
-The first build installs the server, writes the workspace under `.lathe/`, and captures how Surefire launches tests.
+The first build installs the server and writes the workspace under `.lathe/`; it runs no tests.
 Later builds refresh the parts they compile or test.
 
 Use the [Maven extension](#method-1--maven-extension-recommended) even if your project already configures `maven-compiler-plugin`, then run the [first build](#initialize).
@@ -59,23 +59,17 @@ All injected artifacts use the extension's own version, so they stay in lockstep
 Run this command at the root of the build after registering Lathe.
 
 ```bash
-mvn clean test -Dlathe.capture.only=true
-```
-
-In Windows PowerShell, quote the property so it reaches Maven in one piece.
-
-```powershell
-mvn clean test '-Dlathe.capture.only=true'
+mvn clean process-test-classes
 ```
 
 The clean build compiles every module so Lathe can record its settings.
-Surefire starts its test JVM and writes the launch that the editor will use to run a test.
-On JUnit 5.10 and later, tests appear as skipped.
-With older JUnit, capture filters out the tests.
-If the build then fails because `failIfNoTests` is enabled, add `-DfailIfNoTests=false`.
+It stops before the test phase, so it runs no tests.
 If your build uses the Maven build cache extension, add `-Dmaven.build.cache.enabled=false`.
-Otherwise the cache stores this run, whose tests were skipped, and the next `mvn verify` restores it and skips the tests; modules restored from the cache also skip the compilation Lathe needs to observe.
+Otherwise modules restored from the cache skip the compilation Lathe needs to observe.
 Fix any compile errors before this build: one that stops at a compile error does not write the launchers or the sync script, so Lathe is not set up until a build compiles.
+
+To run or debug a module's tests from the editor or an agent, Lathe also needs to know how the build starts them.
+Your next `mvn test` records that, or record it without running the tests: `.lathe/lathe-sync.sh --tests <module>`.
 [Test capture](test-capture.md#capture-without-running-tests)
 
 Open a source file in your [editor](../../README.md#editors).
@@ -110,7 +104,7 @@ In a project with a Maven wrapper, `./mvnw` runs it as well, with no Maven insta
 Then run the command it prints, which on Linux or macOS looks like this:
 
 ```bash
-./mvnw '-Dmaven.ext.class.path=…/lib/gson-2.15.0.jar:…' -Dlathe.capture.only=true -DfailIfNoTests=false -Dmaven.compiler.failOnError=false clean test
+./mvnw '-Dmaven.ext.class.path=…/lib/gson-2.15.0.jar:…' -Dmaven.compiler.failOnError=false clean process-test-classes
 ```
 
 It runs the project's Maven wrapper when it has one, else `mvn`; on Windows the paths are separated by `;` and the property is in double quotes.
@@ -135,7 +129,6 @@ A release whose server needs this says so in its notes.
 
 - With the Maven build cache extension, add `-Dmaven.build.cache.enabled=false` to that build: the cache would otherwise restore the modules without compiling them, even after `clean`.
 - With mvnd, run `mvnd --stop` first, so the daemon loads the new extension.
-- In Windows PowerShell, quote the property: `mvn clean test '-Dlathe.capture.only=true'`.
 
 ## What Lathe needs in the build
 
@@ -311,7 +304,8 @@ Either one makes the build print a `[lathe] Off:` line that names it.
 
 ## Verify
 
-After the recommended first run above, confirm `.lathe/` exists at the reactor root and that each module directory holds its parameter files plus a `test-launch.json` (proof that capture ran).
+After the recommended first run above, confirm `.lathe/` exists at the reactor root and that each module directory holds its parameter files.
+A module gets a `test-launch.json` once its tests run in a build with Lathe, or `.lathe/lathe-sync.sh --tests` records how they start.
 If `.lathe/` is missing, see [Troubleshooting](troubleshooting.md) (and confirm you are running `mvn` from the directory that contains `.mvn/`).
 
 ## See also
