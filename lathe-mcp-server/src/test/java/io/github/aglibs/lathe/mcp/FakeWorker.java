@@ -14,7 +14,8 @@ import java.nio.file.Path;
 import java.util.Map;
 
 // A worker for the router's tests: it answers the MCP handshake and every tool call with the JDK it
-// was started for (its argument), its pid, its directory and the call's file, and exits at the end
+// was started for (its argument), its pid, its directory and the call's file and query, and exits
+// at the end
 // of its input, as a real worker does. It compiles nothing.
 final class FakeWorker {
 
@@ -24,7 +25,8 @@ final class FakeWorker {
   // A tool this worker dies of.
   static final String FATAL_TOOL = "format_file";
 
-  // A JDK folder of this name starts slowly: its worker writes STARTING there, then answers nothing
+  // A JDK folder of this name starts slowly: its worker writes its pid to STARTING there, then
+  // answers nothing
   // until the test writes OPEN.
   static final String GATED_JDK = "jdk-gated";
   static final String STARTING = "starting";
@@ -35,12 +37,14 @@ final class FakeWorker {
   public static void main(final String[] args) throws IOException, InterruptedException {
     final Path jdk = Path.of(args[0]);
     if (jdk.endsWith(GATED_JDK)) {
-      Files.writeString(jdk.resolve(STARTING), "");
+      Files.writeString(jdk.resolve(STARTING), Long.toString(ProcessHandle.current().pid()));
       awaitFile(jdk.resolve(OPEN));
     }
 
     final McpJsonMapper mapper = McpJsonDefaults.getMapper();
     final var out = new PrintStream(System.out, true, StandardCharsets.UTF_8);
+    // As a debugger agent does on its JVM's stdout, before anything else is written.
+    out.println("Listening for transport dt_socket at address: 5005");
     final var in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
     String line = in.readLine();
     while (line != null) {
@@ -98,7 +102,8 @@ final class FakeWorker {
   private static String text(final Map<?, ?> params, final String jdk) {
     final Object arguments = params.get("arguments");
     final Object file = arguments instanceof final Map<?, ?> map ? map.get("file") : null;
-    return "jdk=%s pid=%d dir=%s file=%s"
-        .formatted(jdk, ProcessHandle.current().pid(), Path.of("").toAbsolutePath(), file);
+    final Object query = arguments instanceof final Map<?, ?> map ? map.get("query") : null;
+    return "jdk=%s pid=%d dir=%s file=%s query=%s"
+        .formatted(jdk, ProcessHandle.current().pid(), Path.of("").toAbsolutePath(), file, query);
   }
 }

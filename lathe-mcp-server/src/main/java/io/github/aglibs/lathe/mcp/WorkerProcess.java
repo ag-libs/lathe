@@ -1,20 +1,19 @@
 package io.github.aglibs.lathe.mcp;
 
+import io.github.aglibs.lathe.core.IOUtil;
 import io.modelcontextprotocol.client.McpAsyncClient;
 import io.modelcontextprotocol.client.McpClient;
-import io.modelcontextprotocol.client.transport.ServerParameters;
-import io.modelcontextprotocol.client.transport.StdioClientTransport;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
-import io.modelcontextprotocol.spec.McpSchema.JSONRPCMessage;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Function;
-import java.util.logging.Level;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 import reactor.core.publisher.Mono;
 
@@ -32,80 +31,47 @@ final class WorkerProcess {
   private static final Duration CALL_TIMEOUT = Duration.ofHours(1);
   // A worker opens the checkout it starts in before it answers the handshake.
   private static final Duration START_TIMEOUT = Duration.ofMinutes(2);
-  // A worker closes its engines first; one that takes longer is left to end with its input.
-  private static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(10);
+  // A worker closes its engines before it exits.
+  private static final long CLOSE_TIMEOUT_SECONDS = 10;
 
   private final Path javaHome;
+  private final Process process;
+  private final WorkerTransport transport;
   private final McpAsyncClient client;
-  // Completed when the process exits, exceptionally when it could not be started.
-  private final CompletableFuture<Void> exited;
-  // exited, as what a wait for an answer ends on; shared, so a call leaves nothing behind on it.
+  // What a wait for an answer ends on when the worker can give none; shared, so a call leaves
+  // nothing behind on it.
   private final Mono<Void> gone;
-  private final String instructions;
 
-  private WorkerProcess(
-      final Path javaHome,
-      final McpAsyncClient client,
-      final CompletableFuture<Void> exited,
-      final Mono<Void> gone) {
+  private WorkerProcess(final Path javaHome, final Process process, final McpJsonMapper mapper) {
     this.javaHome = javaHome;
-    this.client = client;
-    this.exited = exited;
-    this.gone = gone;
-    final String given = client.getServerInstructions();
-    this.instructions = given == null ? "" : given;
+    this.process = process;
+    this.transport = new WorkerTransport(process, mapper);
+    this.client =
+        McpClient.async(transport)
+            .requestTimeout(CALL_TIMEOUT)
+            .initializationTimeout(START_TIMEOUT)
+            .build();
+    final CompletableFuture<Void> ended =
+        CompletableFuture.anyOf(process.onExit(), transport.outputEnded()).thenRun(() -> {});
+    this.gone = Mono.fromFuture(ended, true).cache();
   }
 
   // Starts command in dir and completes the MCP handshake with it; throws when the worker does not
   // start, exits, or does not answer in time.
   static WorkerProcess start(
       final Path javaHome, final Path dir, final List<String> command, final McpJsonMapper mapper) {
-    final var parameters =
-        ServerParameters.builder(command.get(0)).args(command.subList(1, command.size())).build();
-    final var exited = new CompletableFuture<Void>();
-    final Mono<Void> gone = Mono.fromFuture(exited, true).cache();
-    final var connected = new AtomicBoolean();
-    final var transport =
-        new StdioClientTransport(parameters, mapper) {
-          // The SDK starts the server in the client's directory; a worker reads the .lathe/ of the
-          // directory it starts in.
-          @Override
-          protected ProcessBuilder getProcessBuilder() {
-            return super.getProcessBuilder().directory(dir.toFile());
-          }
-
-          // The SDK starts the process here, and only logs a process that does not start. It also
-          // connects again for a request that meets a closed client: that would start a second
-          // process, and the close under way would end it in place of the first.
-          @Override
-          public Mono<Void> connect(
-              final Function<Mono<JSONRPCMessage>, Mono<JSONRPCMessage>> handler) {
-            if (!connected.compareAndSet(false, true)) {
-              return Mono.error(new IllegalStateException("the worker was closed"));
-            }
-
-            return super.connect(handler)
-                .doOnSuccess(started -> watchExit(this, javaHome, exited))
-                .doOnError(exited::completeExceptionally);
-          }
-        };
-    transport.setStdErrorHandler(
-        line -> LOG.info(() -> "[worker] %s stderr %s".formatted(javaHome, line)));
-    final McpAsyncClient client =
-        McpClient.async(transport)
-            .requestTimeout(CALL_TIMEOUT)
-            .initializationTimeout(START_TIMEOUT)
-            .build();
-    // Ends the client's threads, also when nothing calls a worker that exited while idle.
-    exited.whenComplete((ended, failure) -> client.close());
+    final Process process =
+        IOUtil.unchecked(() -> new ProcessBuilder(command).directory(dir.toFile()).start());
+    final var worker = new WorkerProcess(javaHome, process, mapper);
     try {
-      answered(client.initialize(), gone);
+      worker.logErrors();
+      worker.answered(worker.client.initialize());
     } catch (final RuntimeException e) {
-      client.close();
+      worker.close();
       throw e;
     }
 
-    return new WorkerProcess(javaHome, client, exited, gone);
+    return worker;
   }
 
   Path javaHome() {
@@ -113,55 +79,60 @@ final class WorkerProcess {
   }
 
   String instructions() {
-    return instructions;
+    final String given = client.getServerInstructions();
+    return given == null ? "" : given;
   }
 
+  // By the process itself, as its exit reaches the waits a moment later.
   boolean hasExited() {
-    return exited.isDone();
+    return transport.outputEnded().isDone() || !process.toHandle().isAlive();
   }
 
   // Throws when the worker has exited, or exits before it answers.
   CallToolResult call(final CallToolRequest request) {
-    return answered(client.callTool(request), gone);
+    return answered(client.callTool(request));
   }
 
-  // The SDK ends the process once its input closes: a worker closes its engines on that signal
-  // (SIGTERM; on Windows the process is ended outright, and the next server sweeps its temp dirs).
+  // Ends the worker's input, on which it closes its engines, deletes its temp dirs, kills the test
+  // runs it started and exits: on Windows too, where ending the process would skip all of it. One
+  // that does not exit in time is killed, with what it started.
   void close() {
+    client.close();
     try {
-      client.closeGracefully().block(CLOSE_TIMEOUT);
-    } catch (final RuntimeException e) {
-      LOG.log(Level.WARNING, e, () -> "[worker] %s did not close cleanly".formatted(javaHome));
-    } finally {
-      client.close();
+      if (process.waitFor(CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+        return;
+      }
+    } catch (final InterruptedException e) {
+      Thread.currentThread().interrupt();
     }
+
+    LOG.warning(() -> "[worker] %s did not exit, killed".formatted(javaHome));
+    process.descendants().forEach(ProcessHandle::destroyForcibly);
+    process.destroyForcibly();
   }
 
-  // The answer, or the end of the process if that comes first: the SDK leaves a request to a
-  // process that is gone waiting for its timeout.
-  private static <T> T answered(final Mono<T> answer, final Mono<Void> gone) {
+  // The answer, or the end of the worker if that comes first: the SDK would leave the request
+  // waiting for its timeout.
+  private <T> T answered(final Mono<T> answer) {
     return Mono.firstWithSignal(
             gone.then(Mono.<T>error(() -> new IllegalStateException("the worker has exited"))),
             answer)
         .block();
   }
 
-  private static void watchExit(
-      final StdioClientTransport transport,
-      final Path javaHome,
-      final CompletableFuture<Void> exited) {
-    final var watcher =
-        new Thread(
-            () -> {
-              try {
-                transport.awaitForExit();
-              } finally {
-                LOG.info(() -> "[worker] %s exited".formatted(javaHome));
-                exited.complete(null);
-              }
-            },
-            "lathe-worker-exit %s".formatted(javaHome));
-    watcher.setDaemon(true);
-    watcher.start();
+  private void logErrors() {
+    final var reader = new Thread(this::readErrors, "lathe-worker-errors");
+    reader.setDaemon(true);
+    reader.start();
+  }
+
+  private void readErrors() {
+    try (final BufferedReader errors = process.errorReader(StandardCharsets.UTF_8)) {
+      errors
+          .lines()
+          .forEach(line -> LOG.info(() -> "[worker] %s stderr %s".formatted(javaHome, line)));
+    } catch (final IOException | RuntimeException e) {
+      LOG.fine(() -> "[worker] %s stderr not read: %s".formatted(javaHome, e.getMessage()));
+    }
   }
 }

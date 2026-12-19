@@ -17,10 +17,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.condition.DisabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 class LatheMcpServerTest {
@@ -171,10 +170,8 @@ class LatheMcpServerTest {
     routerSession(workspace);
   }
 
-  // Closing a worker ends it with SIGTERM, on which it closes its engines; Windows ends a process
-  // outright, and the next server sweeps the temp dirs it leaves.
+  // Closing a worker ends its input, on which it closes its engines: on every OS.
   @Test
-  @DisabledOnOs(value = OS.WINDOWS, disabledReason = "no SIGTERM: the next server sweeps")
   @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
   void routerMain_workspaceSessionStdinClosed_workerLeavesNoCompileTempDir(
       @TempDir final Path workspace) throws Exception {
@@ -183,11 +180,59 @@ class LatheMcpServerTest {
     assertThat(compileTempDirs(temp)).isEmpty();
   }
 
-  // One tool call through a router started in workspace, then its stdin closed; returns the
-  // worker's temp dir once the router and its worker have exited.
-  private Path routerSession(final Path workspace) throws Exception {
+  // The router on a JDK whose default charset is not UTF-8, as JDK 17 on Windows.
+  @Test
+  @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void routerMain_otherDefaultCharset_textOfAnAnswerIntact(@TempDir final Path workspace)
+      throws Exception {
+    writeWorkspace(workspace);
+    recordSync(workspace, FakeWorker.class, "fake");
+
+    final String answer =
+        answerOf(
+            workspace,
+            List.of("-Dfile.encoding=US-ASCII"),
+            call("search_symbols", "{\"query\":\"Caf\u00e9\"}"));
+
+    assertThat(answer).contains("query=Caf\u00e9");
+  }
+
+  // The answer to one tool call through a router started in dir.
+  private String answerOf(final Path dir, final List<String> jvmArgs, final String call)
+      throws Exception {
+    final Process router = start(LatheMcpRouter.class, dir, logs, jvmArgs);
+    try {
+      final var stdout =
+          new BufferedReader(
+              new InputStreamReader(router.getInputStream(), StandardCharsets.UTF_8));
+      final var stdin = router.getOutputStream();
+      stdin.write(INITIALIZE.getBytes(StandardCharsets.UTF_8));
+      stdin.flush();
+      assertThat(stdout.readLine()).as("the handshake").contains("\"result\"");
+      stdin.write(call.getBytes(StandardCharsets.UTF_8));
+      stdin.flush();
+      final String answer = stdout.readLine();
+      stdin.close();
+      assertThat(router.waitFor(60, TimeUnit.SECONDS)).as("the router exited").isTrue();
+      return answer;
+    } finally {
+      router.descendants().forEach(ProcessHandle::destroyForcibly);
+      router.destroyForcibly().waitFor();
+    }
+  }
+
+  private static String call(final String tool, final String arguments) {
+    return """
+        {"jsonrpc":"2.0","method":"notifications/initialized"}
+        {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"%s","arguments":%s}}
+        """
+        .formatted(tool, arguments);
+  }
+
+  // What a sync on the test JDK records for the MCP launcher: the JDK, and a worker's arguments.
+  private Path recordSync(final Path workspace, final Class<?> worker, final String... args)
+      throws IOException {
     final Path temp = Files.createDirectories(logs.resolve("tmp"));
-    final Path source = writeWorkspace(workspace);
     final Path lathe = workspace.resolve(LatheLayout.LATHE_DIR);
     Files.writeString(
         lathe.resolve(LatheLayout.JAVA_HOME_FILE),
@@ -195,14 +240,25 @@ class LatheMcpServerTest {
     JavaArgfile.write(
         lathe,
         lathe.resolve(LatheLayout.MCP_ARGS_FILE),
-        List.of(
-            "-D%s=%s".formatted(LatheFlags.CACHE_ROOT, logs),
-            "-Djava.io.tmpdir=%s".formatted(temp),
-            "-cp",
-            System.getProperty("java.class.path"),
-            LatheMcpServer.class.getName()),
+        Stream.concat(
+                Stream.of(
+                    "-D%s=%s".formatted(LatheFlags.CACHE_ROOT, logs),
+                    "-Djava.io.tmpdir=%s".formatted(temp),
+                    "-cp",
+                    System.getProperty("java.class.path"),
+                    worker.getName()),
+                Stream.of(args))
+            .toList(),
         JavaArgfile.NATIVE_CHARSET);
-    final Process router = start(LatheMcpRouter.class, workspace, logs);
+    return temp;
+  }
+
+  // One tool call through a router started in workspace, then its stdin closed; returns the
+  // worker's temp dir once the router and its worker have exited.
+  private Path routerSession(final Path workspace) throws Exception {
+    final Path source = writeWorkspace(workspace);
+    final Path temp = recordSync(workspace, LatheMcpServer.class);
+    final Process router = start(LatheMcpRouter.class, workspace, logs, List.of());
     try {
       final var stdin = router.getOutputStream();
       final var stdout =
@@ -283,18 +339,26 @@ class LatheMcpServerTest {
 
   // The server as a client starts it, in dir, with its temp files in temp and its logs in logs.
   private Process startServer(final Path dir, final Path temp) throws IOException {
-    return start(LatheMcpServer.class, dir, temp);
+    return start(LatheMcpServer.class, dir, temp, List.of());
   }
 
-  private Process start(final Class<?> main, final Path dir, final Path temp) throws IOException {
-    return new ProcessBuilder(
-            Path.of(System.getProperty(LatheLayout.JAVA_HOME_PROPERTY), LatheLayout.BIN_DIR, "java")
-                .toString(),
-            "-D%s=%s".formatted(LatheFlags.CACHE_ROOT, logs),
-            "-Djava.io.tmpdir=%s".formatted(temp),
-            "-cp",
-            System.getProperty("java.class.path"),
-            main.getName())
+  private Process start(
+      final Class<?> main, final Path dir, final Path temp, final List<String> jvmArgs)
+      throws IOException {
+    final Stream<String> command =
+        Stream.of(
+                Stream.of(
+                    Path.of(
+                            System.getProperty(LatheLayout.JAVA_HOME_PROPERTY),
+                            LatheLayout.BIN_DIR,
+                            "java")
+                        .toString(),
+                    "-D%s=%s".formatted(LatheFlags.CACHE_ROOT, logs),
+                    "-Djava.io.tmpdir=%s".formatted(temp)),
+                jvmArgs.stream(),
+                Stream.of("-cp", System.getProperty("java.class.path"), main.getName()))
+            .flatMap(args -> args);
+    return new ProcessBuilder(command.toList())
         .directory(dir.toFile())
         .redirectError(ProcessBuilder.Redirect.DISCARD)
         .start();

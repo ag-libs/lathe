@@ -222,8 +222,9 @@ class LatheMcpRouterTest {
     router = router(start, Map.of());
     final long first = pid(call(source(other)));
 
-    ProcessHandle.of(first).orElseThrow().destroyForcibly();
-    awaitExitSeen(jdk("jdk-b"));
+    final ProcessHandle worker = ProcessHandle.of(first).orElseThrow();
+    worker.destroyForcibly();
+    worker.onExit().join();
 
     assertThat(call(null))
         .contains("jdk=%s".formatted(jdk("jdk-b")))
@@ -292,7 +293,8 @@ class LatheMcpRouterTest {
     assertThat(starting).isNotDone();
     Files.writeString(gated.resolve(FakeWorker.OPEN), "");
     starting.join();
-    awaitExitSeen(gated);
+    final long pid = Long.parseLong(Files.readString(gated.resolve(FakeWorker.STARTING)));
+    ProcessHandle.of(pid).ifPresent(worker -> worker.onExit().join());
   }
 
   @Test
@@ -367,15 +369,6 @@ class LatheMcpRouterTest {
 
   private static <T> CompletableFuture<T> async(final Supplier<T> call) {
     return CompletableFuture.supplyAsync(call, task -> new Thread(task, "parallel-call").start());
-  }
-
-  // Until the thread watching the JDK's worker has seen it exit, and so has the router.
-  private static void awaitExitSeen(final Path javaHome) throws InterruptedException {
-    for (final Thread thread : Thread.getAllStackTraces().keySet()) {
-      if (thread.getName().equals("lathe-worker-exit %s".formatted(javaHome))) {
-        thread.join();
-      }
-    }
   }
 
   private String call(final Path file) {
