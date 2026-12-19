@@ -180,6 +180,27 @@ class LatheMcpServerTest {
     assertThat(compileTempDirs(temp)).isEmpty();
   }
 
+  // A session in a new worktree: a call naming no file is about the worktree, which the worker
+  // seeds, never about the main checkout it starts from.
+  @Test
+  @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void routerMain_worktreeWithoutLatheCallWithNoFile_answersAboutTheWorktree(
+      @TempDir final Path dir) throws Exception {
+    final Path main = Files.createDirectories(dir.resolve("repo"));
+    writeWorkspace(main);
+    recordSync(main, LatheMcpServer.class);
+    final Path worktree = Files.createDirectories(dir.resolve("wt"));
+    final Path gitDir =
+        Files.createDirectories(main.resolve(LatheLayout.GIT_DIR).resolve("worktrees/wt"));
+    Files.writeString(gitDir.resolve("commondir"), "../..");
+    Files.writeString(worktree.resolve(LatheLayout.GIT_DIR), "gitdir: %s%n".formatted(gitDir));
+
+    final String answer = answerOf(worktree, List.of(), call("workspace_summary", "{}"));
+
+    assertThat(answer).contains("Checkout: %s".formatted(json(worktree.toRealPath())));
+    assertThat(worktree.resolve(LatheLayout.LATHE_DIR)).isDirectory();
+  }
+
   // The router on a JDK whose default charset is not UTF-8, as JDK 17 on Windows.
   @Test
   @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
@@ -227,6 +248,10 @@ class LatheMcpServerTest {
         {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"%s","arguments":%s}}
         """
         .formatted(tool, arguments);
+  }
+
+  private static String json(final Path path) {
+    return path.toString().replace("\\", "\\\\");
   }
 
   // What a sync on the test JDK records for the MCP launcher: the JDK, and a worker's arguments.

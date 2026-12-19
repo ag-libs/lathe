@@ -2,7 +2,6 @@ package io.github.aglibs.lathe.mcp;
 
 import static io.github.aglibs.lathe.mcp.McpFixtures.text;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.aglibs.lathe.core.LatheFlags;
 import io.github.aglibs.lathe.core.LatheLayout;
@@ -14,7 +13,6 @@ import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -125,16 +123,29 @@ class LatheMcpRouterTest {
     assertThat(call(null)).contains("jdk=%s".formatted(jdk("jdk-b")));
   }
 
-  // A worktree not yet synced is served on its main checkout's JDK, by a worker started there,
-  // which seeds the worktree.
+  // A worktree not yet synced is served on its main checkout's JDK, by a worker started in the
+  // worktree, which seeds it: a call naming no file is about the worktree.
   @Test
-  void call_linkedWorktreeWithoutLathe_theMainCheckoutsWorker() throws IOException {
+  void call_linkedWorktreeWithoutLathe_aWorkerInTheWorktree() throws IOException {
     final Path main = checkout("repo", jdk("jdk-a"));
     final Path worktree = worktree(main, "wt");
     router = router(worktree, Map.of());
 
-    assertThat(call(source(worktree)))
-        .contains("jdk=%s".formatted(jdk("jdk-a")), "dir=%s".formatted(main));
+    assertThat(call(null))
+        .contains("jdk=%s".formatted(jdk("jdk-a")), "dir=%s ".formatted(worktree.toRealPath()));
+  }
+
+  // A build in a subdirectory of the repository keeps its .lathe/ there.
+  @Test
+  void call_linkedWorktreeOfABuildInASubdirectory_aWorkerAtItsPlaceInTheWorktree()
+      throws IOException {
+    final Path main = Files.createDirectories(tmp.resolve("repo"));
+    checkout("repo/backend", jdk("jdk-a"));
+    Files.delete(main.resolve("backend").resolve(LatheLayout.GIT_DIR));
+    final Path backend = Files.createDirectories(worktree(main, "wt").resolve("backend"));
+    router = router(tmp, Map.of());
+
+    assertThat(call(source(backend))).contains("dir=%s ".formatted(backend.toRealPath()));
   }
 
   @Test
@@ -160,13 +171,15 @@ class LatheMcpRouterTest {
         .contains("jdk-removed", "not installed", "Sync", LatheFlags.JAVA_HOME_ENV);
   }
 
-  // Not an answer the router foresees: the SDK logs it and sends the agent its message.
+  // As Windows rejects a glob: told to the agent as a tool's error, which it can act on.
   @Test
-  void call_unexpectedFailure_propagates() {
+  void call_pathTheOsRejects_toolError() {
     router = router(tmp, Map.of());
 
-    assertThatThrownBy(() -> forward("outline", Map.of("file", "a\0b")))
-        .isInstanceOf(InvalidPathException.class);
+    final CallToolResult result = forward("outline", Map.of("file", "a\0b"));
+
+    assertThat(result.isError()).isTrue();
+    assertThat(text(result)).contains("Nul character");
   }
 
   @Test
@@ -323,7 +336,7 @@ class LatheMcpRouterTest {
 
     final List<String> command =
         LatheMcpRouter.workerCommand(
-            new WorkerStart(checkout, jdk("jdk-a")),
+            new WorkerStart(checkout, checkout, jdk("jdk-a")),
             Map.of(LatheFlags.JVM_OPTS_ENV, " -Da=1  -Db=2 "));
 
     assertThat(command.get(0)).isEqualTo(javaBinary(jdk("jdk-a")).toString());
@@ -342,7 +355,7 @@ class LatheMcpRouterTest {
     final Path checkout = checkout("repo", jdk("jdk-a"));
 
     final List<String> command =
-        LatheMcpRouter.workerCommand(new WorkerStart(checkout, jdk("jdk-a")), Map.of());
+        LatheMcpRouter.workerCommand(new WorkerStart(checkout, checkout, jdk("jdk-a")), Map.of());
 
     assertThat(command)
         .hasSize(2 + LatheFlags.SERVER_STDOUT_GUARD_JVM_ARGS.size())

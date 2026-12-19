@@ -17,6 +17,7 @@ import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -40,11 +41,17 @@ public final class LatheMcpRouter {
 
   private static final Logger LOG = Logger.getLogger(LatheMcpRouter.class.getName());
 
-  // Where a worker starts: the checkout whose .lathe/ it starts from (its launcher arguments, the
-  // Lathe version that checkout pins), on the JDK that checkout records.
-  record WorkerStart(Path checkout, Path javaHome) {
+  // Where a worker starts: in dir, which a call naming no file is about, from the .lathe/ of
+  // checkout (its launcher arguments, the Lathe version that checkout pins), on the JDK checkout
+  // records. The two differ in a linked worktree with no .lathe/ yet: the worker starts from its
+  // main checkout's, and seeds the worktree it starts in.
+  record WorkerStart(Path dir, Path checkout, Path javaHome) {
     WorkerStart {
-      ValidCheck.check().notNull(checkout, "checkout").notNull(javaHome, "javaHome").validate();
+      ValidCheck.check()
+          .notNull(dir, "dir")
+          .notNull(checkout, "checkout")
+          .notNull(javaHome, "javaHome")
+          .validate();
     }
   }
 
@@ -175,7 +182,7 @@ public final class LatheMcpRouter {
 
   private CallToolResult answer(final String tool, final CallToolRequest request) {
     final var t = Stopwatch.start();
-    final Route route = routeFor(LatheMcpTools.routingPaths(request));
+    final Route route = routeFor(request);
     if (route.worker() == null) {
       LOG.info(() -> "[route] %s %dms refused".formatted(tool, t.elapsedMs()));
       return McpText.error(route.refusal());
@@ -207,6 +214,18 @@ public final class LatheMcpRouter {
           "Lathe's worker on %s stopped while answering %s (%s); the next call starts a new one. Its log is in %s."
               .formatted(worker.javaHome(), tool, e.getMessage(), LatheLayout.logsDir()));
     }
+  }
+
+  // A path the OS rejects is the agent's to correct, so it is told as any refusal.
+  private Route routeFor(final CallToolRequest request) {
+    final List<Path> paths;
+    try {
+      paths = LatheMcpTools.routingPaths(request);
+    } catch (final InvalidPathException e) {
+      return Route.refused(e.getMessage());
+    }
+
+    return routeFor(paths);
   }
 
   // The worker for the checkouts a call's paths are in. A path in Lathe's cache (a dependency's or
@@ -245,7 +264,7 @@ public final class LatheMcpRouter {
   // A last checkout removed since (git worktree remove) has nothing to start a worker from.
   private Optional<WorkerStart> lastOrStart() {
     final WorkerStart previous = last;
-    return previous != null && Files.isDirectory(previous.checkout())
+    return previous != null && Files.isDirectory(previous.dir())
         ? Optional.of(previous)
         : workerStart(startDir);
   }
@@ -302,8 +321,7 @@ public final class LatheMcpRouter {
     final WorkerProcess worker;
     try {
       worker =
-          WorkerProcess.start(
-              start.javaHome(), start.checkout(), command.apply(start, env), mapper);
+          WorkerProcess.start(start.javaHome(), start.dir(), command.apply(start, env), mapper);
     } catch (final RuntimeException e) {
       LOG.log(Level.SEVERE, e, () -> "[worker] %s did not start".formatted(start.javaHome()));
       return Route.refused(
@@ -336,23 +354,24 @@ public final class LatheMcpRouter {
         && workers.remove(worker.javaHome(), current);
   }
 
-  // The checkout a worker for path starts from: path's own (the nearest .lathe/ in its checkout),
-  // or, in a linked worktree with none yet, its main checkout's, which the worker seeds the
-  // worktree from. Empty for a path in no Lathe checkout.
+  // Where a worker for path starts: at the nearest .lathe/ in path's own checkout, or, in a linked
+  // worktree with none yet, where the worker seeds one. Empty for a path in no Lathe checkout.
   private Optional<WorkerStart> workerStart(final Path path) {
     final Path dir = Files.isDirectory(path) ? path : path.getParent();
     if (dir == null) {
       return Optional.empty();
     }
 
-    final Optional<Path> own = LatheWorkspace.rootInCheckout(dir);
-    final Optional<Path> checkout =
-        own.isPresent()
-            ? own
-            : LatheWorkspace.worktreeRoot(dir)
-                .flatMap(LatheWorkspace::mainCheckout)
-                .flatMap(LatheWorkspace::rootInCheckout);
-    return checkout.map(root -> new WorkerStart(root, javaHome(root)));
+    return LatheWorkspace.rootInCheckout(dir)
+        .map(root -> new WorkerStart(root, root, javaHome(root)))
+        .or(
+            () ->
+                LatheWorkspace.worktreeRoot(dir)
+                    .flatMap(worktree -> WorktreeSeed.source(worktree, dir))
+                    .map(
+                        seed ->
+                            new WorkerStart(
+                                seed.root(), seed.mainRoot(), javaHome(seed.mainRoot()))));
   }
 
   // LATHE_JAVA_HOME, else the JDK the checkout's build recorded, else this router's: what the

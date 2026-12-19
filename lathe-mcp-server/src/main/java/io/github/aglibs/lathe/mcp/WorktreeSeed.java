@@ -7,6 +7,7 @@ import io.github.aglibs.lathe.core.LatheWorkspace;
 import io.github.aglibs.lathe.core.Platform;
 import io.github.aglibs.lathe.core.Stopwatch;
 import io.github.aglibs.lathe.core.schema.ModuleConfigData;
+import io.github.aglibs.validcheck.ValidCheck;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -43,7 +44,32 @@ final class WorktreeSeed {
   // copy.
   private static final String TEMP_SUFFIX = ".tmp";
 
+  // The workspace a worktree with no .lathe/ is seeded from: its root in the main checkout, and
+  // the root at the same place in the worktree.
+  record Source(Path main, Path mainRoot, Path root) {
+    Source {
+      ValidCheck.check()
+          .notNull(main, "main")
+          .notNull(mainRoot, "mainRoot")
+          .notNull(root, "root")
+          .validate();
+    }
+  }
+
   private WorktreeSeed() {}
+
+  // What dir, a directory in worktree with no .lathe/ above it, is seeded from: the main checkout's
+  // workspace at the same place in the checkout. Empty when the main checkout has none.
+  static Optional<Source> source(final Path worktree, final Path dir) {
+    return LatheWorkspace.mainCheckout(worktree)
+        .flatMap(
+            main ->
+                LatheWorkspace.nearestRoot(main.resolve(worktree.relativize(dir)), main)
+                    .map(
+                        mainRoot ->
+                            new Source(
+                                main, mainRoot, worktree.resolve(main.relativize(mainRoot)))));
+  }
 
   /**
    * Seeds the workspace that dir, a directory in worktree with no {@code .lathe/} above it, belongs
@@ -51,26 +77,23 @@ final class WorktreeSeed {
    * main checkout has none to seed from.
    */
   static Optional<Path> seed(final Path worktree, final Path dir) throws IOException {
-    final Optional<Path> main = LatheWorkspace.mainCheckout(worktree);
-    if (main.isEmpty()) {
+    final Optional<Source> source = source(worktree, dir);
+    if (source.isEmpty()) {
       return Optional.empty();
     }
 
-    final Optional<Path> mainRoot =
-        LatheWorkspace.nearestRoot(main.get().resolve(worktree.relativize(dir)), main.get());
-    if (mainRoot.isEmpty()) {
-      return Optional.empty();
-    }
+    final Path main = source.get().main();
+    final Path mainRoot = source.get().mainRoot();
 
     final var watch = Stopwatch.start();
-    final Path root = worktree.resolve(main.get().relativize(mainRoot.get()));
+    final Path root = source.get().root();
     final Path latheDir = root.resolve(LatheLayout.LATHE_DIR);
     final Path seeding = Files.createTempDirectory(Files.createDirectories(root), SEEDING_PREFIX);
     final int rewritten;
     try {
       FileUtil.copyLiveDir(
-          mainRoot.get().resolve(LatheLayout.LATHE_DIR), seeding, WorktreeSeed::belongsInACopy);
-      rewritten = rewritePaths(seeding, spellings(main.get()), worktree);
+          mainRoot.resolve(LatheLayout.LATHE_DIR), seeding, WorktreeSeed::belongsInACopy);
+      rewritten = rewritePaths(seeding, spellings(main), worktree);
       // A .lathe/ a build or another session put there meanwhile is kept, and this copy dropped.
       if (!FileUtil.moveDirUnlessPresent(seeding, latheDir)) {
         LOG.info(() -> "[seed] %s appeared meanwhile, kept".formatted(latheDir));
@@ -81,11 +104,11 @@ final class WorktreeSeed {
     }
 
     // Into the worktree only once its .lathe/ is in place, so a seed that fails leaves nothing.
-    final int generated = copyGeneratedRoots(latheDir, main.get(), worktree);
+    final int generated = copyGeneratedRoots(latheDir, main, worktree);
     LOG.info(
         () ->
             "[seed] %s from %s json=%d generated-roots=%d %dms"
-                .formatted(root, mainRoot.get(), rewritten, generated, watch.elapsedMs()));
+                .formatted(root, mainRoot, rewritten, generated, watch.elapsedMs()));
     return Optional.of(root);
   }
 
