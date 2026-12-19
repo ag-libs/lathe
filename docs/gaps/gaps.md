@@ -2190,8 +2190,9 @@ A router is the one MCP server Claude Code starts; it compiles nothing, and each
   The launcher's fixed JVM options move to `lathe-core`, so the launcher and the router share them.
 - **Cleanup.** When Claude Code closes the router's input, the router closes each worker's input; a worker closes its engines, deleting its compile temp folders, and exits, as the server does today.
   A router that is killed leaves no worker: a worker's input is the router's pipe, so it sees its end and exits the same way.
-  A worker that exits is started again at the next call, whose answer says why the last one stopped, so a crash in a project's processor no longer ends the session.
-  When a checkout's recorded `java-home` changes, its calls move to the worker for the new JDK.
+  A worker that exits is started again at the next call, so a crash in a project's processor no longer ends the session; the call it failed says why, with the exit code and the worker's last errors.
+  When a sync records another setup for a checkout, its calls move to the worker for that setup; the old worker closes once no existing checkout it served has its setup and it has answered its last call.
+  A call that failed is not repeated: it may have renamed or run something.
 - **A checkout that cannot get a worker** gets an answer naming the cause and the step: its recorded JDK is no longer installed (often after a JDK update, which changes its folder), or the Lathe version it pins is no longer in the cache; sync it again, or set `LATHE_JAVA_HOME`.
 
 Three PRs: the router with workers keyed by `java-home` (entry, tools, starting, forwarding, cleanup); recovery (a worker that exits, a changed `java-home`, a checkout that cannot get a worker); the agent guide (registration, and a table of situations: a session in a checkout, a nested or sibling worktree, another repository on another JDK, `LATHE_JAVA_HOME`, a JDK updated under a checkout).
@@ -2210,7 +2211,8 @@ Where it does not work:
 ### Not covered
 
 - One worker per checkout, without [MC-87](gaps-archive.md#mc-87--one-mcp-server-answers-for-one-worktree-only--done)'s sharing, would be simpler, but a main checkout and its worktrees would each pay a JVM; not measured.
-- A worker that sits idle is not stopped; checkouts that share a JDK share a worker, so a session holds one worker per JDK it touched.
+- A worker that sits idle is not stopped while a checkout has its setup, so a session holds one worker per setup it touched.
+- With a fixed debug port in `LATHE_JVM_OPTS`, the worker for a new setup can't start while the old one holds the port; the answer shows the JVM's error.
 - Claude Code does not restart a stdio server that exits in an interactive session; the router stays up because it compiles nothing.
 
 ### Regression targets
