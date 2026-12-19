@@ -14,45 +14,55 @@ Keep the workspace synced: run a sync whenever build files change, or Lathe asks
 1. If your project is new to Lathe, start with the [first build](../../README.md#set-up-a-project).
    To leave the project unchanged, set up only your checkout: on [Maven](maven.md#set-up-without-changing-the-project) with `mvn -N io.github.ag-libs:lathe-maven-plugin:personal` and the build it prints, on [Gradle](gradle.md#setup) with a personal init script.
    For an OpenJDK checkout, run [Lathe's OpenJDK sync](openjdk.md#setup).
-   If you already use Lathe in your editor, your project has the MCP launcher in `.lathe/`.
-2. From the project root, register the launcher for your platform.
+   If you already use Lathe in your editor, skip this step.
+2. Register Lathe once, for all your projects.
+   The first build put this launcher in your home directory, and later syncs keep it at the newest Lathe version you have installed.
+   If you [moved the machine cache](installation.md#what-and-where-lathe-writes), use that directory in place of `~/.cache/lathe`.
 
    **Linux or macOS**
 
    ```sh
-   claude mcp add --transport stdio lathe -- .lathe/lathe-mcp-launcher.sh
+   claude mcp add --scope user --transport stdio lathe -- ~/.cache/lathe/latest/lathe-mcp-launcher.sh
    ```
 
    **Windows (PowerShell)**
 
    ```powershell
-   claude mcp add --transport stdio lathe -- cmd.exe /d /s /c .lathe\lathe-mcp-launcher.cmd
+   claude mcp add --scope user --transport stdio lathe -- cmd.exe /d /c "$env:USERPROFILE\.cache\lathe\latest\lathe-mcp-launcher.cmd"
    ```
 
-3. Start Claude Code at the project root so the relative launcher path resolves.
-   Ask **“Use Lathe to list the Java modules in this project.”**
+3. Start Claude Code in your project and ask **“Use Lathe to list the Java modules in this project.”**
    The answer lists the modules the build captured.
 
-<details>
-<summary>Share a registration with teammates or reuse one across projects</summary>
+## Worktrees, several projects and different JDKs
 
-Add `--scope project` to the registration command to save it in `.mcp.json` for teammates on the same platform.
-For one personal registration across projects on Linux or macOS, this command uses the most recently installed server.
+One registration covers them all.
+Lathe compiles each checkout with the JDK, Lathe version and JVM options its last sync recorded, and starts a separate Java process, a worker, for each different combination.
+Checkouts that match share a worker.
 
-```sh
-claude mcp add --scope user --transport stdio lathe -- ~/.cache/lathe/latest/lathe-mcp-launcher.sh
-```
+| Situation | What happens |
+| --- | --- |
+| You work in a project and its worktrees | They share one worker. Lathe sets up a new worktree from the main checkout on the first call about it, so it needs no build first. If its branch changes build files, Lathe asks for a sync. |
+| The agent asks Lathe about a file in another project | Lathe answers for that project, on its own JDK. The project needs its own first build. |
+| One call names files in projects with different JDKs, Lathe versions or JVM options | Lathe asks the agent to call once for each project. |
+| You sync a project with a new JDK or JVM options | The next call uses them, without a restart. |
+| You upgrade Lathe in a project | The next call after the sync uses the new version. Restart the agent to get new tools too. |
+| A JDK update removed the JDK a project recorded | Sync the project again with the JDK you build it with now. Until then, Lathe answers with the name of the missing JDK. |
+| `LATHE_JAVA_HOME` is set where the agent starts | Every project uses that JDK instead of its own. Leave it unset if your projects need different ones. |
+| You start the agent outside any Lathe project | Lathe answers once the agent names a file in a project that has been built with Lathe. |
 
-</details>
+Each worker stays in memory until the session ends or a sync replaces its setup.
+[Limit the memory a worker uses](installation.md#tuning-the-server-jvm-lathe_jvm_opts)
 
 ## Connect another MCP client
 
-Add a server named `lathe`, choose the **stdio** transport, and set its working directory to your project root.
+Add a server named `lathe`, choose the **stdio** transport, and set its working directory to your project root if the client lets you.
+Write your home directory out in full: many clients don’t expand `~` or variables.
 
 | Platform | Command | Arguments (in order) |
 | --- | --- | --- |
-| Linux or macOS | `.lathe/lathe-mcp-launcher.sh` | None |
-| Windows | `cmd.exe` | `/d`, `/s`, `/c`, `.lathe\lathe-mcp-launcher.cmd` |
+| Linux or macOS | `<home>/.cache/lathe/latest/lathe-mcp-launcher.sh` | None |
+| Windows | `cmd.exe` | `/d`, `/c`, `<home>\.cache\lathe\latest\lathe-mcp-launcher.cmd` |
 
 ## Try it on your code
 
@@ -69,8 +79,9 @@ Claude Code also supports a [verification hook](../../examples/agents/verify-bef
 
 ## Troubleshooting
 
-- **Claude Code can’t find the launcher.** Start it from the directory containing `.lathe/`.
-  If the launcher is missing there, run the first build.
+- **Claude Code can’t find the launcher.** Run the [first build](../../README.md#set-up-a-project) of any project to install it.
+- **Lathe doesn’t start.** Outside a Lathe project, or in one whose recorded JDK is gone, Lathe starts on the `java` on your `PATH`, which must be Java 17 or newer.
+  If it starts and then fails, look at the newest log in `~/.cache/lathe/logs/`.
 - **Lathe reports `Sync required`.** Run the suggested command from the build root to refresh the workspace.
   A partial Maven build (for example, with `-pl`) can leave `.lathe/workspace.json` missing.
   Until a full sync records the module graph, Lathe can only check the file’s own module and refuses project-wide renames.
