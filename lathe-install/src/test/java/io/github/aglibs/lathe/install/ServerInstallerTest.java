@@ -40,13 +40,7 @@ class ServerInstallerTest {
             "-Dsun.misc.unsafe.memory.access=allow")
         .endsWith("-cp", joined, "io.github.aglibs.lathe.mcp.LatheMcpServer");
     assertThat(ServerInstaller.mcpRouterArgs(jars))
-        .containsExactly(
-            "--add-modules",
-            "java.net.http",
-            "-Dsun.misc.unsafe.memory.access=allow",
-            "-cp",
-            joined,
-            "io.github.aglibs.lathe.mcp.LatheMcpRouter");
+        .containsExactly("-cp", joined, "io.github.aglibs.lathe.mcp.LatheMcpRouter");
   }
 
   @Test

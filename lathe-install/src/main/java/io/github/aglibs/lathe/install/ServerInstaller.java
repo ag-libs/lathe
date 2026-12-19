@@ -198,14 +198,10 @@ public final class ServerInstaller {
         .toList();
   }
 
-  // The router compiles nothing, so it needs no javac internals; its classpath is the MCP server's,
-  // whose tool list it offers.
+  // The router loads no javac plugin or processor, so it needs none of their options; its classpath
+  // is the MCP server's, whose tool list it offers.
   static List<String> mcpRouterArgs(final List<Path> jars) {
-    return Stream.of(
-            COMMON_JVM_ARGS,
-            List.of("-cp", pathList(jars), "io.github.aglibs.lathe.mcp.LatheMcpRouter"))
-        .flatMap(List::stream)
-        .toList();
+    return List.of("-cp", pathList(jars), "io.github.aglibs.lathe.mcp.LatheMcpRouter");
   }
 
   private static List<String> javacAccess(final String flag, final String... packages) {
