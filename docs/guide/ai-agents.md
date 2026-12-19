@@ -17,6 +17,7 @@ Keep the workspace synced: run a sync whenever build files change, or Lathe asks
    If you already use Lathe in your editor, skip this step.
 2. Register Lathe once, for all your projects.
    The first build put this launcher in your home directory, and later syncs keep it at the newest Lathe version you have installed.
+   If you [moved the machine cache](installation.md#what-and-where-lathe-writes), use that directory in place of `~/.cache/lathe`.
 
    **Linux or macOS**
 
@@ -41,13 +42,14 @@ Checkouts that match share a worker.
 
 | Situation | What happens |
 | --- | --- |
-| You work in a project and its worktrees | They share one worker. Lathe sets up a new worktree from the main checkout on the first call about it, so it needs no build first. |
-| The agent opens a file in another project | Lathe answers for that project, on its own JDK. The project needs its own first build. |
+| You work in a project and its worktrees | They share one worker. Lathe sets up a new worktree from the main checkout on the first call about it, so it needs no build first. If its branch changes build files, Lathe asks for a sync. |
+| The agent asks Lathe about a file in another project | Lathe answers for that project, on its own JDK. The project needs its own first build. |
 | One call names files in projects with different JDKs, Lathe versions or JVM options | Lathe asks the agent to call once for each project. |
-| You sync a project with a new JDK, Lathe version or JVM options | The next call uses them. You don’t need to restart the agent. |
-| A JDK update removed the JDK a project recorded | Lathe names the missing JDK. Sync the project again with the JDK you build it with now. |
+| You sync a project with a new JDK or JVM options | The next call uses them, without a restart. |
+| You upgrade Lathe in a project | The next call after the sync uses the new version. Restart the agent to get new tools too. |
+| A JDK update removed the JDK a project recorded | Sync the project again with the JDK you build it with now. Until then, Lathe answers with the name of the missing JDK. |
 | `LATHE_JAVA_HOME` is set where the agent starts | Every project uses that JDK instead of its own. Leave it unset if your projects need different ones. |
-| You start the agent outside any Lathe project | Lathe needs Java 17 or newer on the `PATH` to start. It answers once the agent names a file in a project that has been built with Lathe. |
+| You start the agent outside any Lathe project | Lathe answers once the agent names a file in a project that has been built with Lathe. |
 
 Each worker stays in memory until the session ends or a sync replaces its setup.
 [Limit the memory a worker uses](installation.md#tuning-the-server-jvm-lathe_jvm_opts)
@@ -78,6 +80,8 @@ Claude Code also supports a [verification hook](../../examples/agents/verify-bef
 ## Troubleshooting
 
 - **Claude Code can’t find the launcher.** Run the [first build](../../README.md#set-up-a-project) of any project to install it.
+- **Lathe doesn’t start.** Outside a Lathe project, or in one whose recorded JDK is gone, Lathe starts on the `java` on your `PATH`, which must be Java 17 or newer.
+  If it starts and then fails, look at the newest log in `~/.cache/lathe/logs/`.
 - **Lathe reports `Sync required`.** Run the suggested command from the build root to refresh the workspace.
   A partial Maven build (for example, with `-pl`) can leave `.lathe/workspace.json` missing.
   Until a full sync records the module graph, Lathe can only check the file’s own module and refuses project-wide renames.

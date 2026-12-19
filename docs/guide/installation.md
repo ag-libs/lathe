@@ -97,13 +97,13 @@ These are options of HotSpot, the JVM in OpenJDK and the JDK builds based on it,
 
 ### Other JVM options
 
-Each editor or agent session starts its own JVM.
+Each editor session starts its own JVM; an agent session starts a small router and one or more workers.
 The same variable can supply additional JVM options, including module grants an annotation processor needs.
 If you enable JVM logging, send it to stderr or a file because the editor uses stdout to communicate with the server.
 
 The build records the module grants it already declares in `.lathe/jvm.args`.
 Syncing also adds the grants required by the project’s formatter.
-Restart the server after those settings change.
+Restart the editor's server after those settings change; an agent's next call uses them without a restart.
 [Compiler plugin JVM settings](troubleshooting.md#build-checks-and-compiler-settings)
 
 ## Choosing the server JDK (`LATHE_JAVA_HOME`)
@@ -115,9 +115,12 @@ An OpenJDK sync records the JDK you built.
 
 The launcher chooses the JDK in this order:
 
-1. `LATHE_JAVA_HOME`, if exported in the environment your editor launches from — an explicit override;
+1. `LATHE_JAVA_HOME`, if exported in the environment your editor or agent starts from — an explicit override;
 2. `.lathe/java-home`, the JDK the build recorded;
 3. `java` on `PATH`, if neither is available (with a warning if a chosen JDK has no `bin/java`).
+
+For a coding agent, this order picks the JDK of the router.
+Each project's worker uses the first two; if that JDK is no longer installed, Lathe asks for a sync instead of using another one.
 
 ```bash
 # Force a specific JDK regardless of what the build used:
