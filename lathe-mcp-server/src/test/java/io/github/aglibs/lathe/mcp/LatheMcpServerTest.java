@@ -197,7 +197,11 @@ class LatheMcpServerTest {
 
     final String answer = answerOf(worktree, List.of(), call("workspace_summary", "{}"));
 
-    assertThat(answer).contains("Checkout: %s".formatted(json(worktree.toRealPath())));
+    // As the worker sees its directory: as given (a Windows short name), or resolved (macOS).
+    assertThat(answer)
+        .containsAnyOf(
+            "Checkout: %s".formatted(json(worktree)),
+            "Checkout: %s".formatted(json(worktree.toRealPath())));
     assertThat(worktree.resolve(LatheLayout.LATHE_DIR)).isDirectory();
   }
 

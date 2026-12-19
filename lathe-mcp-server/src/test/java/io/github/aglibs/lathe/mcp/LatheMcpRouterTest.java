@@ -132,7 +132,8 @@ class LatheMcpRouterTest {
     router = router(worktree, Map.of());
 
     assertThat(call(null))
-        .contains("jdk=%s".formatted(jdk("jdk-a")), "dir=%s ".formatted(worktree.toRealPath()));
+        .contains("jdk=%s".formatted(jdk("jdk-a")))
+        .containsAnyOf(startedIn(worktree));
   }
 
   // A build in a subdirectory of the repository keeps its .lathe/ there.
@@ -145,7 +146,7 @@ class LatheMcpRouterTest {
     final Path backend = Files.createDirectories(worktree(main, "wt").resolve("backend"));
     router = router(tmp, Map.of());
 
-    assertThat(call(source(backend))).contains("dir=%s ".formatted(backend.toRealPath()));
+    assertThat(call(source(backend))).containsAnyOf(startedIn(backend));
   }
 
   @Test
@@ -179,7 +180,7 @@ class LatheMcpRouterTest {
     final CallToolResult result = forward("outline", Map.of("file", "a\0b"));
 
     assertThat(result.isError()).isTrue();
-    assertThat(text(result)).contains("Nul character");
+    assertThat(text(result)).endsWith(": a\0b");
   }
 
   @Test
@@ -382,6 +383,12 @@ class LatheMcpRouterTest {
 
   private static <T> CompletableFuture<T> async(final Supplier<T> call) {
     return CompletableFuture.supplyAsync(call, task -> new Thread(task, "parallel-call").start());
+  }
+
+  // A process sees its directory as it was given (a Windows short name) or with its links resolved
+  // (macOS).
+  private static String[] startedIn(final Path dir) throws IOException {
+    return new String[] {"dir=%s ".formatted(dir), "dir=%s ".formatted(dir.toRealPath())};
   }
 
   private String call(final Path file) {
