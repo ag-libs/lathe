@@ -3,8 +3,10 @@ package io.github.aglibs.lathe.mcp;
 import static io.github.aglibs.lathe.mcp.McpFixtures.text;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.aglibs.lathe.core.FileUtil;
 import io.github.aglibs.lathe.core.LatheFlags;
 import io.github.aglibs.lathe.core.LatheLayout;
+import io.github.aglibs.lathe.core.LatheLock;
 import io.github.aglibs.lathe.core.Platform;
 import io.github.aglibs.lathe.mcp.LatheMcpRouter.Setup;
 import io.github.aglibs.lathe.mcp.LatheMcpRouter.WorkerStart;
@@ -327,8 +329,25 @@ class LatheMcpRouterTest {
         forward(FakeWorker.FATAL_TOOL, Map.of("file", source(checkout).toString()));
 
     assertThat(failed.isError()).isTrue();
-    assertThat(text(failed)).contains("stopped", "the next call starts a new one");
+    assertThat(text(failed))
+        .contains("stopped", "the next call starts a new one", "code 1", FakeWorker.FAILURE)
+        .doesNotContain(FakeWorker.RUNNING_LOG, "Processor.java");
     assertThat(pid(call(source(checkout)))).isNotEqualTo(first);
+  }
+
+  // A JVM's crash report comes on the stream the answers come on.
+  @Test
+  void call_workersJvmCrashes_saysWhereAndTheReportFile() throws IOException {
+    final Path checkout = checkout("repo", jdk("jdk-a"));
+    router = router(checkout, Map.of());
+
+    final CallToolResult failed =
+        forward(FakeWorker.CRASH_TOOL, Map.of("file", source(checkout).toString()));
+
+    assertThat(failed.isError()).isTrue();
+    assertThat(text(failed))
+        .contains(FakeWorker.CRASH_SIGNAL, FakeWorker.CRASH_FRAME, FakeWorker.CRASH_FILE)
+        .doesNotContain(FakeWorker.CRASH_FOOTER, "core dump", "replay");
   }
 
   // One that died between calls costs no call; a call naming no file stays with its checkout.
@@ -395,6 +414,193 @@ class LatheMcpRouterTest {
 
     assertThat(result.isError()).isTrue();
     assertThat(text(result)).contains("could not start its worker", missing.toString());
+  }
+
+  // As when a jar of the Lathe version it pins is gone: what java says, and the step.
+  @Test
+  void call_workerExitsStarting_saysWhyAndTheStep() throws IOException {
+    final Path checkout = checkout("repo", jdk("jdk-a"));
+    router = router(checkout, List.of(testJava(), "-cp", tmp.toString(), "com.example.Gone"));
+
+    final CallToolResult result = callResult(source(checkout));
+
+    assertThat(result.isError()).isTrue();
+    assertThat(text(result)).contains("code 1", "com.example.Gone", "Sync that checkout again");
+  }
+
+  @Test
+  void call_syncedToAnotherSetup_theOldWorkerEnds() throws IOException {
+    final Path checkout = checkout("repo", jdk("jdk-a"));
+    router = router(checkout, Map.of());
+    final ProcessHandle old = worker(call(source(checkout)));
+
+    addOption(checkout);
+    final ProcessHandle current = worker(call(source(checkout)));
+
+    old.onExit().join();
+    assertThat(current.isAlive()).isTrue();
+    assertThat(worker(call(source(checkout)))).isEqualTo(current);
+  }
+
+  @Test
+  void call_syncedToAnotherSetupWhileAnotherCheckoutHasTheOld_theOldWorkerKept()
+      throws IOException {
+    final Path synced = checkout("synced", jdk("jdk-a"));
+    final Path other = checkout("other", jdk("jdk-a"));
+    router = router(synced, Map.of());
+    final long old = pid(call(source(synced)));
+    call(source(other));
+
+    addOption(synced);
+
+    assertThat(pid(call(source(synced)))).isNotEqualTo(old);
+    assertThat(pid(call(source(other)))).isEqualTo(old);
+  }
+
+  // Main and worktree move to a new version, and the work goes on in one of them.
+  @Test
+  void call_everyCheckoutSyncedOneCalled_theOldWorkerEnds() throws IOException {
+    final Path main = checkout("main", jdk("jdk-a"));
+    final Path feature = checkout("feature", jdk("jdk-a"));
+    router = router(main, Map.of());
+    final ProcessHandle old = worker(call(source(main)));
+    call(source(feature));
+
+    addOption(main);
+    addOption(feature);
+    call(source(main));
+
+    old.onExit().join();
+  }
+
+  // The worker runs in main, as Windows deletes no running process's directory.
+  @Test
+  void call_lastCheckoutOfASetupRemoved_itsWorkerEnds() throws IOException {
+    final Path main = checkout("main", jdk("jdk-a"));
+    final Path feature = checkout("feature", jdk("jdk-a"));
+    router = router(main, Map.of());
+    final ProcessHandle old = worker(call(source(main)));
+    call(source(feature));
+    addOption(main);
+    call(source(main));
+    assertThat(old.isAlive()).isTrue();
+
+    FileUtil.deleteDir(feature);
+    call(source(main));
+
+    old.onExit().join();
+  }
+
+  // As while a sync writes the files again.
+  @Test
+  void call_mcpArgsMissingForAWhile_theWorkerKept() throws IOException {
+    final Path checkout = checkout("repo", jdk("jdk-a"));
+    router = router(checkout, Map.of());
+    final long worker = pid(call(source(checkout)));
+    final Path args = checkout.resolve(LatheLayout.LATHE_DIR).resolve(LatheLayout.MCP_ARGS_FILE);
+    final String recorded = Files.readString(args);
+
+    Files.delete(args);
+    assertThat(pid(call(source(checkout)))).isEqualTo(worker);
+
+    Files.writeString(args, recorded);
+    assertThat(pid(call(source(checkout)))).isEqualTo(worker);
+  }
+
+  // A build writes the files one by one, so what they say meanwhile is no setup of the checkout's.
+  @Test
+  void call_setupChangesDuringABuild_theWorkerKeptUntilItEnds() throws IOException {
+    final Path main = checkout("main", jdk("jdk-a"));
+    final Path building = checkout("building", jdk("jdk-b"));
+    final Path lock = LatheLayout.reactorLockFile(building.resolve(LatheLayout.LATHE_DIR));
+    router = router(main, Map.of());
+    final ProcessHandle old = worker(call(source(building)));
+
+    LatheLock.acquire(lock);
+    addOption(building);
+    call(source(main));
+    assertThat(worker(call(source(building)))).isEqualTo(old);
+
+    LatheLock.release(lock);
+    assertThat(worker(call(source(building)))).isNotEqualTo(old);
+    old.onExit().join();
+  }
+
+  // The call that started the old worker must not take the checkout back to it.
+  @Test
+  void call_syncedWhileItsWorkerStarts_answeredByTheNewOne() throws Exception {
+    final Path gated = jdk(FakeWorker.GATED_JDK);
+    final Path checkout = checkout("repo", gated);
+    router = router(checkout, Map.of());
+    final CompletableFuture<String> starting = async(() -> call(source(checkout)));
+    FakeWorker.awaitFile(gated.resolve(FakeWorker.STARTING));
+
+    record(checkout, LatheLayout.JAVA_HOME_FILE, jdk("jdk-a").toString());
+    final long current = pid(call(source(checkout)));
+    Files.writeString(gated.resolve(FakeWorker.OPEN), "");
+
+    assertThat(pid(starting.join())).isEqualTo(current);
+    assertThat(pid(call(null))).isEqualTo(current);
+    final long old = Long.parseLong(Files.readString(gated.resolve(FakeWorker.STARTING)));
+    ProcessHandle.of(old).ifPresent(worker -> worker.onExit().join());
+  }
+
+  // A test run under way keeps its worker, which ends once it has answered.
+  @Test
+  void call_syncedToAnotherSetupWhileTheOldWorkerAnswers_answeredThenEnds() throws Exception {
+    final Path jdk = jdk("jdk-a");
+    final Path checkout = checkout("repo", jdk);
+    router = router(checkout, Map.of());
+    final ProcessHandle old = worker(call(source(checkout)));
+    final CompletableFuture<CallToolResult> slow =
+        async(() -> forward(FakeWorker.SLOW_TOOL, Map.of("file", source(checkout).toString())));
+    FakeWorker.awaitFile(jdk.resolve(FakeWorker.STARTING));
+
+    addOption(checkout);
+    assertThat(worker(call(source(checkout)))).isNotEqualTo(old);
+
+    assertThat(slow).isNotDone();
+    Files.writeString(jdk.resolve(FakeWorker.OPEN), "");
+    assertThat(worker(text(slow.join()))).isEqualTo(old);
+    old.onExit().join();
+  }
+
+  @Test
+  void close_supersededWorkerAnswering_endsIt() throws Exception {
+    final Path jdk = jdk("jdk-a");
+    final Path checkout = checkout("repo", jdk);
+    router = router(checkout, Map.of());
+    final ProcessHandle old = worker(call(source(checkout)));
+    final CompletableFuture<CallToolResult> slow =
+        async(() -> forward(FakeWorker.SLOW_TOOL, Map.of("file", source(checkout).toString())));
+    FakeWorker.awaitFile(jdk.resolve(FakeWorker.STARTING));
+    addOption(checkout);
+    call(source(checkout));
+
+    router.close();
+
+    old.onExit().join();
+    assertThat(slow.join().isError()).isTrue();
+  }
+
+  @Test
+  void call_syncedToASetupThatDoesNotStart_theOldWorkerKept() throws IOException {
+    final Path checkout = checkout("repo", jdk("jdk-a"));
+    router =
+        new LatheMcpRouter(
+            checkout,
+            Map.of(),
+            (start, env) ->
+                start.setup().addedOptions().isEmpty()
+                    ? fakeWorker(start, env)
+                    : List.of(tmp.resolve("no-such-java").toString()),
+            McpJsonDefaults.getMapper());
+    final long old = pid(call(source(checkout)));
+
+    addOption(checkout);
+
+    assertThat(callResult(source(checkout)).isError()).isTrue();
+    assertThat(pid(call(null))).isEqualTo(old);
   }
 
   @Test
@@ -476,10 +682,19 @@ class LatheMcpRouterTest {
         startDir, env, LatheMcpRouterTest::fakeWorker, McpJsonDefaults.getMapper());
   }
 
+  private static LatheMcpRouter router(final Path startDir, final List<String> command) {
+    return new LatheMcpRouter(
+        startDir, Map.of(), (start, env) -> command, McpJsonDefaults.getMapper());
+  }
+
+  private static String testJava() {
+    return javaBinary(Path.of(System.getProperty(LatheLayout.JAVA_HOME_PROPERTY))).toString();
+  }
+
   // FakeWorker on the test JDK, told the JDK its checkout records.
   private static List<String> fakeWorker(final WorkerStart start, final Map<String, String> env) {
     return List.of(
-        javaBinary(Path.of(System.getProperty(LatheLayout.JAVA_HOME_PROPERTY))).toString(),
+        testJava(),
         "-cp",
         System.getProperty("java.class.path"),
         FakeWorker.class.getName(),
@@ -558,6 +773,15 @@ class LatheMcpRouterTest {
 
   private static Path javaBinary(final Path javaHome) {
     return javaHome.resolve(LatheLayout.BIN_DIR).resolve(Platform.WINDOWS ? "java.exe" : "java");
+  }
+
+  // What a sync leaves when the build has come to need an option.
+  private static void addOption(final Path checkout) throws IOException {
+    record(checkout, LatheLayout.JVM_ARGS_FILE, "--add-opens=java.base/java.lang=ALL-UNNAMED");
+  }
+
+  private static ProcessHandle worker(final String answer) {
+    return ProcessHandle.of(pid(answer)).orElseThrow();
   }
 
   private static long pid(final String answer) {

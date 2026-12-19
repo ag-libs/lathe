@@ -11,7 +11,11 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.logging.Logger;
 import reactor.core.publisher.Mono;
@@ -29,18 +33,31 @@ final class WorkerTransport implements McpClientTransport {
   private final BufferedReader output;
   private final OutputStream input;
   private final McpJsonMapper mapper;
+  private final Consumer<String> crashReport;
   private final AtomicBoolean connected = new AtomicBoolean();
   private final CompletableFuture<Void> outputEnded = new CompletableFuture<>();
 
-  WorkerTransport(final Process process, final McpJsonMapper mapper) {
+  // A JVM that crashes prints its report on stdout, also with the options that send its other
+  // output to stderr: the report's lines, which start with #, go to crashReport.
+  WorkerTransport(
+      final Process process, final McpJsonMapper mapper, final Consumer<String> crashReport) {
     this.output = process.inputReader(StandardCharsets.UTF_8);
     this.input = process.getOutputStream();
     this.mapper = mapper;
+    this.crashReport = crashReport;
   }
 
   // Completes when the worker sends no more, after which no request is answered.
   CompletableFuture<Void> outputEnded() {
     return outputEnded;
+  }
+
+  void awaitOutputEnd(final long millis) throws InterruptedException {
+    try {
+      outputEnded.get(millis, TimeUnit.MILLISECONDS);
+    } catch (final ExecutionException | TimeoutException e) {
+      LOG.fine(() -> "[worker] output still open after %dms".formatted(millis));
+    }
   }
 
   // Once: the SDK connects again for a request that meets a closed client.
@@ -114,6 +131,11 @@ final class WorkerTransport implements McpClientTransport {
     try {
       return Optional.of(McpSchema.deserializeJsonRpcMessage(mapper, line));
     } catch (final IOException | RuntimeException e) {
+      if (line.startsWith("#")) {
+        crashReport.accept(line);
+        return Optional.empty();
+      }
+
       LOG.warning(
           () ->
               "[worker] dropped a %d-char line that is not a JSON-RPC message"

@@ -3,6 +3,7 @@ package io.github.aglibs.lathe.mcp;
 import io.github.aglibs.lathe.core.FileUtil;
 import io.github.aglibs.lathe.core.LatheFlags;
 import io.github.aglibs.lathe.core.LatheLayout;
+import io.github.aglibs.lathe.core.LatheLock;
 import io.github.aglibs.lathe.core.LatheWorkspace;
 import io.github.aglibs.lathe.core.Platform;
 import io.github.aglibs.lathe.core.Stopwatch;
@@ -19,12 +20,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiFunction;
 import java.util.logging.Level;
@@ -107,9 +112,17 @@ public final class LatheMcpRouter {
   private final BiFunction<WorkerStart, Map<String, String>, List<String>> command;
   private final McpJsonMapper mapper;
   // By setup: a worker, or the start under way that calls about checkouts of that setup wait for.
-  // This and closed change only under the lock, which is never held while a worker starts, answers
-  // or closes: a worker slow to start holds up no call to another.
+  // This and the fields below change only under the lock, which is never held while a worker
+  // starts, answers or closes: a worker slow to start holds up no call to another.
   private final Map<Setup, CompletableFuture<Route>> workers = new LinkedHashMap<>();
+  // The checkouts called about and the setup each records. A worker whose setup none of them has,
+  // as after a sync, is closed, unless calls naming no file still go to it.
+  private final Map<Path, Setup> served = new HashMap<>();
+  // The calls each worker is answering, the workers to close once they answer none, and those
+  // closing, which the end of the session waits for.
+  private final Map<WorkerProcess, Integer> calls = new HashMap<>();
+  private final Set<WorkerProcess> superseded = new HashSet<>();
+  private final Set<WorkerProcess> closing = new HashSet<>();
   // The last call's start, whose worker a call naming no file goes to, as in a session's engines.
   // With the setup it had: a sync since may have recorded one whose worker last answered for
   // another checkout, and would answer this call for that one.
@@ -147,6 +160,7 @@ public final class LatheMcpRouter {
   String startInstructions() {
     final Route route = routeFor(List.of());
     if (route.worker() != null) {
+      release(route.worker());
       return route.worker().instructions();
     }
 
@@ -174,9 +188,18 @@ public final class LatheMcpRouter {
 
   private synchronized List<CompletableFuture<Route>> takeAll() {
     closed = true;
-    final List<CompletableFuture<Route>> taken = List.copyOf(workers.values());
+    final var taken = new ArrayList<CompletableFuture<Route>>(workers.values());
+    for (final WorkerProcess worker : superseded) {
+      taken.add(CompletableFuture.completedFuture(Route.to(worker)));
+    }
+
+    for (final WorkerProcess worker : closing) {
+      taken.add(CompletableFuture.completedFuture(Route.to(worker)));
+    }
+
     workers.clear();
-    return taken;
+    superseded.clear();
+    return List.copyOf(taken);
   }
 
   // The worker's command: the recorded JDK's java with the launcher's options, the checkout's
@@ -235,6 +258,8 @@ public final class LatheMcpRouter {
       return McpText.error(
           "Lathe's worker on %s stopped while answering %s (%s); the next call starts a new one. Its log is in %s."
               .formatted(worker.javaHome(), tool, e.getMessage(), LatheLayout.logsDir()));
+    } finally {
+      release(worker);
     }
   }
 
@@ -253,7 +278,7 @@ public final class LatheMcpRouter {
   // The worker for the checkouts a call's paths are in. A path in Lathe's cache (a dependency's or
   // the JDK's sources) or in no checkout goes to the last worker, which says whether it reads it;
   // a call with no other path goes there too, before any call to the start directory's. Only a
-  // call a worker can take becomes the last.
+  // call a worker can take becomes the last. The caller releases the worker once it has answered.
   private Route routeFor(final List<Path> paths) {
     final Map<Setup, WorkerStart> starts = new LinkedHashMap<>();
     for (final Path path : paths) {
@@ -276,12 +301,134 @@ public final class LatheMcpRouter {
       return Route.refused(EngineRegistry.noWorkspace(startDir));
     }
 
+    note(start.get());
     final Route route = running(start.get());
-    if (route.worker() != null) {
-      last = start.get();
+    if (route.worker() == null) {
+      return route;
     }
 
+    // A worker may take seconds to start: after a sync meanwhile, the call is routed again. Not for
+    // a borrowed worker, which is right for whatever setup the checkout had.
+    final boolean named = !starts.isEmpty();
+    final Map<Path, Setup> recorded = recordedSetups();
+    final Setup setup = start.get().setup();
+    final boolean outdated =
+        named
+            && !setup.mcpArgs().isEmpty()
+            && !recorded.getOrDefault(start.get().dir(), setup).equals(setup);
+    if (outdated || !take(start.get(), named, route.worker(), recorded)) {
+      return routeFor(paths);
+    }
+
+    closeSuperseded();
     return route;
+  }
+
+  // Before its worker starts, so no other call finds that worker without a checkout. A checkout
+  // with no MCP argfile yet borrows a worker: it has no setup to note.
+  private synchronized void note(final WorkerStart start) {
+    if (!start.setup().mcpArgs().isEmpty()) {
+      served.put(start.dir(), start.setup());
+    }
+  }
+
+  // What each checkout served so far records now. One whose .lathe/ a sync is writing again keeps
+  // the setup it had; one removed (git worktree remove) has none.
+  private Map<Path, Setup> recordedSetups() {
+    final Map<Path, Setup> known;
+    synchronized (this) {
+      known = Map.copyOf(served);
+    }
+
+    final var recorded = new HashMap<Path, Setup>();
+    for (final Map.Entry<Path, Setup> checkout : known.entrySet()) {
+      if (Files.isDirectory(checkout.getKey())) {
+        final Setup now =
+            workerStart(checkout.getKey())
+                .map(WorkerStart::setup)
+                .filter(setup -> !setup.mcpArgs().isEmpty())
+                .orElse(checkout.getValue());
+        recorded.put(checkout.getKey(), now);
+      }
+    }
+
+    return Map.copyOf(recorded);
+  }
+
+  // Counts a call on worker, which keeps it open, and gives up the workers no call can need. False
+  // when another call gave up this one.
+  private synchronized boolean take(
+      final WorkerStart start,
+      final boolean named,
+      final WorkerProcess worker,
+      final Map<Path, Setup> recorded) {
+    if (workers.values().stream().noneMatch(current -> isDoneWith(current, worker))) {
+      return false;
+    }
+
+    calls.merge(worker, 1, Integer::sum);
+    // A call naming no file follows the last one, and must not undo one made meanwhile.
+    if (named || last == null || !Files.isDirectory(last.dir())) {
+      last = start;
+    }
+
+    served.keySet().removeIf(dir -> !Files.isDirectory(dir));
+    served.putAll(recorded);
+    final var needed = new HashSet<Setup>(served.values());
+    needed.add(last.setup());
+    for (final Setup setup : List.copyOf(workers.keySet())) {
+      if (!needed.contains(setup)) {
+        supersede(setup);
+      }
+    }
+
+    return true;
+  }
+
+  // One still starting is looked at again by the next call.
+  private void supersede(final Setup setup) {
+    final CompletableFuture<Route> worker = workers.get(setup);
+    if (worker.isDone() && isUsable(worker)) {
+      workers.remove(setup);
+      superseded.add(worker.join().worker());
+    }
+  }
+
+  private void release(final WorkerProcess worker) {
+    synchronized (this) {
+      calls.computeIfPresent(worker, (key, count) -> count == 1 ? null : count - 1);
+    }
+
+    closeSuperseded();
+  }
+
+  // On threads of their own: a worker may take seconds to close its engines, and the call that
+  // finds it superseded has its answer from another.
+  private void closeSuperseded() {
+    for (final WorkerProcess worker : takeIdleSuperseded()) {
+      LOG.info(() -> "[worker] closing jdk=%s superseded".formatted(worker.javaHome()));
+      final var closer = new Thread(() -> closeIdle(worker), "lathe-worker-close");
+      closer.setDaemon(true);
+      closer.start();
+    }
+  }
+
+  private void closeIdle(final WorkerProcess worker) {
+    try {
+      worker.close();
+    } finally {
+      synchronized (this) {
+        closing.remove(worker);
+      }
+    }
+  }
+
+  private synchronized List<WorkerProcess> takeIdleSuperseded() {
+    final List<WorkerProcess> idle =
+        superseded.stream().filter(worker -> !calls.containsKey(worker)).toList();
+    idle.forEach(superseded::remove);
+    closing.addAll(idle);
+    return idle;
   }
 
   // A last checkout removed since (git worktree remove) has nothing to start a worker from.
@@ -360,7 +507,7 @@ public final class LatheMcpRouter {
     } catch (final RuntimeException e) {
       LOG.log(Level.SEVERE, e, () -> "[worker] %s did not start".formatted(start.javaHome()));
       return Route.refused(
-          "Lathe could not start its worker on %s for %s (%s). Its log is in %s."
+          "Lathe could not start its worker on %s for %s (%s). Sync that checkout again if a file it starts from is gone. Its log is in %s."
               .formatted(
                   start.javaHome(), start.checkout(), e.getMessage(), LatheLayout.logsDir()));
     }
@@ -381,13 +528,12 @@ public final class LatheMcpRouter {
   }
 
   private synchronized boolean forget(final WorkerProcess worker) {
-    return workers
-        .values()
-        .removeIf(
-            current ->
-                current.isDone()
-                    && !current.isCompletedExceptionally()
-                    && current.join().worker() == worker);
+    return workers.values().removeIf(current -> isDoneWith(current, worker));
+  }
+
+  private static boolean isDoneWith(
+      final CompletableFuture<Route> start, final WorkerProcess worker) {
+    return start.isDone() && !start.isCompletedExceptionally() && start.join().worker() == worker;
   }
 
   // Where a worker for path starts: at the nearest .lathe/ in path's own checkout, or, in a linked
@@ -399,20 +545,29 @@ public final class LatheMcpRouter {
     }
 
     return LatheWorkspace.rootInCheckout(dir)
-        .map(root -> new WorkerStart(root, root, setup(root)))
+        .map(root -> new WorkerStart(root, root, setup(root, root)))
         .or(
             () ->
                 LatheWorkspace.worktreeRoot(dir)
                     .flatMap(worktree -> WorktreeSeed.source(worktree, dir))
                     .map(
                         seed ->
-                            new WorkerStart(seed.root(), seed.mainRoot(), setup(seed.mainRoot()))));
+                            new WorkerStart(
+                                seed.root(),
+                                seed.mainRoot(),
+                                setup(seed.root(), seed.mainRoot()))));
   }
 
   // Error Prone's and the formatters' module access is what most builds record in jvm.args, and the
   // MCP argfile grants every worker the same: such a build needs no worker of its own.
-  private Setup setup(final Path checkout) {
+  // A build writes the files one by one: until it ends, dir keeps the setup it was served with.
+  private Setup setup(final Path dir, final Path checkout) {
     final Path lathe = checkout.resolve(LatheLayout.LATHE_DIR);
+    final Setup known = servedSetup(dir);
+    if (known != null && LatheLock.isBuilding(LatheLayout.reactorLockFile(lathe))) {
+      return known;
+    }
+
     final List<String> mcpArgs = lines(lathe.resolve(LatheLayout.MCP_ARGS_FILE));
     final List<String> addedOptions =
         lines(lathe.resolve(LatheLayout.JVM_ARGS_FILE)).stream()
@@ -420,6 +575,10 @@ public final class LatheMcpRouter {
             .sorted()
             .toList();
     return new Setup(javaHome(checkout), mcpArgs, addedOptions);
+  }
+
+  private synchronized Setup servedSetup(final Path dir) {
+    return served.get(dir);
   }
 
   // jvm.args has an option as --add-exports=x, the MCP argfile as --add-exports and x, a line each.
