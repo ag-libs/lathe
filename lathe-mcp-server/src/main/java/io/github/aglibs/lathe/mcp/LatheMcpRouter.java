@@ -15,7 +15,6 @@ import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.io.IOException;
-import java.io.Serial;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,7 +25,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.function.BiFunction;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -50,12 +48,30 @@ public final class LatheMcpRouter {
     }
   }
 
-  // A call no worker can answer, with the reason and the step.
-  static final class RouteException extends RuntimeException {
-    @Serial private static final long serialVersionUID = 1L;
+  // Where a call goes: the worker that takes it, or why none can, for the agent, with the step.
+  private record Route(WorkerProcess worker, String refusal) {
+    Route {
+      ValidCheck.check()
+          .assertTrue((worker == null) != (refusal == null), "either a worker or a refusal")
+          .validate();
+    }
 
-    RouteException(final String message) {
-      super(message, null, false, false);
+    static Route to(final WorkerProcess worker) {
+      return new Route(worker, null);
+    }
+
+    static Route refused(final String refusal) {
+      return new Route(null, refusal);
+    }
+
+    boolean isRunning() {
+      return worker != null && !worker.hasExited();
+    }
+
+    void close() {
+      if (worker != null) {
+        worker.close();
+      }
     }
   }
 
@@ -64,11 +80,11 @@ public final class LatheMcpRouter {
   private final BiFunction<WorkerStart, Map<String, String>, List<String>> command;
   private final McpJsonMapper mapper;
   // By the JDK each records: a worker, or the start under way that calls about that JDK wait for.
-  // This, last and closed change only under the lock, which is never held while a worker starts,
-  // answers or closes: a JDK whose worker is slow to start holds up no call about another.
-  private final Map<Path, CompletableFuture<WorkerProcess>> workers = new HashMap<>();
+  // This and closed change only under the lock, which is never held while a worker starts, answers
+  // or closes: a JDK whose worker is slow to start holds up no call about another.
+  private final Map<Path, CompletableFuture<Route>> workers = new HashMap<>();
   // The checkout of the last call, which a call naming no file goes to, as in a session's engines.
-  private WorkerStart last;
+  private volatile WorkerStart last;
   // A tool call still running when the session ends must not start a worker nothing will close.
   private boolean closed;
 
@@ -100,14 +116,15 @@ public final class LatheMcpRouter {
   // A checkout whose worker did not start gets this version's instructions: the session has a
   // workspace, and each call says why it is not answered until a worker starts.
   String startInstructions() {
-    try {
-      return workerFor(List.of()).instructions();
-    } catch (final RouteException e) {
-      LOG.warning(() -> "[startup] %s".formatted(e.getMessage()));
-      return workerStart(startDir).isPresent()
-          ? LatheMcpServer.INSTRUCTIONS
-          : LatheMcpServer.NO_WORKSPACE_PROLOG.formatted(e.getMessage());
+    final Route route = routeFor(List.of());
+    if (route.worker() != null) {
+      return route.worker().instructions();
     }
+
+    LOG.warning(() -> "[startup] %s".formatted(route.refusal()));
+    return workerStart(startDir).isPresent()
+        ? LatheMcpServer.INSTRUCTIONS
+        : LatheMcpServer.NO_WORKSPACE_PROLOG.formatted(route.refusal());
   }
 
   // This version's tools, each answered by the worker of the call's checkout. A worker checks the
@@ -121,14 +138,14 @@ public final class LatheMcpRouter {
   // Once: the end of input and a shutdown hook may both close the session. A worker still starting
   // closes when its start completes; it also ends with its input, which this process's exit closes.
   void close() {
-    for (final CompletableFuture<WorkerProcess> worker : takeAll()) {
-      worker.thenAccept(WorkerProcess::close);
+    for (final CompletableFuture<Route> worker : takeAll()) {
+      worker.thenAccept(Route::close);
     }
   }
 
-  private synchronized List<CompletableFuture<WorkerProcess>> takeAll() {
+  private synchronized List<CompletableFuture<Route>> takeAll() {
     closed = true;
-    final List<CompletableFuture<WorkerProcess>> taken = List.copyOf(workers.values());
+    final List<CompletableFuture<Route>> taken = List.copyOf(workers.values());
     workers.clear();
     return taken;
   }
@@ -158,14 +175,13 @@ public final class LatheMcpRouter {
 
   private CallToolResult answer(final String tool, final CallToolRequest request) {
     final var t = Stopwatch.start();
-    final WorkerProcess worker;
-    try {
-      worker = workerFor(LatheMcpTools.routingPaths(request));
-    } catch (final RuntimeException e) {
+    final Route route = routeFor(LatheMcpTools.routingPaths(request));
+    if (route.worker() == null) {
       LOG.info(() -> "[route] %s %dms refused".formatted(tool, t.elapsedMs()));
-      return McpText.error(e.getMessage());
+      return McpText.error(route.refusal());
     }
 
+    final WorkerProcess worker = route.worker();
     try {
       final CallToolResult result = worker.call(request);
       LOG.info(() -> "[route] %s jdk=%s %dms ok".formatted(tool, worker.javaHome(), t.elapsedMs()));
@@ -197,14 +213,7 @@ public final class LatheMcpRouter {
   // the JDK's sources) or in no checkout goes to the last worker, which says whether it reads it;
   // a call with no other path goes there too, before any call to the start directory's. Only a
   // call a worker can take becomes the last.
-  private WorkerProcess workerFor(final List<Path> paths) {
-    final WorkerStart start = startFor(paths);
-    final WorkerProcess worker = running(start);
-    setLast(start);
-    return worker;
-  }
-
-  private WorkerStart startFor(final List<Path> paths) {
+  private Route routeFor(final List<Path> paths) {
     final Map<Path, WorkerStart> starts = new LinkedHashMap<>();
     for (final Path path : paths) {
       if (!path.startsWith(LatheLayout.userCacheRoot())) {
@@ -213,64 +222,55 @@ public final class LatheMcpRouter {
     }
 
     if (starts.size() > 1) {
-      throw new RouteException(
+      return Route.refused(
           "The files are in checkouts on %d JDKs (%s): call once for each checkout."
               .formatted(
                   starts.size(),
                   String.join(", ", starts.keySet().stream().map(Path::toString).toList())));
     }
 
-    return starts.isEmpty() ? lastOrStart() : starts.values().iterator().next();
+    final Optional<WorkerStart> start = starts.values().stream().findFirst().or(this::lastOrStart);
+    if (start.isEmpty()) {
+      return Route.refused(EngineRegistry.noWorkspace(startDir));
+    }
+
+    final Route route = running(start.get());
+    if (route.worker() != null) {
+      last = start.get();
+    }
+
+    return route;
   }
 
   // A last checkout removed since (git worktree remove) has nothing to start a worker from.
-  private WorkerStart lastOrStart() {
-    final WorkerStart previous = last();
-    if (previous != null && Files.isDirectory(previous.checkout())) {
-      return previous;
-    }
-
-    return workerStart(startDir)
-        .orElseThrow(() -> new RouteException(EngineRegistry.noWorkspace(startDir)));
-  }
-
-  private synchronized WorkerStart last() {
-    return last;
-  }
-
-  private synchronized void setLast(final WorkerStart start) {
-    last = start;
+  private Optional<WorkerStart> lastOrStart() {
+    final WorkerStart previous = last;
+    return previous != null && Files.isDirectory(previous.checkout())
+        ? Optional.of(previous)
+        : workerStart(startDir);
   }
 
   // The worker on start's JDK. The SDK runs tool handlers on several threads: the call that
   // reserves the JDK starts its worker, on its own thread, and others about that JDK wait for it.
-  private WorkerProcess running(final WorkerStart start) {
-    final var reserved = new CompletableFuture<WorkerProcess>();
-    final CompletableFuture<WorkerProcess> worker = reserve(start.javaHome(), reserved);
+  private Route running(final WorkerStart start) {
+    final var reserved = new CompletableFuture<Route>();
+    final CompletableFuture<Route> worker = reserve(start.javaHome(), reserved);
     if (worker == reserved) {
       reserved.completeAsync(() -> started(start), Runnable::run);
     }
 
-    try {
-      return worker.join();
-    } catch (final CompletionException e) {
-      if (e.getCause() instanceof final RouteException reason) {
-        throw reason;
-      }
-
-      throw e;
-    }
+    return worker.join();
   }
 
   // The JDK's worker or start under way, else reserved in its place: there was none, its start
   // failed, or it has exited since.
-  private synchronized CompletableFuture<WorkerProcess> reserve(
-      final Path javaHome, final CompletableFuture<WorkerProcess> reserved) {
+  private synchronized CompletableFuture<Route> reserve(
+      final Path javaHome, final CompletableFuture<Route> reserved) {
     if (closed) {
-      throw new RouteException("the session has ended");
+      return CompletableFuture.completedFuture(Route.refused("the session has ended"));
     }
 
-    final CompletableFuture<WorkerProcess> current = workers.get(javaHome);
+    final CompletableFuture<Route> current = workers.get(javaHome);
     if (current != null && (!current.isDone() || isRunning(current))) {
       return current;
     }
@@ -279,13 +279,13 @@ public final class LatheMcpRouter {
     return reserved;
   }
 
-  private static boolean isRunning(final CompletableFuture<WorkerProcess> completed) {
-    return !completed.isCompletedExceptionally() && !completed.join().hasExited();
+  private static boolean isRunning(final CompletableFuture<Route> completed) {
+    return !completed.isCompletedExceptionally() && completed.join().isRunning();
   }
 
-  private WorkerProcess started(final WorkerStart start) {
+  private Route started(final WorkerStart start) {
     if (!Files.isRegularFile(javaBinary(start.javaHome()))) {
-      throw new RouteException(
+      return Route.refused(
           "%s records the JDK %s, which is not installed (a JDK update changes its folder). Sync that checkout again to record the JDK its build uses, or set %s."
               .formatted(start.checkout(), start.javaHome(), LatheFlags.JAVA_HOME_ENV));
     }
@@ -293,7 +293,7 @@ public final class LatheMcpRouter {
     final Path argfile =
         start.checkout().resolve(LatheLayout.LATHE_DIR).resolve(LatheLayout.MCP_ARGS_FILE);
     if (!Files.isRegularFile(argfile)) {
-      throw new RouteException(
+      return Route.refused(
           "%s has no %s. Sync it again: %s"
               .formatted(start.checkout(), argfile, LatheLayout.SETUP_REMEDIATION));
     }
@@ -306,7 +306,7 @@ public final class LatheMcpRouter {
               start.javaHome(), start.checkout(), command.apply(start, env), mapper);
     } catch (final RuntimeException e) {
       LOG.log(Level.SEVERE, e, () -> "[worker] %s did not start".formatted(start.javaHome()));
-      throw new RouteException(
+      return Route.refused(
           "Lathe could not start its worker on %s for %s (%s). Its log is in %s."
               .formatted(
                   start.javaHome(), start.checkout(), e.getMessage(), LatheLayout.logsDir()));
@@ -316,7 +316,7 @@ public final class LatheMcpRouter {
         () ->
             "[worker] started jdk=%s checkout=%s %dms"
                 .formatted(start.javaHome(), start.checkout(), t.elapsedMs()));
-    return worker;
+    return Route.to(worker);
   }
 
   // A worker that failed a call is closed and forgotten, so the next call starts another. Once, by
@@ -328,11 +328,11 @@ public final class LatheMcpRouter {
   }
 
   private synchronized boolean forget(final WorkerProcess worker) {
-    final CompletableFuture<WorkerProcess> current = workers.get(worker.javaHome());
+    final CompletableFuture<Route> current = workers.get(worker.javaHome());
     return current != null
         && current.isDone()
         && !current.isCompletedExceptionally()
-        && current.join() == worker
+        && current.join().worker() == worker
         && workers.remove(worker.javaHome(), current);
   }
 

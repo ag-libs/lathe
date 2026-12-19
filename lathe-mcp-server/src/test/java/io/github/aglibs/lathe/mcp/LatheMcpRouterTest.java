@@ -2,6 +2,7 @@ package io.github.aglibs.lathe.mcp;
 
 import static io.github.aglibs.lathe.mcp.McpFixtures.text;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.aglibs.lathe.core.LatheFlags;
 import io.github.aglibs.lathe.core.LatheLayout;
@@ -13,6 +14,7 @@ import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -156,6 +158,15 @@ class LatheMcpRouterTest {
     assertThat(result.isError()).isTrue();
     assertThat(text(result))
         .contains("jdk-removed", "not installed", "Sync", LatheFlags.JAVA_HOME_ENV);
+  }
+
+  // Not an answer the router foresees: the SDK logs it and sends the agent its message.
+  @Test
+  void call_unexpectedFailure_propagates() {
+    router = router(tmp, Map.of());
+
+    assertThatThrownBy(() -> forward("outline", Map.of("file", "a\0b")))
+        .isInstanceOf(InvalidPathException.class);
   }
 
   @Test
