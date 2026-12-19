@@ -14,7 +14,7 @@ Keep the workspace synced: run a sync whenever build files change, or Lathe asks
 1. If your project is new to Lathe, start with the [first build](../../README.md#set-up-a-project).
    To leave the project unchanged, set up only your checkout: on [Maven](maven.md#set-up-without-changing-the-project) with `mvn -N io.github.ag-libs:lathe-maven-plugin:personal` and the build it prints, on [Gradle](gradle.md#setup) with a personal init script.
    For an OpenJDK checkout, run [Lathe's OpenJDK sync](openjdk.md#setup).
-   If you already use Lathe in your editor, your project has the MCP launcher in `.lathe/`.
+   If you already use Lathe in your editor, skip this step.
 2. Register Lathe once, for all your projects.
    The first build put this launcher in your home directory, and later syncs keep it at the newest Lathe version you have installed.
 
@@ -32,32 +32,6 @@ Keep the workspace synced: run a sync whenever build files change, or Lathe asks
 
 3. Start Claude Code in your project and ask **“Use Lathe to list the Java modules in this project.”**
    The answer lists the modules the build captured.
-
-If you registered Lathe in a project before, that registration wins over this one there.
-Run `claude mcp remove lathe --scope local` in the project to use the shared one.
-
-<details>
-<summary>Register Lathe for one project only, or share it with teammates</summary>
-
-Each project also has its own launcher in `.lathe/`.
-Register it from the project root, and start Claude Code there so the relative path resolves.
-
-**Linux or macOS**
-
-```sh
-claude mcp add --transport stdio lathe -- .lathe/lathe-mcp-launcher.sh
-```
-
-**Windows (PowerShell)**
-
-```powershell
-claude mcp add --transport stdio lathe -- cmd.exe /d /s /c .lathe\lathe-mcp-launcher.cmd
-```
-
-Add `--scope project` to save the registration in `.mcp.json` for teammates on the same platform.
-A new worktree has no `.lathe/` yet, so a session started in one needs the shared registration.
-
-</details>
 
 ## Worktrees, several projects and different JDKs
 
@@ -104,8 +78,6 @@ Claude Code also supports a [verification hook](../../examples/agents/verify-bef
 ## Troubleshooting
 
 - **Claude Code can’t find the launcher.** Run the [first build](../../README.md#set-up-a-project) of any project to install it.
-  If you registered a project’s own `.lathe/` launcher, start Claude Code from the directory containing `.lathe/`.
-- **Lathe starts but answers for the wrong version or JDK.** Run `claude mcp get lathe` in the project to see which registration is in use.
 - **Lathe reports `Sync required`.** Run the suggested command from the build root to refresh the workspace.
   A partial Maven build (for example, with `-pl`) can leave `.lathe/workspace.json` missing.
   Until a full sync records the module graph, Lathe can only check the file’s own module and refuses project-wide renames.
