@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.aglibs.lathe.core.LatheFlags;
 import io.github.aglibs.lathe.core.LatheLayout;
 import io.github.aglibs.lathe.core.Platform;
+import io.github.aglibs.lathe.mcp.LatheMcpRouter.Setup;
 import io.github.aglibs.lathe.mcp.LatheMcpRouter.WorkerStart;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification;
@@ -14,6 +15,7 @@ import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -111,6 +113,106 @@ class LatheMcpRouterTest {
     assertThat(pid(call(source(lathe)))).isEqualTo(pid(inLathe));
   }
 
+  // Two projects on one JDK: each with its own build's options, whichever was opened first.
+  @Test
+  void call_checkoutsWithOtherJvmArgsOnOneJdk_aWorkerEach() throws IOException {
+    final Path plain = checkout("plain", jdk("jdk-a"));
+    final Path flags = checkout("flags", jdk("jdk-a"));
+    record(flags, LatheLayout.JVM_ARGS_FILE, "--add-opens=java.base/java.lang=ALL-UNNAMED");
+    router = router(plain, Map.of());
+
+    final String inPlain = call(source(plain));
+    final String inFlags = call(source(flags));
+
+    assertThat(pid(inFlags)).isNotEqualTo(pid(inPlain));
+    assertThat(inFlags).containsAnyOf(startedIn(flags));
+    assertThat(pid(call(source(plain)))).isEqualTo(pid(inPlain));
+  }
+
+  // What Error Prone's builds record is what every worker is started with.
+  @Test
+  void call_jvmArgsTheWorkerHasAnyway_oneWorker() throws IOException {
+    final String access = "jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED";
+    final Path plain = checkout("plain", jdk("jdk-a"));
+    final Path flags = checkout("flags", jdk("jdk-a"));
+    record(plain, LatheLayout.MCP_ARGS_FILE, "--add-exports\n%s\n".formatted(access));
+    record(flags, LatheLayout.MCP_ARGS_FILE, "--add-exports\n%s\n".formatted(access));
+    record(flags, LatheLayout.JVM_ARGS_FILE, "--add-exports=%s\n".formatted(access));
+    router = router(plain, Map.of());
+
+    assertThat(pid(call(source(flags)))).isEqualTo(pid(call(source(plain))));
+  }
+
+  @Test
+  void call_checkoutsPinningOtherLatheVersionsOnOneJdk_aWorkerEach() throws IOException {
+    final Path older = checkout("older", jdk("jdk-a"));
+    final Path newer = checkout("newer", jdk("jdk-a"));
+    record(older, LatheLayout.MCP_ARGS_FILE, "-cp lathe-1.jar");
+    record(newer, LatheLayout.MCP_ARGS_FILE, "-cp lathe-2.jar");
+    router = router(older, Map.of());
+
+    assertThat(pid(call(source(newer)))).isNotEqualTo(pid(call(source(older))));
+  }
+
+  @Test
+  void call_checkoutSyncedWithOtherJvmArgsSince_aNewWorker() throws IOException {
+    final Path checkout = checkout("repo", jdk("jdk-a"));
+    router = router(tmp, Map.of());
+    final long first = pid(call(source(checkout)));
+
+    record(checkout, LatheLayout.JVM_ARGS_FILE, "--add-opens=java.base/java.lang=ALL-UNNAMED");
+
+    final String after = call(source(checkout));
+    assertThat(pid(after)).isNotEqualTo(first);
+    assertThat(after).containsAnyOf(startedIn(checkout));
+    assertThat(pid(call(null))).isEqualTo(pid(after));
+  }
+
+  // The worker of the setup it has now last answered for the other checkout, so it would answer a
+  // call naming no file for that one.
+  @Test
+  void call_noFileAfterASyncToAnotherWorkersSetup_theLastCallsWorker() throws IOException {
+    final Path main = checkout("main", jdk("jdk-a"));
+    final Path feature = checkout("feature", jdk("jdk-a"));
+    record(feature, LatheLayout.MCP_ARGS_FILE, "-cp lathe-older.jar");
+    router = router(main, Map.of());
+    call(source(main));
+    final long inFeature = pid(call(source(feature)));
+
+    Files.copy(
+        main.resolve(LatheLayout.LATHE_DIR).resolve(LatheLayout.MCP_ARGS_FILE),
+        feature.resolve(LatheLayout.LATHE_DIR).resolve(LatheLayout.MCP_ARGS_FILE),
+        StandardCopyOption.REPLACE_EXISTING);
+
+    assertThat(pid(call(null))).isEqualTo(inFeature);
+  }
+
+  // Its first sync has not finished: the worker says so, for that checkout.
+  @Test
+  void call_checkoutWithoutMcpArgs_theWorkerOnItsJdk() throws IOException {
+    final Path synced = checkout("synced", jdk("jdk-a"));
+    final Path fresh = checkout("fresh", jdk("jdk-a"));
+    Files.delete(fresh.resolve(LatheLayout.LATHE_DIR).resolve(LatheLayout.MCP_ARGS_FILE));
+    router = router(synced, Map.of());
+    final long inSynced = pid(call(source(synced)));
+
+    assertThat(pid(call(source(fresh)))).isEqualTo(inSynced);
+  }
+
+  @Test
+  void call_checkoutWithoutMcpArgsNoWorkerOnItsJdk_answersWithTheStep() throws IOException {
+    final Path synced = checkout("synced", jdk("jdk-a"));
+    final Path fresh = checkout("fresh", jdk("jdk-b"));
+    Files.delete(fresh.resolve(LatheLayout.LATHE_DIR).resolve(LatheLayout.MCP_ARGS_FILE));
+    router = router(synced, Map.of());
+    call(source(synced));
+
+    final CallToolResult result = callResult(source(fresh));
+
+    assertThat(result.isError()).isTrue();
+    assertThat(text(result)).contains(fresh.toString(), LatheLayout.MCP_ARGS_FILE, "Sync it again");
+  }
+
   // A call naming no file goes where the last call went, as a session's does.
   @Test
   void call_noFile_theLastCallsWorker() throws IOException {
@@ -195,7 +297,8 @@ class LatheMcpRouterTest {
             Map.of("files", List.of(source(lathe).toString(), source(other).toString())));
 
     assertThat(result.isError()).isTrue();
-    assertThat(text(result)).contains("2 JDKs", "call once for each checkout");
+    assertThat(text(result))
+        .contains(lathe.toString(), other.toString(), "call once for each checkout");
   }
 
   // An error the worker answers with is the call's answer; the worker keeps serving.
@@ -337,7 +440,7 @@ class LatheMcpRouterTest {
 
     final List<String> command =
         LatheMcpRouter.workerCommand(
-            new WorkerStart(checkout, checkout, jdk("jdk-a")),
+            new WorkerStart(checkout, checkout, new Setup(jdk("jdk-a"), List.of(), List.of())),
             Map.of(LatheFlags.JVM_OPTS_ENV, " -Da=1  -Db=2 "));
 
     assertThat(command.get(0)).isEqualTo(javaBinary(jdk("jdk-a")).toString());
@@ -356,7 +459,9 @@ class LatheMcpRouterTest {
     final Path checkout = checkout("repo", jdk("jdk-a"));
 
     final List<String> command =
-        LatheMcpRouter.workerCommand(new WorkerStart(checkout, checkout, jdk("jdk-a")), Map.of());
+        LatheMcpRouter.workerCommand(
+            new WorkerStart(checkout, checkout, new Setup(jdk("jdk-a"), List.of(), List.of())),
+            Map.of());
 
     assertThat(command)
         .hasSize(2 + LatheFlags.SERVER_STDOUT_GUARD_JVM_ARGS.size())
@@ -428,8 +533,13 @@ class LatheMcpRouterTest {
     Files.createDirectories(dir.resolve(LatheLayout.GIT_DIR));
     final Path lathe = Files.createDirectories(dir.resolve(LatheLayout.LATHE_DIR));
     Files.writeString(lathe.resolve(LatheLayout.JAVA_HOME_FILE), javaHome.toString());
-    Files.writeString(lathe.resolve(LatheLayout.MCP_ARGS_FILE), "");
+    Files.writeString(lathe.resolve(LatheLayout.MCP_ARGS_FILE), "-cp lathe.jar");
     return dir.toRealPath();
+  }
+
+  private static void record(final Path checkout, final String file, final String text)
+      throws IOException {
+    Files.writeString(checkout.resolve(LatheLayout.LATHE_DIR).resolve(file), text);
   }
 
   // A linked worktree of main at name below it, as git worktree add writes one.

@@ -20,7 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.HashMap;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,25 +33,45 @@ import java.util.stream.Stream;
 
 /**
  * The MCP server a client starts. It compiles nothing: each tool call goes to a worker, a Lathe MCP
- * server on the JDK the call's checkout records. Checkouts that record one JDK share its worker,
- * which serves them as one session does (a main checkout and its worktrees); a checkout on another
- * JDK gets its own, so no JVM compiles a checkout on a JDK it does not record.
+ * server on the JDK the call's checkout records. Checkouts with one setup (the JDK, the Lathe
+ * version, the JVM options) share a worker, which serves them as one session does (a main checkout
+ * and its worktrees); any other gets its own, so no JVM compiles a checkout on a JDK it does not
+ * record.
  */
 public final class LatheMcpRouter {
 
   private static final Logger LOG = Logger.getLogger(LatheMcpRouter.class.getName());
 
+  // What sets one worker's JVM apart from another's: the JDK a checkout records, the lines of its
+  // MCP argfile, which names the jars of the Lathe version it pins, and the options .lathe/jvm.args
+  // adds to it. Checkouts share a worker only when all of it is equal: on the JDK alone, a project
+  // would run with the options and the version of whichever project was opened first.
+  record Setup(Path javaHome, List<String> mcpArgs, List<String> addedOptions) {
+    Setup {
+      ValidCheck.check()
+          .notNull(javaHome, "javaHome")
+          .notNull(mcpArgs, "mcpArgs")
+          .notNull(addedOptions, "addedOptions")
+          .validate();
+      mcpArgs = List.copyOf(mcpArgs);
+      addedOptions = List.copyOf(addedOptions);
+    }
+  }
+
   // Where a worker starts: in dir, which a call naming no file is about, from the .lathe/ of
-  // checkout (its launcher arguments, the Lathe version that checkout pins), on the JDK checkout
-  // records. The two differ in a linked worktree with no .lathe/ yet: the worker starts from its
-  // main checkout's, and seeds the worktree it starts in.
-  record WorkerStart(Path dir, Path checkout, Path javaHome) {
+  // checkout, with the setup checkout records. The two differ in a linked worktree with no .lathe/
+  // yet: the worker starts from its main checkout's, and seeds the worktree it starts in.
+  record WorkerStart(Path dir, Path checkout, Setup setup) {
     WorkerStart {
       ValidCheck.check()
           .notNull(dir, "dir")
           .notNull(checkout, "checkout")
-          .notNull(javaHome, "javaHome")
+          .notNull(setup, "setup")
           .validate();
+    }
+
+    Path javaHome() {
+      return setup.javaHome();
     }
   }
 
@@ -86,11 +106,13 @@ public final class LatheMcpRouter {
   private final Map<String, String> env;
   private final BiFunction<WorkerStart, Map<String, String>, List<String>> command;
   private final McpJsonMapper mapper;
-  // By the JDK each records: a worker, or the start under way that calls about that JDK wait for.
+  // By setup: a worker, or the start under way that calls about checkouts of that setup wait for.
   // This and closed change only under the lock, which is never held while a worker starts, answers
-  // or closes: a JDK whose worker is slow to start holds up no call about another.
-  private final Map<Path, CompletableFuture<Route>> workers = new HashMap<>();
-  // The checkout of the last call, which a call naming no file goes to, as in a session's engines.
+  // or closes: a worker slow to start holds up no call to another.
+  private final Map<Setup, CompletableFuture<Route>> workers = new LinkedHashMap<>();
+  // The last call's start, whose worker a call naming no file goes to, as in a session's engines.
+  // With the setup it had: a sync since may have recorded one whose worker last answered for
+  // another checkout, and would answer this call for that one.
   private volatile WorkerStart last;
   // A tool call still running when the session ends must not start a worker nothing will close.
   private boolean closed;
@@ -233,19 +255,20 @@ public final class LatheMcpRouter {
   // a call with no other path goes there too, before any call to the start directory's. Only a
   // call a worker can take becomes the last.
   private Route routeFor(final List<Path> paths) {
-    final Map<Path, WorkerStart> starts = new LinkedHashMap<>();
+    final Map<Setup, WorkerStart> starts = new LinkedHashMap<>();
     for (final Path path : paths) {
       if (!path.startsWith(LatheLayout.userCacheRoot())) {
-        workerStart(path).ifPresent(start -> starts.putIfAbsent(start.javaHome(), start));
+        workerStart(path).ifPresent(start -> starts.putIfAbsent(start.setup(), start));
       }
     }
 
     if (starts.size() > 1) {
       return Route.refused(
-          "The files are in checkouts on %d JDKs (%s): call once for each checkout."
+          "The files are in checkouts that Lathe serves with separate workers (%s): call once for each checkout."
               .formatted(
-                  starts.size(),
-                  String.join(", ", starts.keySet().stream().map(Path::toString).toList())));
+                  String.join(
+                      ", ",
+                      starts.values().stream().map(start -> start.dir().toString()).toList())));
     }
 
     final Optional<WorkerStart> start = starts.values().stream().findFirst().or(this::lastOrStart);
@@ -269,11 +292,11 @@ public final class LatheMcpRouter {
         : workerStart(startDir);
   }
 
-  // The worker on start's JDK. The SDK runs tool handlers on several threads: the call that
-  // reserves the JDK starts its worker, on its own thread, and others about that JDK wait for it.
+  // The worker for start's setup. The SDK runs tool handlers on several threads: the call that
+  // reserves the setup starts its worker, on its own thread, and others of that setup wait for it.
   private Route running(final WorkerStart start) {
     final var reserved = new CompletableFuture<Route>();
-    final CompletableFuture<Route> worker = reserve(start.javaHome(), reserved);
+    final CompletableFuture<Route> worker = reserve(start.setup(), reserved);
     if (worker == reserved) {
       reserved.completeAsync(() -> started(start), Runnable::run);
     }
@@ -281,25 +304,37 @@ public final class LatheMcpRouter {
     return worker.join();
   }
 
-  // The JDK's worker or start under way, else reserved in its place: there was none, its start
+  // The setup's worker or start under way, else reserved in its place: there was none, its start
   // failed, or it has exited since.
   private synchronized CompletableFuture<Route> reserve(
-      final Path javaHome, final CompletableFuture<Route> reserved) {
+      final Setup setup, final CompletableFuture<Route> reserved) {
     if (closed) {
       return CompletableFuture.completedFuture(Route.refused("the session has ended"));
     }
 
-    final CompletableFuture<Route> current = workers.get(javaHome);
-    if (current != null && (!current.isDone() || isRunning(current))) {
+    final CompletableFuture<Route> current =
+        setup.mcpArgs().isEmpty() ? onJdk(setup.javaHome()) : workers.get(setup);
+    if (current != null && isUsable(current)) {
       return current;
     }
 
-    workers.put(javaHome, reserved);
+    workers.put(setup, reserved);
     return reserved;
   }
 
-  private static boolean isRunning(final CompletableFuture<Route> completed) {
-    return !completed.isCompletedExceptionally() && completed.join().isRunning();
+  // A checkout whose first sync has not finished has no MCP argfile to start a worker from, but any
+  // worker on its JDK can answer for it, and says what is missing. The first one started, if any.
+  private CompletableFuture<Route> onJdk(final Path javaHome) {
+    return workers.entrySet().stream()
+        .filter(entry -> entry.getKey().javaHome().equals(javaHome) && isUsable(entry.getValue()))
+        .map(Map.Entry::getValue)
+        .findFirst()
+        .orElse(null);
+  }
+
+  // Starting or running.
+  private static boolean isUsable(final CompletableFuture<Route> worker) {
+    return !worker.isDone() || (!worker.isCompletedExceptionally() && worker.join().isRunning());
   }
 
   private Route started(final WorkerStart start) {
@@ -346,12 +381,13 @@ public final class LatheMcpRouter {
   }
 
   private synchronized boolean forget(final WorkerProcess worker) {
-    final CompletableFuture<Route> current = workers.get(worker.javaHome());
-    return current != null
-        && current.isDone()
-        && !current.isCompletedExceptionally()
-        && current.join().worker() == worker
-        && workers.remove(worker.javaHome(), current);
+    return workers
+        .values()
+        .removeIf(
+            current ->
+                current.isDone()
+                    && !current.isCompletedExceptionally()
+                    && current.join().worker() == worker);
   }
 
   // Where a worker for path starts: at the nearest .lathe/ in path's own checkout, or, in a linked
@@ -363,15 +399,42 @@ public final class LatheMcpRouter {
     }
 
     return LatheWorkspace.rootInCheckout(dir)
-        .map(root -> new WorkerStart(root, root, javaHome(root)))
+        .map(root -> new WorkerStart(root, root, setup(root)))
         .or(
             () ->
                 LatheWorkspace.worktreeRoot(dir)
                     .flatMap(worktree -> WorktreeSeed.source(worktree, dir))
                     .map(
                         seed ->
-                            new WorkerStart(
-                                seed.root(), seed.mainRoot(), javaHome(seed.mainRoot()))));
+                            new WorkerStart(seed.root(), seed.mainRoot(), setup(seed.mainRoot()))));
+  }
+
+  // Error Prone's and the formatters' module access is what most builds record in jvm.args, and the
+  // MCP argfile grants every worker the same: such a build needs no worker of its own.
+  private Setup setup(final Path checkout) {
+    final Path lathe = checkout.resolve(LatheLayout.LATHE_DIR);
+    final List<String> mcpArgs = lines(lathe.resolve(LatheLayout.MCP_ARGS_FILE));
+    final List<String> addedOptions =
+        lines(lathe.resolve(LatheLayout.JVM_ARGS_FILE)).stream()
+            .filter(option -> !isGranted(option, mcpArgs))
+            .sorted()
+            .toList();
+    return new Setup(javaHome(checkout), mcpArgs, addedOptions);
+  }
+
+  // jvm.args has an option as --add-exports=x, the MCP argfile as --add-exports and x, a line each.
+  private static boolean isGranted(final String option, final List<String> mcpArgs) {
+    return Collections.indexOfSubList(mcpArgs, List.of(option.split("=", 2))) >= 0;
+  }
+
+  // Only compared, so in a charset that decodes any bytes: an argfile is in the OS's own. Empty for
+  // a file that is missing, as jvm.args is for a build that needs no options.
+  private static List<String> lines(final Path file) {
+    try {
+      return Files.readAllLines(file, StandardCharsets.ISO_8859_1);
+    } catch (final IOException e) {
+      return List.of();
+    }
   }
 
   // LATHE_JAVA_HOME, else the JDK the checkout's build recorded, else this router's: what the

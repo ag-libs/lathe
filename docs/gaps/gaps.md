@@ -2181,9 +2181,10 @@ A router is the one MCP server Claude Code starts; it compiles nothing, and each
   A worker is today's server for the checkouts it is given; a server of 0.4.1 or older ignores `--worker` and serves the same way, so a checkout pinned to it needs no special case.
 - **Tools and instructions.** The router offers its own version's tool list and instructions at once and starts no worker before the first call.
   A worker pinned to an older Lathe that lacks a tool or an argument answers with its own error.
-- **Workers keyed by `java-home`.** For each call the router resolves the checkout as the worker does (the nearest `.lathe/`; for a linked worktree without one, its main checkout, through the same `LatheWorkspace` code) and reads its recorded `java-home` (`LATHE_JAVA_HOME` wins when set).
-  Checkouts that record the same JDK directory share one worker, with [MC-87](gaps-archive.md#mc-87--one-mcp-server-answers-for-one-worktree-only--done)'s routing and seeding inside it, so a main checkout and its worktrees keep one JVM.
-  A checkout on another JDK gets its own worker, so no JVM compiles a checkout on a JDK it does not record.
+- **Workers keyed by setup.** For each call the router resolves the checkout as the worker does (the nearest `.lathe/`; for a linked worktree without one, its main checkout, through the same `LatheWorkspace` code) and reads its recorded `java-home` (`LATHE_JAVA_HOME` wins when set).
+  Checkouts that record the same JDK directory, the same Lathe version and the same added JVM options share one worker, with [MC-87](gaps-archive.md#mc-87--one-mcp-server-answers-for-one-worktree-only--done)'s routing and seeding inside it, so a main checkout and its worktrees keep one JVM.
+  Any other checkout gets its own worker, so no JVM compiles a checkout on a JDK it does not record, or with the options or the version of the project that was opened first.
+  Options in `.lathe/jvm.args` that `lathe-mcp.args` grants anyway (Error Prone's module access, in most builds that record any) do not count as added.
 - **Starting a worker.** The router runs `bin/java` of that JDK itself, with the first such checkout's `.lathe/jvm.args` and `.lathe/lathe-mcp.args` (the Lathe version that checkout pins) and `--worker`, in that checkout's directory, as the launcher would.
   No shell is involved on any OS: no `cmd.exe` quoting on Windows, and the worker is the router's own child.
   The launcher's fixed JVM options move to `lathe-core`, so the launcher and the router share them.
