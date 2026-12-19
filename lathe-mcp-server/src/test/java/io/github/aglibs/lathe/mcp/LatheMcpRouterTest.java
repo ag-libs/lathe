@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.aglibs.lathe.core.FileUtil;
 import io.github.aglibs.lathe.core.LatheFlags;
 import io.github.aglibs.lathe.core.LatheLayout;
+import io.github.aglibs.lathe.core.LatheLock;
 import io.github.aglibs.lathe.core.Platform;
 import io.github.aglibs.lathe.mcp.LatheMcpRouter.Setup;
 import io.github.aglibs.lathe.mcp.LatheMcpRouter.WorkerStart;
@@ -346,7 +347,7 @@ class LatheMcpRouterTest {
     assertThat(failed.isError()).isTrue();
     assertThat(text(failed))
         .contains(FakeWorker.CRASH_SIGNAL, FakeWorker.CRASH_FRAME, FakeWorker.CRASH_FILE)
-        .doesNotContain(FakeWorker.CRASH_FOOTER);
+        .doesNotContain(FakeWorker.CRASH_FOOTER, "core dump", "replay");
   }
 
   // One that died between calls costs no call; a call naming no file stays with its checkout.
@@ -504,6 +505,25 @@ class LatheMcpRouterTest {
 
     Files.writeString(args, recorded);
     assertThat(pid(call(source(checkout)))).isEqualTo(worker);
+  }
+
+  // A build writes the files one by one, so what they say meanwhile is no setup of the checkout's.
+  @Test
+  void call_setupChangesDuringABuild_theWorkerKeptUntilItEnds() throws IOException {
+    final Path main = checkout("main", jdk("jdk-a"));
+    final Path building = checkout("building", jdk("jdk-b"));
+    final Path lock = LatheLayout.reactorLockFile(building.resolve(LatheLayout.LATHE_DIR));
+    router = router(main, Map.of());
+    final ProcessHandle old = worker(call(source(building)));
+
+    LatheLock.acquire(lock);
+    addOption(building);
+    call(source(main));
+    assertThat(worker(call(source(building)))).isEqualTo(old);
+
+    LatheLock.release(lock);
+    assertThat(worker(call(source(building)))).isNotEqualTo(old);
+    old.onExit().join();
   }
 
   // The call that started the old worker must not take the checkout back to it.

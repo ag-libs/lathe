@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.logging.Level;
 
 // A worker for the router's tests: it answers the MCP handshake and every tool call with the JDK it
 // was started for (its argument), its pid, its directory and the call's file and query, and exits
@@ -26,7 +27,8 @@ final class FakeWorker {
   static final String FATAL_TOOL = "format_file";
 
   // What it logs as it dies, as a real worker does: the running log, then the failure.
-  static final String RUNNING_LOG = "2026-01-01T10:00:00.000+0000 INFO    [open] App.java";
+  static final String RUNNING_LOG =
+      "2026-01-01T10:00:00.000+0000 %-7s [open] App.java".formatted(Level.INFO.getLocalizedName());
   static final String FAILURE = "java.lang.NoSuchFieldError: endPositions";
 
   // A tool its JVM crashes in, with what a JVM prints on stdout then (a real report, shortened).
@@ -47,10 +49,13 @@ final class FakeWorker {
       # Problematic frame:
       # %s
       #
-      # Core dump will be written. Default location: /repo/core.1
+      # No core dump will be written. Core dumps have been disabled.
       #
       # An error report file with more information is saved as:
       # %s
+      #
+      # Compiler replay data is saved as:
+      # /repo/replay_pid1.log
       #
       # If you would like to %s, please visit:
       #   https://example.com/issues/

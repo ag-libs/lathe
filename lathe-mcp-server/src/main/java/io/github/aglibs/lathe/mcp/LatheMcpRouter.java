@@ -3,6 +3,7 @@ package io.github.aglibs.lathe.mcp;
 import io.github.aglibs.lathe.core.FileUtil;
 import io.github.aglibs.lathe.core.LatheFlags;
 import io.github.aglibs.lathe.core.LatheLayout;
+import io.github.aglibs.lathe.core.LatheLock;
 import io.github.aglibs.lathe.core.LatheWorkspace;
 import io.github.aglibs.lathe.core.Platform;
 import io.github.aglibs.lathe.core.Stopwatch;
@@ -544,20 +545,29 @@ public final class LatheMcpRouter {
     }
 
     return LatheWorkspace.rootInCheckout(dir)
-        .map(root -> new WorkerStart(root, root, setup(root)))
+        .map(root -> new WorkerStart(root, root, setup(root, root)))
         .or(
             () ->
                 LatheWorkspace.worktreeRoot(dir)
                     .flatMap(worktree -> WorktreeSeed.source(worktree, dir))
                     .map(
                         seed ->
-                            new WorkerStart(seed.root(), seed.mainRoot(), setup(seed.mainRoot()))));
+                            new WorkerStart(
+                                seed.root(),
+                                seed.mainRoot(),
+                                setup(seed.root(), seed.mainRoot()))));
   }
 
   // Error Prone's and the formatters' module access is what most builds record in jvm.args, and the
   // MCP argfile grants every worker the same: such a build needs no worker of its own.
-  private Setup setup(final Path checkout) {
+  // A build writes the files one by one: until it ends, dir keeps the setup it was served with.
+  private Setup setup(final Path dir, final Path checkout) {
     final Path lathe = checkout.resolve(LatheLayout.LATHE_DIR);
+    final Setup known = servedSetup(dir);
+    if (known != null && LatheLock.isBuilding(LatheLayout.reactorLockFile(lathe))) {
+      return known;
+    }
+
     final List<String> mcpArgs = lines(lathe.resolve(LatheLayout.MCP_ARGS_FILE));
     final List<String> addedOptions =
         lines(lathe.resolve(LatheLayout.JVM_ARGS_FILE)).stream()
@@ -565,6 +575,10 @@ public final class LatheMcpRouter {
             .sorted()
             .toList();
     return new Setup(javaHome(checkout), mcpArgs, addedOptions);
+  }
+
+  private synchronized Setup servedSetup(final Path dir) {
+    return served.get(dir);
   }
 
   // jvm.args has an option as --add-exports=x, the MCP argfile as --add-exports and x, a line each.

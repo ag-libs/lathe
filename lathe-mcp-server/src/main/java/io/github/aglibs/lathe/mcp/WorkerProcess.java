@@ -17,8 +17,11 @@ import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import reactor.core.publisher.Mono;
 
 /**
@@ -44,9 +47,12 @@ final class WorkerProcess {
   // JVM's report all but the signal, the frame and the file with the details.
   private static final Pattern NO_ERROR =
       Pattern.compile(
-          "\\s.*|\\s*|\\d{4}-\\S+ (INFO|CONFIG|FINE\\w*) .*|#\\s*"
-              + "|#\\s+(JRE version|Java VM|Core dump|If you would|https?:|The crash happened|See prob).*");
-  private static final int KEPT_ERRORS = 6;
+          """
+          \\s.*|\\s*|\\d{4}-\\S+ (%s)\\s.*|#\\s*|#.*replay_pid.*|#\\s+(JRE version|Java VM|Core dump|\
+          No core dump|CreateCoredump|Compiler replay|If you would|https?:|The crash happened|\
+          See problematic).*"""
+              .formatted(runningLogLevels()));
+  private static final int KEPT_ERRORS = 10;
   private static final int MAX_ERROR_LENGTH = 300;
 
   private final Path javaHome;
@@ -73,6 +79,13 @@ final class WorkerProcess {
     this.gone = Mono.fromFuture(ended, true).cache();
     this.errorReader = new Thread(this::readErrors, "lathe-worker-errors");
     errorReader.setDaemon(true);
+  }
+
+  // As java.util.logging prints them: in the language of the machine, which the worker shares.
+  private static String runningLogLevels() {
+    return Stream.of(Level.INFO, Level.CONFIG, Level.FINE, Level.FINER, Level.FINEST)
+        .map(level -> Pattern.quote(level.getLocalizedName()))
+        .collect(Collectors.joining("|"));
   }
 
   // Starts command in dir and completes the MCP handshake with it; throws when the worker does not
