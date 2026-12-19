@@ -72,7 +72,8 @@ class MultiModuleTest {
     }
 
     // Each launcher reads the argfile beside it, so every copy carries the pair.
-    for (final var argfile : List.of("lathe-server.args", "lathe-mcp.args")) {
+    for (final var argfile :
+        List.of("lathe-server.args", "lathe-mcp.args", "lathe-mcp-router.args")) {
       final String installed = Files.readString(versionDir.resolve(argfile));
       for (final var copy : List.of(lathe(argfile), LATHE_CACHE.resolve("latest").resolve(argfile))) {
         assertThat(copy).hasContent(installed);

@@ -6,9 +6,11 @@ import io.github.aglibs.lathe.core.LatheFlags;
 import io.github.aglibs.lathe.core.LatheLayout;
 import io.github.aglibs.lathe.server.ChildProcesses;
 import io.github.aglibs.lathe.server.LatheLogging;
+import io.github.aglibs.validcheck.ValidCheck;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.server.McpServer;
+import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification;
 import io.modelcontextprotocol.server.transport.StdioServerTransportProvider;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpSchema.ServerCapabilities;
@@ -26,14 +28,16 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
+import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * MCP server entry point. Serves the tool surface over the SDK stdio transport, each call answered
- * by the engine of the checkout it is about ({@link EngineRegistry}); the checkout of the working
- * directory opens at startup. One process per agent session.
+ * The MCP server that compiles: it serves the tool surface over the SDK stdio transport, each call
+ * answered by the engine of the checkout it is about ({@link EngineRegistry}); the checkout of the
+ * working directory opens at startup. The router ({@link LatheMcpRouter}) starts one per JDK its
+ * checkouts record.
  */
 public final class LatheMcpServer {
 
@@ -101,10 +105,31 @@ public final class LatheMcpServer {
 
   private LatheMcpServer() {}
 
-  public static void main(final String[] args) throws InterruptedException {
-    LatheLogging.init();
-    ChildProcesses.destroyOnExit();
+  // What an MCP session serves, the server's or the router's: its instructions and tools, and how
+  // it ends.
+  record Session(String instructions, List<SyncToolSpecification> tools, Runnable close) {
+    Session {
+      ValidCheck.check()
+          .notNull(instructions, "instructions")
+          .notNull(tools, "tools")
+          .notNull(close, "close")
+          .validate();
+      tools = List.copyOf(tools);
+    }
+  }
 
+  // The server that compiles the checkouts it is asked about: the worker the router starts, or what
+  // a launcher older than the router starts. Its test runs and formatters die with it.
+  public static void main(final String[] args) throws InterruptedException {
+    ChildProcesses.destroyOnExit();
+    serve("server", LatheMcpServer::serverSession);
+  }
+
+  // One MCP session over stdio, in the working directory: the session's role names it in the log.
+  static void serve(
+      final String role, final BiFunction<Path, Map<String, String>, Session> sessionOf)
+      throws InterruptedException {
+    LatheLogging.init();
     final var cwd = Path.of("").toAbsolutePath();
     final long pid = ProcessHandle.current().pid();
     final Map<String, String> env = System.getenv();
@@ -118,18 +143,18 @@ public final class LatheMcpServer {
     // The client keeps only the startup burst of stderr, so this line points at the full log.
     LOG.info(
         () ->
-            "[startup] %s pid=%d cwd=%s log=%s%s"
-                .formatted(LatheBuildInfo.summary(LatheMcpServer.class), pid, cwd, logFile, agent));
+            "[startup] %s pid=%d cwd=%s log=%s role=%s%s"
+                .formatted(
+                    LatheBuildInfo.summary(LatheMcpServer.class), pid, cwd, logFile, role, agent));
 
     // stdout is the MCP JSON-RPC channel: hand the transport the real stdout and redirect
     // System.out to stderr so a stray print in the engine cannot corrupt the protocol.
     final var protocolOut = System.out;
     System.setOut(System.err);
     final var clientGone = new CountDownLatch(1);
-    final var engines = new EngineRegistry(cwd);
+    final Session session;
     try {
-      final String instructions = startWorkspace(engines);
-
+      session = sessionOf.apply(cwd, env);
       final McpJsonMapper mapper = McpJsonDefaults.getMapper();
       final var transport =
           new StdioServerTransportProvider(
@@ -137,8 +162,8 @@ public final class LatheMcpServer {
       McpServer.sync(transport)
           .serverInfo("lathe", version())
           .capabilities(ServerCapabilities.builder().tools(true).build())
-          .instructions(instructions)
-          .tools(LatheMcpTools.all(engines::route, mapper))
+          .instructions(session.instructions())
+          .tools(session.tools())
           .build();
     } catch (final RuntimeException e) {
       LOG.log(Level.SEVERE, e, () -> "[startup] lathe-mcp-server failed to start");
@@ -146,16 +171,27 @@ public final class LatheMcpServer {
       return;
     }
 
+    // Ended by a signal (a client, or the router closing its worker), the session closes as at the
+    // end of input.
+    Runtime.getRuntime().addShutdownHook(new Thread(session.close(), "lathe-session"));
     LOG.info(() -> "[startup] ready");
     clientGone.await();
     LOG.info(() -> "[shutdown] stdin closed by the client exiting");
     // As the editor's server on shutdown: closing an engine deletes its compile temp dirs. A close
     // that fails must not keep the process running after its client has gone.
     try {
-      engines.close();
+      session.close().run();
     } finally {
       System.exit(0);
     }
+  }
+
+  private static Session serverSession(final Path cwd, final Map<String, String> env) {
+    final var engines = new EngineRegistry(cwd);
+    return new Session(
+        startWorkspace(engines),
+        LatheMcpTools.all(engines::route, McpJsonDefaults.getMapper()),
+        engines::close);
   }
 
   // An MCP client ends a stdio session by closing the server's stdin, and one that dies sends no

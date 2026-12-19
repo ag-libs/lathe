@@ -253,8 +253,9 @@ Never needs to be gitignored.
 │   └── 0.1.0/
 │       ├── lathe-launcher.sh            ← generated; picks the JDK, then runs @lathe-server.args (.cmd on Windows)
 │       ├── lathe-server.args            ← argfile: --add-modules, the module path of absolute .m2 jars, the entry point
-│       ├── lathe-mcp-launcher.sh        ← the same for the MCP server (.cmd on Windows)
-│       └── lathe-mcp.args               ← the MCP server's argfile (classpath of absolute .m2 jars)
+│       ├── lathe-mcp-launcher.sh        ← the same for the MCP router (.cmd on Windows)
+│       ├── lathe-mcp-router.args        ← the MCP router's argfile: it starts a worker per recorded JDK
+│       └── lathe-mcp.args               ← a worker's argfile (classpath of absolute .m2 jars), on the checkout's JDK
 ├── latest/                              ← copies of the newest launchers; for a user-global MCP registration only
 │                                           (version-correct clients use <project>/.lathe/lathe-launcher.sh)
 ├── jdks/                                ← JDK sources extracted by lathe:sync

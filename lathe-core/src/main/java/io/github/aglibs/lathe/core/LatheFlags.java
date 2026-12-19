@@ -48,11 +48,26 @@ public final class LatheFlags {
           "COPILOT_AGENT_SESSION_ID",
           "CODEX_THREAD_ID",
           "GEMINI_SESSION_ID");
+  // A launcher's and the MCP router's: the JDK a server runs on instead of the build's (the
+  // recorded .lathe/java-home), and JVM options added after the workspace's .lathe/jvm.args.
+  public static final String JAVA_HOME_ENV = "LATHE_JAVA_HOME";
+  public static final String JVM_OPTS_ENV = "LATHE_JVM_OPTS";
+
   // For every JVM Lathe starts (its server, launched runs and tests): stdout and stderr in UTF-8,
   // as Lathe reads them, instead of the console code page on Windows. JDK 19+; older JDKs ignore
   // the properties.
   public static final List<String> UTF8_OUTPUT_JVM_ARGS =
       List.of("-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8");
+
+  // For a server JVM whose stdout is its protocol channel (LSP, MCP): JVM startup errors and -Xlog
+  // output go to stderr, and both streams are UTF-8. A launcher passes them, and so does the MCP
+  // router when it starts a worker.
+  public static final List<String> SERVER_STDOUT_GUARD_JVM_ARGS =
+      Stream.concat(
+              Stream.of(
+                  "-XX:+DisplayVMOutputToStderr", "-Xlog:disable", "-Xlog:all=warning:stderr"),
+              UTF8_OUTPUT_JVM_ARGS.stream())
+          .toList();
 
   public static final String FORMATTER_GOOGLE = "google";
   public static final String FORMATTER_AOSP = "aosp";

@@ -53,7 +53,12 @@ public final class LatheLayout {
   public static final String SYNC_SCRIPT = scriptName(SYNC_SCRIPT_BASE, Platform.WINDOWS);
   // The launchers' fixed Java arguments, next to each copy of the launcher that reads them.
   public static final String SERVER_ARGS_FILE = "lathe-server.args";
+  // A Lathe MCP server's: the worker that compiles a checkout's code, which a version's argfile in
+  // a
+  // checkout's .lathe/ starts, for that checkout's pinned version.
   public static final String MCP_ARGS_FILE = "lathe-mcp.args";
+  // The MCP router's, which the MCP launcher starts: it compiles nothing and starts the workers.
+  public static final String MCP_ROUTER_ARGS_FILE = "lathe-mcp-router.args";
   // Versions every .lathe/ file; bump it on any .lathe/ format change.
   public static final String SCHEMA_VERSION = "6";
   // Versions the ~/.cache/lathe type-index shards and dependency-source markers, separately so a

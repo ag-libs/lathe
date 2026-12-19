@@ -47,6 +47,7 @@ A dependency needs a published sources JAR for navigation to open its source.
 ## Tuning the server JVM (`LATHE_JVM_OPTS`)
 
 Set `LATHE_JVM_OPTS` in the environment you start the editor or agent from; each server process starts with these options.
+For an agent, that is each MCP worker: the small router the agent starts runs without them.
 The server runs on the JDK the build recorded, unless you [choose another](#choosing-the-server-jdk-lathe_java_home).
 
 ### Keeping memory use low

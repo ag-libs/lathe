@@ -548,7 +548,7 @@ final class LatheMcpTools {
 
   // What a call is about: its file, its files, or the root it names. A file written as a location
   // is routed by its path, so the tool can tell the agent how to pass it.
-  private static List<Path> routingPaths(final CallToolRequest request) {
+  static List<Path> routingPaths(final CallToolRequest request) {
     final String file = stringArg(request, "file");
     if (file != null) {
       return List.of(routingPath(file));

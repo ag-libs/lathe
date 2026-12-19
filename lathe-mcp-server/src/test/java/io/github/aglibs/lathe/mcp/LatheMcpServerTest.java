@@ -2,6 +2,7 @@ package io.github.aglibs.lathe.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.aglibs.lathe.core.JavaArgfile;
 import io.github.aglibs.lathe.core.Json;
 import io.github.aglibs.lathe.core.LatheFlags;
 import io.github.aglibs.lathe.core.LatheLayout;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -159,6 +161,180 @@ class LatheMcpServerTest {
     }
   }
 
+  // The router as the MCP launcher starts it, in a workspace whose .lathe/ records the test JDK: it
+  // answers through the worker it starts there, and closing its stdin ends both.
+  @Test
+  @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void routerMain_workspaceSessionStdinClosed_routerAndWorkerExit(@TempDir final Path workspace)
+      throws Exception {
+    routerSession(workspace);
+  }
+
+  // Closing a worker ends its input, on which it closes its engines: on every OS.
+  @Test
+  @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void routerMain_workspaceSessionStdinClosed_workerLeavesNoCompileTempDir(
+      @TempDir final Path workspace) throws Exception {
+    final Path temp = routerSession(workspace);
+
+    assertThat(compileTempDirs(temp)).isEmpty();
+  }
+
+  // A session in a new worktree: a call naming no file is about the worktree, which the worker
+  // seeds, never about the main checkout it starts from.
+  @Test
+  @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void routerMain_worktreeWithoutLatheCallWithNoFile_answersAboutTheWorktree(
+      @TempDir final Path dir) throws Exception {
+    final Path main = Files.createDirectories(dir.resolve("repo"));
+    writeWorkspace(main);
+    recordSync(main, LatheMcpServer.class);
+    final Path worktree = Files.createDirectories(dir.resolve("wt"));
+    final Path gitDir =
+        Files.createDirectories(main.resolve(LatheLayout.GIT_DIR).resolve("worktrees/wt"));
+    Files.writeString(gitDir.resolve("commondir"), "../..");
+    Files.writeString(worktree.resolve(LatheLayout.GIT_DIR), "gitdir: %s%n".formatted(gitDir));
+
+    final String answer = answerOf(worktree, List.of(), call("workspace_summary", "{}"));
+
+    // As the worker sees its directory: as given (a Windows short name), or resolved (macOS).
+    assertThat(answer)
+        .containsAnyOf(
+            "Checkout: %s".formatted(json(worktree)),
+            "Checkout: %s".formatted(json(worktree.toRealPath())));
+    assertThat(worktree.resolve(LatheLayout.LATHE_DIR)).isDirectory();
+  }
+
+  // The router on a JDK whose default charset is not UTF-8, as JDK 17 on Windows.
+  @Test
+  @Timeout(value = 120, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void routerMain_otherDefaultCharset_textOfAnAnswerIntact(@TempDir final Path workspace)
+      throws Exception {
+    writeWorkspace(workspace);
+    recordSync(workspace, FakeWorker.class, "fake");
+
+    final String answer =
+        answerOf(
+            workspace,
+            List.of("-Dfile.encoding=US-ASCII"),
+            call("search_symbols", "{\"query\":\"Caf\u00e9\"}"));
+
+    assertThat(answer).contains("query=Caf\u00e9");
+  }
+
+  // The answer to one tool call through a router started in dir.
+  private String answerOf(final Path dir, final List<String> jvmArgs, final String call)
+      throws Exception {
+    final Process router = start(LatheMcpRouter.class, dir, logs, jvmArgs);
+    try {
+      final var stdout =
+          new BufferedReader(
+              new InputStreamReader(router.getInputStream(), StandardCharsets.UTF_8));
+      final var stdin = router.getOutputStream();
+      stdin.write(INITIALIZE.getBytes(StandardCharsets.UTF_8));
+      stdin.flush();
+      assertThat(stdout.readLine()).as("the handshake").contains("\"result\"");
+      stdin.write(call.getBytes(StandardCharsets.UTF_8));
+      stdin.flush();
+      final String answer = stdout.readLine();
+      stdin.close();
+      assertThat(router.waitFor(60, TimeUnit.SECONDS)).as("the router exited").isTrue();
+      return answer;
+    } finally {
+      router.descendants().forEach(ProcessHandle::destroyForcibly);
+      router.destroyForcibly().waitFor();
+    }
+  }
+
+  private static String call(final String tool, final String arguments) {
+    return """
+        {"jsonrpc":"2.0","method":"notifications/initialized"}
+        {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"%s","arguments":%s}}
+        """
+        .formatted(tool, arguments);
+  }
+
+  private static String json(final Path path) {
+    return path.toString().replace("\\", "\\\\");
+  }
+
+  // What a sync on the test JDK records for the MCP launcher: the JDK, and a worker's arguments.
+  private Path recordSync(final Path workspace, final Class<?> worker, final String... args)
+      throws IOException {
+    final Path temp = Files.createDirectories(logs.resolve("tmp"));
+    final Path lathe = workspace.resolve(LatheLayout.LATHE_DIR);
+    Files.writeString(
+        lathe.resolve(LatheLayout.JAVA_HOME_FILE),
+        System.getProperty(LatheLayout.JAVA_HOME_PROPERTY));
+    JavaArgfile.write(
+        lathe,
+        lathe.resolve(LatheLayout.MCP_ARGS_FILE),
+        Stream.concat(
+                Stream.of(
+                    "-D%s=%s".formatted(LatheFlags.CACHE_ROOT, logs),
+                    "-Djava.io.tmpdir=%s".formatted(temp),
+                    "-cp",
+                    System.getProperty("java.class.path"),
+                    worker.getName()),
+                Stream.of(args))
+            .toList(),
+        JavaArgfile.NATIVE_CHARSET);
+    return temp;
+  }
+
+  // One tool call through a router started in workspace, then its stdin closed; returns the
+  // worker's temp dir once the router and its worker have exited.
+  private Path routerSession(final Path workspace) throws Exception {
+    final Path source = writeWorkspace(workspace);
+    final Path temp = recordSync(workspace, LatheMcpServer.class);
+    final Process router = start(LatheMcpRouter.class, workspace, logs, List.of());
+    try {
+      final var stdin = router.getOutputStream();
+      final var stdout =
+          new BufferedReader(
+              new InputStreamReader(router.getInputStream(), StandardCharsets.UTF_8));
+      stdin.write(INITIALIZE.getBytes(StandardCharsets.UTF_8));
+      stdin.flush();
+      assertThat(stdout.readLine()).as("the handshake").contains("\"result\"");
+      stdin.write(
+          DIAGNOSTICS
+              .formatted(source.toString().replace("\\", "\\\\"))
+              .getBytes(StandardCharsets.UTF_8));
+      stdin.flush();
+      assertThat(stdout.readLine())
+          .as("the worker's diagnostics answer")
+          .contains("\"result\"")
+          .doesNotContain("\"isError\":true");
+      // Windows may give a console program a console host, a child that is no worker.
+      final List<ProcessHandle> children = router.children().toList();
+      final List<ProcessHandle> workers =
+          children.stream().filter(LatheMcpServerTest::runsJava).toList();
+      assertThat(workers)
+          .as("the worker, of %s", children.stream().map(ProcessHandle::info).toList())
+          .hasSize(1);
+
+      stdin.close();
+
+      assertThat(router.waitFor(60, TimeUnit.SECONDS)).as("the router exited").isTrue();
+      assertThat(workers.get(0).onExit().get(60, TimeUnit.SECONDS).isAlive())
+          .as("the worker exited")
+          .isFalse();
+      return temp;
+    } finally {
+      router.descendants().forEach(ProcessHandle::destroyForcibly);
+      router.destroyForcibly().waitFor();
+    }
+  }
+
+  private static boolean runsJava(final ProcessHandle process) {
+    return process
+        .info()
+        .command()
+        .map(command -> Path.of(command).getFileName().toString())
+        .filter(name -> name.equals("java") || name.equals("java.exe"))
+        .isPresent();
+  }
+
   // One module, app, with one source in src/, as a sync writes its params; returns the source.
   private static Path writeWorkspace(final Path workspace) throws IOException {
     final Path source =
@@ -192,14 +368,26 @@ class LatheMcpServerTest {
 
   // The server as a client starts it, in dir, with its temp files in temp and its logs in logs.
   private Process startServer(final Path dir, final Path temp) throws IOException {
-    return new ProcessBuilder(
-            Path.of(System.getProperty(LatheLayout.JAVA_HOME_PROPERTY), LatheLayout.BIN_DIR, "java")
-                .toString(),
-            "-D%s=%s".formatted(LatheFlags.CACHE_ROOT, logs),
-            "-Djava.io.tmpdir=%s".formatted(temp),
-            "-cp",
-            System.getProperty("java.class.path"),
-            LatheMcpServer.class.getName())
+    return start(LatheMcpServer.class, dir, temp, List.of());
+  }
+
+  private Process start(
+      final Class<?> main, final Path dir, final Path temp, final List<String> jvmArgs)
+      throws IOException {
+    final Stream<String> command =
+        Stream.of(
+                Stream.of(
+                    Path.of(
+                            System.getProperty(LatheLayout.JAVA_HOME_PROPERTY),
+                            LatheLayout.BIN_DIR,
+                            "java")
+                        .toString(),
+                    "-D%s=%s".formatted(LatheFlags.CACHE_ROOT, logs),
+                    "-Djava.io.tmpdir=%s".formatted(temp)),
+                jvmArgs.stream(),
+                Stream.of("-cp", System.getProperty("java.class.path"), main.getName()))
+            .flatMap(args -> args);
+    return new ProcessBuilder(command.toList())
         .directory(dir.toFile())
         .redirectError(ProcessBuilder.Redirect.DISCARD)
         .start();

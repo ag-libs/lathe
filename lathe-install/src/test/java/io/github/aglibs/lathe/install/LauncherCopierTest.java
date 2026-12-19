@@ -17,7 +17,10 @@ class LauncherCopierTest {
   private static final List<String> SCRIPTS =
       List.of(LatheLayout.LAUNCHER_SCRIPT, LatheLayout.MCP_LAUNCHER_SCRIPT);
   private static final List<String> ARGFILES =
-      List.of(LatheLayout.SERVER_ARGS_FILE, LatheLayout.MCP_ARGS_FILE);
+      List.of(
+          LatheLayout.SERVER_ARGS_FILE,
+          LatheLayout.MCP_ARGS_FILE,
+          LatheLayout.MCP_ROUTER_ARGS_FILE);
 
   @TempDir private Path td;
 
