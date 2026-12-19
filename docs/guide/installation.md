@@ -40,7 +40,7 @@ In VS Code, add the directory to `files.readonlyInclude`.
 [Read-only sources in VS Code](editors/vscode.md#read-only-dependency-sources)
 
 The project’s launcher starts the server version selected by its build.
-The `latest/` launcher in the machine cache is available for a [user-wide MCP registration](ai-agents.md).
+A coding agent registers the `latest/` launcher in the machine cache [once for all projects](ai-agents.md#connect-claude-code); each project is still served by the version its build selected.
 A dependency needs a published sources JAR for navigation to open its source.
 [Troubleshoot navigation](troubleshooting.md#navigation)
 
