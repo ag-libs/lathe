@@ -16,8 +16,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -185,22 +188,100 @@ class LatheMcpRouterTest {
     assertThat(pid(call(source(checkout)))).isEqualTo(worker);
   }
 
-  // A worker that dies is replaced: the call that finds it gone says so, and the next starts a new
-  // one.
+  // A worker that dies of a call is replaced: that call says so, and the next starts a new one.
   @Test
-  void call_workerKilled_theNextCallStartsANewOne() throws IOException {
+  void call_workerDiesAnswering_theNextCallStartsANewOne() throws IOException {
     final Path checkout = checkout("repo", jdk("jdk-a"));
     router = router(checkout, Map.of());
     final long first = pid(call(source(checkout)));
 
-    final ProcessHandle worker = ProcessHandle.of(first).orElseThrow();
-    worker.destroyForcibly();
-    worker.onExit().join();
-    final CallToolResult failed = callResult(source(checkout));
+    final CallToolResult failed =
+        forward(FakeWorker.FATAL_TOOL, Map.of("file", source(checkout).toString()));
 
     assertThat(failed.isError()).isTrue();
     assertThat(text(failed)).contains("stopped", "the next call starts a new one");
     assertThat(pid(call(source(checkout)))).isNotEqualTo(first);
+  }
+
+  // One that died between calls costs no call; a call naming no file stays with its checkout.
+  @Test
+  void call_workerDiedIdle_answeredByANewOne() throws Exception {
+    final Path start = checkout("repo", jdk("jdk-a"));
+    final Path other = checkout("other", jdk("jdk-b"));
+    router = router(start, Map.of());
+    final long first = pid(call(source(other)));
+
+    ProcessHandle.of(first).orElseThrow().destroyForcibly();
+    awaitExitSeen(jdk("jdk-b"));
+
+    assertThat(call(null))
+        .contains("jdk=%s".formatted(jdk("jdk-b")))
+        .doesNotContain("pid=%d ".formatted(first));
+  }
+
+  @Test
+  void call_anotherJdksWorkerStarting_answeredMeanwhile() throws Exception {
+    final Path gated = jdk(FakeWorker.GATED_JDK);
+    final Path slow = checkout("slow", gated);
+    final Path fast = checkout("fast", jdk("jdk-a"));
+    router = router(fast, Map.of());
+    final CompletableFuture<String> starting = async(() -> call(source(slow)));
+    FakeWorker.awaitFile(gated.resolve(FakeWorker.STARTING));
+
+    assertThat(call(source(fast))).contains("jdk=%s".formatted(jdk("jdk-a")));
+
+    assertThat(starting).isNotDone();
+    Files.writeString(gated.resolve(FakeWorker.OPEN), "");
+    assertThat(starting.join()).contains("jdk=%s".formatted(gated));
+  }
+
+  @Test
+  void call_parallelFirstCallsOnOneJdk_oneWorker() throws Exception {
+    final Path gated = jdk(FakeWorker.GATED_JDK);
+    final Path checkout = checkout("repo", gated);
+    router = router(checkout, Map.of());
+    final List<CompletableFuture<String>> calls =
+        Stream.generate(() -> async(() -> call(source(checkout)))).limit(4).toList();
+    FakeWorker.awaitFile(gated.resolve(FakeWorker.STARTING));
+    Files.writeString(gated.resolve(FakeWorker.OPEN), "");
+
+    assertThat(calls.stream().map(CompletableFuture::join).map(LatheMcpRouterTest::pid).distinct())
+        .hasSize(1);
+  }
+
+  // Well within the time a worker that starts but does not answer is given.
+  @Test
+  @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void call_javaCannotRun_saysSoAtOnce() throws IOException {
+    final Path checkout = checkout("repo", jdk("jdk-a"));
+    final Path missing = tmp.resolve("no-such-java");
+    router =
+        new LatheMcpRouter(
+            checkout,
+            Map.of(),
+            (start, env) -> List.of(missing.toString()),
+            McpJsonDefaults.getMapper());
+
+    final CallToolResult result = callResult(source(checkout));
+
+    assertThat(result.isError()).isTrue();
+    assertThat(text(result)).contains("could not start its worker", missing.toString());
+  }
+
+  @Test
+  void close_workerStarting_returnsAndTheWorkerEnds() throws Exception {
+    final Path gated = jdk(FakeWorker.GATED_JDK);
+    final Path checkout = checkout("repo", gated);
+    router = router(checkout, Map.of());
+    final CompletableFuture<CallToolResult> starting = async(() -> callResult(source(checkout)));
+    FakeWorker.awaitFile(gated.resolve(FakeWorker.STARTING));
+
+    router.close();
+
+    assertThat(starting).isNotDone();
+    Files.writeString(gated.resolve(FakeWorker.OPEN), "");
+    starting.join();
+    awaitExitSeen(gated);
   }
 
   @Test
@@ -271,6 +352,19 @@ class LatheMcpRouterTest {
         System.getProperty("java.class.path"),
         FakeWorker.class.getName(),
         start.javaHome().toString());
+  }
+
+  private static <T> CompletableFuture<T> async(final Supplier<T> call) {
+    return CompletableFuture.supplyAsync(call, task -> new Thread(task, "parallel-call").start());
+  }
+
+  // Until the thread watching the JDK's worker has seen it exit, and so has the router.
+  private static void awaitExitSeen(final Path javaHome) throws InterruptedException {
+    for (final Thread thread : Thread.getAllStackTraces().keySet()) {
+      if (thread.getName().equals("lathe-worker-exit %s".formatted(javaHome))) {
+        thread.join();
+      }
+    }
   }
 
   private String call(final Path file) {
