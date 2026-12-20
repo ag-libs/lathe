@@ -821,7 +821,7 @@ class LatheTextDocumentServiceTest extends ServiceTestBase {
                 .formatted(LatheLayout.captureTestsCommand("app")));
   }
 
-  // On JUnit 4 without the vintage engine the sync runs the whole suite and captures nothing. The
+  // On JUnit 4 without the vintage engine the sync skips the tests and captures nothing. The
   // synced path may lack an engine the test runtime has (Gradle's testRuntimeOnly), so that is a
   // hint after the sync, given only where JUnit 4 is on the path and no JUnit Platform is.
   @Test

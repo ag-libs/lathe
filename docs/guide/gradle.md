@@ -11,7 +11,7 @@ For a JUnit Platform test, Lathe also records the JVM arguments and working dire
 - Projects applying `java` or `java-library` (or a plugin that applies one).
   They may compile and test on any JDK their toolchain names; the server needs JDK 17+, and uses the JDK Gradle runs on when every project compiles on an older one (navigation into the JDK then shows that JDK's sources).
 - For test capture, tests on the **JUnit Platform** (`useJUnitPlatform()`: JUnit 5 and 6, and JUnit 4 through the vintage engine).
-  A `Test` task on `useJUnit()` or `useTestNG()` is not captured.
+  A `Test` task on `useJUnit()` or `useTestNG()` is not captured, and a capture-only build skips it.
 
 ## Setup
 
@@ -48,24 +48,25 @@ settingsEvaluated {
 Your usual builds then run without Lathe; refresh the workspace with the sync script, `.lathe/lathe-sync.sh`, which passes the same init script.
 
 ```sh
-./gradlew --init-script ~/.cache/lathe/lathe.init.gradle.kts latheSync
+./gradlew --init-script ~/.cache/lathe/lathe.init.gradle.kts latheSync -Plathe.capture.only=true --continue
 ```
 
 ### Run the first build
 
 Run the command from the folder containing the settings file.
-It compiles the project, tests included, and runs no tests.
+It compiles the project and starts the test JVMs to record their launches, skipping test execution.
+The `--continue` option lets Gradle capture other projects if a task rejects skipped tests.
 
 On Linux or macOS, use the project's Gradle wrapper, or `gradle` if it has none.
 
 ```sh
-./gradlew latheSync
+./gradlew latheSync -Plathe.capture.only=true --continue
 ```
 
 On Windows, run the wrapper from PowerShell, or `gradle` if the project has none.
 
 ```powershell
-.\gradlew.bat latheSync
+.\gradlew.bat latheSync '-Plathe.capture.only=true' --continue
 ```
 
 Open a Java file in your [editor](../../README.md#editors).
@@ -74,10 +75,7 @@ Git ignores the generated `.lathe/` directory through the `.gitignore` that Lath
 Exclude the directory from whole-project checks.
 [Troubleshooting](troubleshooting.md#build-checks-and-compiler-settings)
 
-To run or debug a project's tests from the editor or an agent, Lathe also needs to know how the build starts them.
-Record it without running the tests: `.lathe/lathe-sync.sh --tests`.
-A `test` run records it too when the build loads Lathe, through the settings plugin or `~/.gradle/init.d`, but not after a setup for one project only.
-A build that rejects skipped tests (a test listener that fails the task, as Caffeine's does) ends that sync with failed test tasks, but every test task's launch is captured.
+A build that rejects skipped tests (a test listener that fails the task, as Caffeine's does) ends this run with failed test tasks, but `.lathe/` is complete and every test task's launch is captured; see [Syncing](#syncing).
 
 Later builds refresh each source set they compile.
 [What the build keeps current](#what-the-build-keeps-current)

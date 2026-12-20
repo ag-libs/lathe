@@ -71,7 +71,7 @@ Enter
 Wait+Screen@10s /for the Maven build in/
 Sleep 2000ms              # the prompt: Maven, the root, Lathe's version
 Enter
-# Download + `mvnw clean process-test-classes` + attach: waits for the server's toast, not a fixed
+# Download + `mvnw clean test (capture only)` + attach: waits for the server's toast, not a fixed
 # time. VHS captures fewer frames while the build loads the machine, so this stretch plays fast.
 Wait+Screen@180s /workspace ready/
 Type ':echo ""'           # clear the prompt's text from the command line

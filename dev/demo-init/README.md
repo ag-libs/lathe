@@ -7,7 +7,7 @@ The main demo, which sets a project up through its build, is in [dev/demo](../de
 ## What it shows (≈40 s)
 
 1. **Setup** (`init0-setup`): the lazy.nvim spec, which `lazy-spec.awk` takes from the README; a fresh petclinic clone reset to petclinic's own commit, so the registration `prepare.sh` committed is gone; the "isn't set up yet" toast; `:LatheInit maven` and its prompt; the build, its wait cut; go to definition.
-2. **Use** (`init1-use`): completion in `Owner.java`, `grT` to `OwnerTests`, `:LatheSyncCaptureTest`, `<leader>tf` green, then `:qa!` and `git status`: *nothing to commit, working tree clean*.
+2. **Use** (`init1-use`): completion in `Owner.java`, `grT` to `OwnerTests`, `<leader>tf` green, then `:qa!` and `git status`: *nothing to commit, working tree clean*.
 
 `init1-use` runs on the clone `init0-setup` sets up, so render them in that order.
 

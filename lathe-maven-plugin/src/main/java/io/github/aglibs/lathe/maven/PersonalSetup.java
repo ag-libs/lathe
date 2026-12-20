@@ -25,7 +25,8 @@ final class PersonalSetup {
   // module whose upstream fails still compiles through Lathe, and its errors are what Lathe
   // reports.
   private static final String FIRST_BUILD_FLAGS =
-      "-Dmaven.compiler.failOnError=false %s".formatted(LatheLayout.Maven.FIRST_BUILD_PHASES);
+      "%s -DfailIfNoTests=false -Dmaven.compiler.failOnError=false clean test"
+          .formatted(LatheLayout.Maven.CAPTURE_ONLY_ARG);
 
   private PersonalSetup() {}
 

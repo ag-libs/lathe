@@ -172,16 +172,16 @@ Lathe actually needs.
 
 ### Ongoing workflow
 
-The first metadata generation is a clean build that stops before the tests:
+For the first metadata generation, a capture-only build snapshots every launch template without
+running the test suite:
 
 ```bash
-mvn clean process-test-classes    # capture params and main launches; no test phase
+mvn clean test -Dlathe.capture.only=true    # capture params + run/test launch templates, skip test bodies
 ```
 
-`clean` forces a first compile through the shim.
-It records no test launch: that takes a test JVM in every module, and a module without the JUnit Platform (JUnit 4, TestNG) would run its tests for real, as only the JUnit Platform honours `-Dlathe.capture.only=true`.
-`.lathe/lathe-sync.sh --tests [module]` records the launches, with that property, when someone wants to run a test.
-Thereafter any build refreshes Lathe incidentally:
+`-Dlathe.capture.only=true` forks each module to record its run/test launch template but skips
+executing the tests; `clean` forces a first compile through the shim. Thereafter any build refreshes
+Lathe incidentally:
 
 ```bash
 mvnd process-test-classes    # refresh Lathe — init creates .lathe/, shim writes params, sync refreshes metadata

@@ -60,7 +60,7 @@ With Lathe it adds a few turns (it loads Lathe's tools and checks its edit), but
 - **A question one grep answers.** For a distinctive name in a small project, both setups give the same answer, and the agent with Lathe paid up to 1.4 times as much for it on Spring PetClinic.
 - **A workspace out of sync.** In a checkout whose build files changed since the last sync, Lathe asks for a sync before it checks an edit; in a module whose tests the build never ran, `run_test` asks for a capture first.
   Each costs the agent a detour of a few turns.
-  Sync after build-file changes, and [record how the tests start](test-capture.md#capture-without-running-tests) once, and the agent does not meet them.
+  Run the [first build](../../README.md#set-up-a-project), and a sync after build-file changes, and the agent does not meet them.
 
 ## Limits
 

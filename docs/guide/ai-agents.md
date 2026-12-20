@@ -15,7 +15,6 @@ Keep the workspace synced: run a sync whenever build files change, or Lathe asks
    To leave the project unchanged, set up only your checkout: on [Maven](maven.md#set-up-without-changing-the-project) with `mvn -N io.github.ag-libs:lathe-maven-plugin:personal` and the build it prints, on [Gradle](gradle.md#setup) with a personal init script.
    For an OpenJDK checkout, run [Lathe's OpenJDK sync](openjdk.md#setup).
    If you already use Lathe in your editor, skip this step.
-   So the agent can run tests straight away, [record how they start](test-capture.md#capture-without-running-tests).
 2. Register Lathe once, for all your projects.
    The first build put this launcher in your home directory, and later syncs keep it at the newest Lathe version you have installed.
    If you [moved the machine cache](installation.md#what-and-where-lathe-writes), use that directory in place of `~/.cache/lathe`.

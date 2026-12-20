@@ -215,16 +215,15 @@ public final class LatheLayout {
     public static final String MAVEN_COMPILER_PLUGIN_ARTIFACT_ID = "maven-compiler-plugin";
     public static final String SYNC_GOAL = "sync";
     public static final String MAIN_LAUNCH_GOAL = "main-launch";
+    public static final String CAPTURE_CHECK_GOAL = "capture-check";
 
     public static final String MVN = "mvn";
     // A test run that captures the tests without running them.
     public static final String CAPTURE_ONLY_ARG = "-D%s=true".formatted(LatheFlags.CAPTURE_ONLY);
-    // A project's first build: clean, so every module compiles through Lathe, and no test phase: a
-    // capture-only run still runs the tests of a module without the JUnit Platform (JUnit 4,
-    // TestNG), and starts a JVM in every module for launches a user may never need. A sync with
-    // tests captures a module's launch when one is asked for.
-    public static final String FIRST_BUILD_PHASES = "clean process-test-classes";
-    public static final String FIRST_BUILD_COMMAND = "%s %s".formatted(MVN, FIRST_BUILD_PHASES);
+    // A project's first build: clean, so every module compiles through Lathe, and a capture-only
+    // test run. A sync refreshes after that.
+    public static final String FIRST_BUILD_COMMAND =
+        "%s clean test %s".formatted(MVN, CAPTURE_ONLY_ARG);
     public static final String PERSONAL_GOAL = "personal";
     // Sets a project up without a change to it: the goal fetches the jars that bring Lathe in and
     // prints the first build with them. -N runs it once, at the root.
@@ -283,9 +282,11 @@ public final class LatheLayout {
     // The task the sync script runs, and its argument that captures the tests without running them.
     public static final String SYNC_TASK = "latheSync";
     public static final String CAPTURE_ONLY_ARG = "-P%s=true".formatted(LatheFlags.CAPTURE_ONLY);
-    // A project's first run, for the setup message: it compiles and writes .lathe/, and starts no
-    // test task, as Maven's does not.
-    public static final String FIRST_BUILD_COMMAND = "./gradlew %s".formatted(SYNC_TASK);
+    // A project's first run, for the setup message: it writes .lathe/ without running the tests,
+    // and
+    // goes on past a test task a build fails for its skipped tests, so every one is captured.
+    public static final String FIRST_BUILD_COMMAND =
+        "./gradlew %s %s --continue".formatted(SYNC_TASK, CAPTURE_ONLY_ARG);
     // Where the setup message sends a Gradle user for the personal init script: the script names
     // the plugin's version, so it is the guide's to give, not the message's.
     public static final String SETUP_GUIDE =

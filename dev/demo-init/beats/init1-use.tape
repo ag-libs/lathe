@@ -6,8 +6,8 @@
 # Run from the repo root after init0-setup.tape: it uses the clone beat 0 set up with :LatheInit.
 #   vhs dev/demo-init/beats/init1-use.tape
 #
-# Story: completion in Owner.java, grT to OwnerTests, :LatheSyncCaptureTest records how the tests
-# start, <leader>tf runs them from that launch. Quit without saving, and `git status` shows a clean tree: `.lathe/` ignores
+# Story: completion in Owner.java, grT to OwnerTests, <leader>tf runs its tests from the launch
+# :LatheInit captured. Quit without saving, and `git status` shows a clean tree: `.lathe/` ignores
 # itself, and the build files were never touched.
 Output "docs/videos/init1-use.mp4"
 Require nvim
@@ -59,15 +59,10 @@ Type ';'
 Escape
 Sleep 2000ms              # the line compiles clean
 
-# --- go to the test class, record how its tests start (:LatheInit runs none), then run them ---
+# --- go to the test class, run its tests: replayed from the launch :LatheInit captured ---
 Type 'grT'
 Wait+Screen@15s /class OwnerTests/
 Sleep 1800ms
-Type ':LatheSyncCaptureTest'
-Sleep 500ms
-Enter
-Wait+Screen@120s /sync succeeded/
-Sleep 1500ms
 Type ' tf'                # <leader>tf = Run File Tests (neotest + Lathe's adapter)
 Wait+Screen@60s /2 passed/
 Sleep 3000ms
