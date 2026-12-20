@@ -11,7 +11,7 @@ For a JUnit Platform test, Lathe also records the JVM arguments and working dire
 - Projects applying `java` or `java-library` (or a plugin that applies one).
   They may compile and test on any JDK their toolchain names; the server needs JDK 17+, and uses the JDK Gradle runs on when every project compiles on an older one (navigation into the JDK then shows that JDK's sources).
 - For test capture, tests on the **JUnit Platform** (`useJUnitPlatform()`: JUnit 5 and 6, and JUnit 4 through the vintage engine).
-  A `Test` task on `useJUnit()` or `useTestNG()` is not captured.
+  A `Test` task on `useJUnit()` or `useTestNG()` is not captured, and a capture-only build skips it.
 
 ## Setup
 

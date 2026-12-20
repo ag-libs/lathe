@@ -89,6 +89,12 @@ nohttp {
 Apply the same exclusion to license-header or RAT checks that scan generated output.
 Add `.lathe/` to `.dockerignore` if a Docker build copies the project directory.
 
+**The first build fails with “Not allowed artifact io.github.ag-libs:lathe-junit”.**
+The project checks the signing key of every dependency with `pgpverify-maven-plugin`, as Dropwizard does, and Lathe adds a test dependency the project has not approved.
+Lathe's releases are signed with the key `0x598B6925CF835CA6C30F02B2C86E9FA987F8E008`.
+Whether to trust it is the project's decision: its maintainers can add `io.github.ag-libs` with that key to the project's keys map.
+Until then, Lathe can't be set up there.
+
 **A Maven module reports a missing relocated package.**
 When `maven-shade-plugin` replaces a module's main JAR, downstream modules need the JAR produced by the `package` phase.
 Build through `package` once and add `-Dlathe.sync.phase=package` to `.mvn/maven.config` for future syncs.

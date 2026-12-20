@@ -1109,10 +1109,10 @@ final class RunCoordinator {
           .formatted(String.join(", ", classes), LatheLayout.displayedModule(moduleRel));
     }
 
-    // On JUnit 4 without the vintage engine that sync runs the whole suite and captures nothing.
+    // On JUnit 4 without the vintage engine that sync skips the tests and captures nothing.
     final String junit4 =
         junit4WithoutPlatform
-            ? ". Its test path has JUnit 4 but no JUnit Platform: if its tests run without the vintage engine, that sync runs them all and captures nothing, so add `org.junit.vintage:junit-vintage-engine` as a test dependency first"
+            ? ". Its test path has JUnit 4 but no JUnit Platform: if its tests run without the vintage engine, that sync skips them and captures nothing, so add `org.junit.vintage:junit-vintage-engine` as a test dependency first"
             : "";
     return "no captured test launch for %s; run `%s` to capture it%s"
         .formatted(

@@ -792,6 +792,41 @@ class LatheSyncTaskFunctionalTest {
     assertThat(dir.resolve(".lathe/app").resolve(LatheLayout.TEST_LAUNCH_FILE)).doesNotExist();
   }
 
+  // Gradle's JUnit 4 and TestNG runners ignore the capture-only switch: the sync skips the task
+  // rather than run its tests, with the configuration cache stored and then reused too. The
+  // workspace is written all the same.
+  @Test
+  void captureOnlySync_testTaskNotOnJunitPlatform_skipsTheTestsAndSaysWhy() throws Exception {
+    final var fixture =
+        multiProject()
+            .file("app/build.gradle", appTests("useJUnit()"))
+            .file(
+                "app/src/test/java/com/example/app/AppTest.java",
+                """
+                package com.example.app;
+
+                class AppTest {
+                  @org.junit.jupiter.api.Test
+                  void runs() {}
+                }
+                """);
+
+    final var stored =
+        fixture.runner("latheSync", "-Plathe.capture.only=true", "--configuration-cache").build();
+    final var reused =
+        fixture.runner("latheSync", "-Plathe.capture.only=true", "--configuration-cache").build();
+
+    assertThat(reused.getOutput()).contains("Configuration cache entry reused.");
+    for (final var result : List.of(stored, reused)) {
+      assertThat(result.task(":app:test").getOutcome()).isEqualTo(TaskOutcome.SKIPPED);
+      assertThat(result.getOutput())
+          .contains("[lathe] :app:test skipped: its tests do not run on the JUnit Platform");
+    }
+
+    assertThat(workspace().outputs()).extracting(OutputData::module).contains("app", "lib");
+    assertThat(dir.resolve(".lathe/app").resolve(LatheLayout.TEST_LAUNCH_FILE)).doesNotExist();
+  }
+
   // A build can fail a test task whose tests were all skipped, as a capture-only run skips them.
   // The facts come before the tests, as on Maven, so the first sync still writes the workspace and
   // the test JVM still captures its launch; only the build's own check fails.

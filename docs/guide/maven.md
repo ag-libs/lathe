@@ -227,6 +227,16 @@ The `main-launch` goal writes each module's launch again once its dependencies h
 </plugin>
 ```
 
+**Optional: no real tests in a capture-only build** — a [capture-only build](test-capture.md#capture-without-running-tests) would run the tests of a module on JUnit 4 without the vintage engine, or on TestNG, with Surefire before 3.6.
+The `capture-check` goal turns the test run off in such a module; like `main-launch`, it must reach every module, so add it beside that one:
+
+```xml
+<execution>
+    <id>lathe-capture-check</id>
+    <goals><goal>capture-check</goal></goals>
+</execution>
+```
+
 **3. Capture dependency** — in the parent `<dependencies>` so every module carries it at `test` scope:
 
 ```xml

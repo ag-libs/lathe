@@ -33,6 +33,7 @@ import org.gradle.api.tasks.Sync;
 import org.gradle.api.tasks.TaskCollection;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.testing.Test;
+import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions;
 import org.gradle.util.GradleVersion;
 
 // Test capture, as on Maven: every run of a project's test task captures its launch from inside the
@@ -236,6 +237,7 @@ final class LatheTestCapture {
     task.systemProperty(LatheFlags.CAPTURE_ONLY, "true");
     task.onlyIf("lathe-junit is in place", test -> agentInPlace(test, agentJar));
     task.onlyIf("its Java is one Lathe captures on", LatheTestCapture::onCapturedJava);
+    task.onlyIf("its tests run on the JUnit Platform", LatheTestCapture::onJunitPlatform);
     final var marker = new File(moduleDir, captureMarker(task.getName()));
     final var launch = new File(moduleDir, LatheLayout.testLaunchFile(tree));
     task.doFirst(test -> IOUtil.unchecked(() -> markCaptureStart(marker)));
@@ -373,6 +375,23 @@ final class LatheTestCapture {
   private static boolean onCapturedJava(final Task test) {
     return capturesOn(
         ((Test) test).getJavaLauncher().get().getMetadata().getLanguageVersion().asInt());
+  }
+
+  // Gradle's JUnit 4 and TestNG runners load no listener, so a capture-only run would run their
+  // tests for real and record nothing. Says so only for a task that has tests.
+  private static boolean onJunitPlatform(final Task task) {
+    final var test = (Test) task;
+    if (test.getOptions() instanceof JUnitPlatformOptions
+        || test.getCandidateClassFiles().isEmpty()) {
+      return true;
+    }
+
+    test.getLogger()
+        .lifecycle(
+            "[lathe] {} skipped: its tests do not run on the JUnit Platform, so their launch can't be"
+                + " captured",
+            test.getPath());
+    return false;
   }
 
   // Without lathe-junit the filter that skips the tests is missing too, and a capture-only run

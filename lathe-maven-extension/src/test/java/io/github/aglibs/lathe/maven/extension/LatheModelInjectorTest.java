@@ -261,6 +261,22 @@ class LatheModelInjectorTest {
   }
 
   @Test
+  void injectCaptureCheck_compilingModuleOnly_bindsTheGoal() {
+    final MavenProject compiling = project();
+    addCompiler(compiling, "3.14.0");
+    final MavenProject pom = project();
+    final var injector = new LatheModelInjector(VERSION);
+
+    injector.injectCaptureCheck(compiling);
+    injector.injectCaptureCheck(pom);
+
+    assertThat(lathePlugin(compiling).getExecutions())
+        .extracting(PluginExecution::getId, e -> e.getGoals())
+        .containsExactly(tuple("lathe-capture-check", List.of("capture-check")));
+    assertThat(pom.getBuild().getPlugins()).isEmpty();
+  }
+
+  @Test
   void injectProject_mainLaunchAlreadyBound_doesNotDuplicateIt() {
     final MavenProject project = project();
     addCompiler(project, "3.14.0");

@@ -58,6 +58,7 @@ final class LatheModelInjector {
   private static final String INIT_EXECUTION_ID = "lathe-init";
   private static final String SYNC_EXECUTION_ID = "lathe-sync";
   private static final String MAIN_LAUNCH_EXECUTION_ID = "lathe-main-launch";
+  private static final String CAPTURE_CHECK_EXECUTION_ID = "lathe-capture-check";
   // The model's key for where a plugin's <version> was declared.
   private static final String VERSION_KEY = "version";
   private static final String MAVEN_PLUGINS_GROUP_ID = "org.apache.maven.plugins";
@@ -231,6 +232,15 @@ final class LatheModelInjector {
 
   void injectCaptureDependency(final MavenProject project) {
     putLatheDependency(project.getDependencies(), LatheLayout.JUNIT_ARTIFACT_ID, "test");
+  }
+
+  // In a capture-only build, the goal that turns the test run off where Surefire would run real
+  // tests: it needs the module's resolved dependencies, which are not known yet.
+  void injectCaptureCheck(final MavenProject project) {
+    if (compilerPlugin(project).isPresent()) {
+      bindGoal(
+          lathePlugin(project), CAPTURE_CHECK_EXECUTION_ID, LatheLayout.Maven.CAPTURE_CHECK_GOAL);
+    }
   }
 
   // A capture-only run needs one test JVM to start, not every test class: the launch is the same

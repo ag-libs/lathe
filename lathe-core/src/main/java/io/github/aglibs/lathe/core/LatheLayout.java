@@ -215,6 +215,7 @@ public final class LatheLayout {
     public static final String MAVEN_COMPILER_PLUGIN_ARTIFACT_ID = "maven-compiler-plugin";
     public static final String SYNC_GOAL = "sync";
     public static final String MAIN_LAUNCH_GOAL = "main-launch";
+    public static final String CAPTURE_CHECK_GOAL = "capture-check";
 
     public static final String MVN = "mvn";
     // A test run that captures the tests without running them.

@@ -26,13 +26,14 @@ On older JUnit, Lathe filters them out.
 **Maven.** Add `clean` for the first capture so every module compiles with Lathe.
 A build with `-DskipTests` skips the JVM that records the launch.
 If older JUnit and `failIfNoTests` cause the build to fail, add `-DfailIfNoTests=false`.
-On JUnit 4 without the vintage engine, an older Surefire runs the tests in full, where a failing one fails the build; see [Requirements](#requirements-and-current-limits).
+A module whose tests do not run on the JUnit Platform (TestNG, or JUnit 4 without the vintage engine, on Surefire before 3.6) is skipped, and the build says why (in a [manual POM setup](maven.md#method-2--manual-pom-configuration), only with the `capture-check` goal); see [Requirements](#requirements-and-current-limits).
 Skipped-test warnings are expected.
 During a multi-module build, Maven can also warn that a dependency belongs to the reactor while the root sync is waiting for that module to build.
 
 **Gradle.** A capture-only run starts the default test JVM even if the task is up to date.
 To capture tests from another source set, run its own task once, for example `./gradlew integrationTest -Plathe.capture.only=true`.
 An editor sync captures the default tests.
+A test task on `useJUnit()` or `useTestNG()` is skipped, and the build says so.
 [Gradle test limits](gradle.md#known-limits)
 
 ## What Lathe records
@@ -101,7 +102,7 @@ On every build:
   On Maven, add `org.junit.vintage:junit-vintage-engine` as a test dependency to each module with JUnit 4 tests, then capture its launch again.
   Without it, what happens depends on the Surefire version:
   - With Surefire 3.5.2, for example, the tests run on its JUnit 4 provider, which capture-only mode cannot stop.
-    `mvn test -Dlathe.capture.only=true` (and `.lathe/lathe-sync.sh --tests`) runs the whole suite, fails the build on a failing test, and captures nothing.
+    `mvn test -Dlathe.capture.only=true` (and `.lathe/lathe-sync.sh --tests`) therefore skips them, and captures nothing.
     A run from the editor or an agent says to add the vintage engine.
   - With Surefire 3.6.1, the tests run on its JUnit Platform provider, which adds a vintage engine of its own, and Lathe captures their launch.
     Lathe's runs add the vintage engine the same way, at the version of the module's JUnit Platform.
