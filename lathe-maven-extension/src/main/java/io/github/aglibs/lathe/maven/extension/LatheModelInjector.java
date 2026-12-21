@@ -1,16 +1,11 @@
 package io.github.aglibs.lathe.maven.extension;
 
-import io.github.aglibs.lathe.core.FileUtil;
-import io.github.aglibs.lathe.core.IOUtil;
 import io.github.aglibs.lathe.core.LatheLayout;
-import java.nio.file.Path;
+import io.github.aglibs.validcheck.ValidCheck;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
-import java.util.Properties;
 import java.util.Set;
-import java.util.stream.Stream;
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.InputLocation;
 import org.apache.maven.model.InputSource;
@@ -33,32 +28,33 @@ final class LatheModelInjector {
   private static final String PLUGIN_ARTIFACT_ID = "lathe-maven-plugin";
   private static final String COMPILER_ID = "lathe";
   private static final String MAVEN_COMPILER_ID_PROPERTY = "maven.compiler.compilerId";
-  // Surefire's test selection, which replaces its includes and excludes, and the switch that lets
-  // a module with no class matching it pass.
-  static final String SUREFIRE_TEST_PROPERTY = "test";
-  private static final String SUREFIRE_FAIL_IF_NO_SPECIFIED_TESTS_PROPERTY =
-      "surefire.failIfNoSpecifiedTests";
-  // How many classes a capture-only run selects: enough that a few it does not run (abstract
-  // bases sort first by name: AbstractFooTests) still leave one that starts the test JVM.
-  private static final int CAPTURE_CLASSES = 5;
-  private static final String ABSTRACT_PREFIX = "Abstract";
-  // The plugins that compile another JVM language, by groupId:artifactId: a module whose build has
-  // one may keep tests in it, wherever it compiles them from (WS-54).
-  private static final Set<String> OTHER_LANGUAGE_COMPILERS =
+  private static final String SUREFIRE_PLUGIN_ARTIFACT_ID = "maven-surefire-plugin";
+  // The providers a build can name itself, as Surefire's dependencies, by artifactId: Surefire runs
+  // each one named.
+  private static final Set<String> SUREFIRE_PROVIDERS =
       Set.of(
-          "org.jetbrains.kotlin:kotlin-maven-plugin",
-          "org.codehaus.gmavenplus:gmavenplus-plugin",
-          "net.alchim31.maven:scala-maven-plugin");
-  // maven-compiler-plugin compiling Groovy and Java together through this compiler.
-  private static final String GROOVY_ECLIPSE_COMPILER = "groovy-eclipse-compiler";
-  private static final String COMPILER_ID_ELEMENT = "compilerId";
-  private static final List<String> OTHER_TEST_LANGUAGE_EXTENSIONS =
-      List.of(".kt", ".groovy", ".scala");
+          "surefire-junit3",
+          "surefire-junit4",
+          "surefire-junit47",
+          "surefire-junit-platform",
+          "surefire-testng",
+          "junit-platform-surefire-provider");
+  // How Surefire runs lathe-junit's provider: no test runs, which must not fail the build; every
+  // test class is selected, whatever the module's includes and excludes, as Surefire starts no JVM
+  // without one; and it starts one JVM of its own. That last also keeps Surefire from asking the
+  // provider for its suites inside Maven, which 2.12 does through another method signature.
+  private static final List<SurefireSetting> CAPTURE_SETTINGS =
+      List.of(
+          new SurefireSetting("failIfNoTests", "failIfNoTests", "false"),
+          new SurefireSetting("failIfNoSpecifiedTests", "surefire.failIfNoSpecifiedTests", "false"),
+          new SurefireSetting("test", "test", "*"),
+          new SurefireSetting("forkCount", "forkCount", "1"),
+          new SurefireSetting("reuseForks", "reuseForks", "true"),
+          new SurefireSetting("forkMode", "forkMode", "once"));
   private static final String INIT_GOAL = "init";
   private static final String INIT_EXECUTION_ID = "lathe-init";
   private static final String SYNC_EXECUTION_ID = "lathe-sync";
   private static final String MAIN_LAUNCH_EXECUTION_ID = "lathe-main-launch";
-  private static final String CAPTURE_CHECK_EXECUTION_ID = "lathe-capture-check";
   // The model's key for where a plugin's <version> was declared.
   private static final String VERSION_KEY = "version";
   private static final String MAVEN_PLUGINS_GROUP_ID = "org.apache.maven.plugins";
@@ -234,120 +230,52 @@ final class LatheModelInjector {
     putLatheDependency(project.getDependencies(), LatheLayout.JUNIT_ARTIFACT_ID, "test");
   }
 
-  // In a capture-only build, the goal that turns the test run off where Surefire would run real
-  // tests: it needs the module's resolved dependencies, which are not known yet.
-  void injectCaptureCheck(final MavenProject project) {
-    if (compilerPlugin(project).isPresent()) {
-      bindGoal(
-          lathePlugin(project), CAPTURE_CHECK_EXECUTION_ID, LatheLayout.Maven.CAPTURE_CHECK_GOAL);
-    }
-  }
-
-  // A capture-only run needs one test JVM to start, not every test class: the launch is the same
-  // whichever classes run, while every class costs a discovery of each (minutes on a large module).
-  // Surefire reads its test selection from the module's properties when the build names none, and
-  // it replaces the module's includes. Nothing is compiled yet, so the classes come from the test
-  // sources, a few of them: Surefire starts no JVM for a selection it does not run (an abstract
-  // base class, a test helper), and one of several is enough. A module whose tests are generated,
-  // or partly in another language, keeps running them all: its Java sources may be only helpers.
-  void injectCaptureClass(final MavenProject project) {
-    final Properties properties = project.getProperties();
-    if (properties.containsKey(SUREFIRE_TEST_PROPERTY)) {
+  // In a capture-only build, Surefire runs lathe-junit's provider instead of the one that runs the
+  // tests: it captures the test JVM's launch, whatever framework the module tests with, and no test
+  // can run. The module's own configuration of a setting wins over its property, so both are set.
+  void injectCaptureProvider(final MavenProject project) {
+    final Optional<Plugin> found =
+        findPlugin(project, MAVEN_PLUGINS_GROUP_ID, SUREFIRE_PLUGIN_ARTIFACT_ID);
+    if (found.isEmpty() || compilerPlugin(project).isEmpty()) {
       return;
     }
 
-    final List<Path> roots = project.getTestCompileSourceRoots().stream().map(Path::of).toList();
-    if (compilesOtherLanguage(project) || hasOtherLanguageSources(roots)) {
-      return;
+    final Plugin surefire = found.get();
+    surefire
+        .getDependencies()
+        .removeIf(dependency -> SUREFIRE_PROVIDERS.contains(dependency.getArtifactId()));
+    putLatheDependency(surefire.getDependencies(), LatheLayout.JUNIT_ARTIFACT_ID, null);
+    for (final SurefireSetting setting : CAPTURE_SETTINGS) {
+      project.getProperties().setProperty(setting.property(), setting.value());
     }
 
-    final List<String> selection =
-        roots.stream()
-            .flatMap(
-                root ->
-                    IOUtil.unchecked(
-                        () -> FileUtil.walkFiles(root, LatheModelInjector::isTypeSource))
-                        .stream())
-            .map(FileUtil::javaTypeName)
-            .distinct()
-            .sorted(
-                Comparator.comparingInt(LatheModelInjector::captureRank)
-                    .thenComparing(Comparator.naturalOrder()))
-            .limit(CAPTURE_CLASSES)
-            .toList();
-    if (selection.isEmpty()) {
-      return;
-    }
-
-    properties.setProperty(SUREFIRE_TEST_PROPERTY, String.join(",", selection));
-    properties.setProperty(SUREFIRE_FAIL_IF_NO_SPECIFIED_TESTS_PROPERTY, "false");
+    overrideConfigured(surefire.getConfiguration());
+    surefire.getExecutions().forEach(execution -> overrideConfigured(execution.getConfiguration()));
   }
 
-  // The names Surefire's default includes match (Test*, *Test, *Tests, *TestCase) first, an
-  // abstract base's by its usual name (AbstractFooTests) after them, then the rest.
-  private static int captureRank(final String name) {
-    final boolean testName =
-        name.startsWith("Test")
-            || name.endsWith("Test")
-            || name.endsWith("Tests")
-            || name.endsWith("TestCase");
-    if (!testName) {
-      return 2;
-    }
-
-    return name.startsWith(ABSTRACT_PREFIX) ? 1 : 0;
-  }
-
-  // A build that compiles another language may keep tests in it, in folders it adds as roots only
-  // later in the build or never: which folders is the plugin's, so its presence decides, not a
-  // folder name. A module that applies one but tests in Java only runs all its tests: slower, never
-  // a capture that starts no JVM.
-  private static boolean compilesOtherLanguage(final MavenProject project) {
-    return project.getBuildPlugins().stream()
-        .anyMatch(
-            plugin ->
-                OTHER_LANGUAGE_COMPILERS.contains(plugin.getKey())
-                    || usesGroovyEclipseCompiler(plugin));
-  }
-
-  // Set for the plugin or for one execution, often testCompile alone.
-  private static boolean usesGroovyEclipseCompiler(final Plugin plugin) {
-    return Stream.concat(
-            Stream.of(plugin.getConfiguration()),
-            plugin.getExecutions().stream().map(PluginExecution::getConfiguration))
-        .anyMatch(LatheModelInjector::namesGroovyEclipseCompiler);
-  }
-
-  private static boolean namesGroovyEclipseCompiler(final Object configuration) {
+  private static void overrideConfigured(final Object configuration) {
     if (!(configuration instanceof final Xpp3Dom dom)) {
-      return false;
+      return;
     }
 
-    final Xpp3Dom compilerId = dom.getChild(COMPILER_ID_ELEMENT);
-    return compilerId != null
-        && compilerId.getValue() != null
-        && GROOVY_ECLIPSE_COMPILER.equals(compilerId.getValue().trim());
+    for (final SurefireSetting setting : CAPTURE_SETTINGS) {
+      final Xpp3Dom configured = dom.getChild(setting.element());
+      if (configured != null) {
+        configured.setValue(setting.value());
+      }
+    }
   }
 
-  // Kotlin, Groovy or Scala test sources in a test root the model holds now.
-  private static boolean hasOtherLanguageSources(final List<Path> roots) {
-    return roots.stream()
-        .anyMatch(
-            dir ->
-                !IOUtil.unchecked(
-                        () -> FileUtil.walkFiles(dir, LatheModelInjector::isOtherLanguageSource))
-                    .isEmpty());
-  }
+  // A Surefire parameter: its element in the plugin's configuration, and its property.
+  private record SurefireSetting(String element, String property, String value) {
 
-  private static boolean isOtherLanguageSource(final Path path) {
-    final String name = path.getFileName().toString();
-    return OTHER_TEST_LANGUAGE_EXTENSIONS.stream().anyMatch(name::endsWith);
-  }
-
-  private static boolean isTypeSource(final Path path) {
-    return FileUtil.isJavaFile(path)
-        && !path.endsWith(LatheLayout.MODULE_INFO_JAVA)
-        && !path.endsWith(LatheLayout.PACKAGE_INFO_JAVA);
+    SurefireSetting {
+      ValidCheck.check()
+          .notBlank(element, "element")
+          .notBlank(property, "property")
+          .notBlank(value, "value")
+          .validate();
+    }
   }
 
   /**

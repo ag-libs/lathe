@@ -19,6 +19,12 @@ import java.util.stream.Stream;
 
 public final class LaunchPlan {
 
+  // What the JUnit launcher uses of the platform's commons without commons exporting it.
+  private static final List<String> PLATFORM_OPENS =
+      List.of(
+          "org.junit.platform.commons/org.junit.platform.commons.logging=ALL-UNNAMED",
+          "org.junit.platform.commons/org.junit.platform.commons.util=ALL-UNNAMED");
+
   private LaunchPlan() {}
 
   public static List<String> forTest(
@@ -47,7 +53,7 @@ public final class LaunchPlan {
         append(modulePath, overlay.modulePathAppend()),
         append(rewrittenClassPath, overlay.classpathAppend()),
         patchModules,
-        completeAddOpens(patchModules, data.addOpens()),
+        withPlatformOpens(modulePath, completeAddOpens(patchModules, data.addOpens())),
         data.addReads(),
         data.addExports(),
         data.addModules());
@@ -195,6 +201,22 @@ public final class LaunchPlan {
       args.add(option);
       args.add(value);
     }
+  }
+
+  // A module with a module-info of its own in its test sources has JUnit on the module path, while
+  // the runner brings the launcher on the class path: Surefire's JUnit provider opens commons to
+  // it, the one that captures the launch does not.
+  private static List<String> withPlatformOpens(
+      final List<String> modulePath, final List<String> addOpens) {
+    final boolean platformIsModular =
+        modulePath.stream()
+            .anyMatch(
+                entry ->
+                    FileUtil.jarVersion(Path.of(entry), LatheLayout.JUNIT_PLATFORM_COMMONS)
+                        .isPresent());
+    return platformIsModular
+        ? Stream.concat(addOpens.stream(), PLATFORM_OPENS.stream()).distinct().toList()
+        : addOpens;
   }
 
   // Captured --add-opens covers only the packages the capturing Surefire fork ran; a package added

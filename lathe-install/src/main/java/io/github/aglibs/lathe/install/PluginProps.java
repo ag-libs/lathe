@@ -11,7 +11,9 @@ public final class PluginProps {
   static final String MCP_SERVER_ARTIFACT_ID = "lathe-mcp-server";
   static final String TEST_RUNNER_ARTIFACT_ID = "lathe-test-runner";
 
-  private static final Properties PROPS = load();
+  private static final Properties PROPS =
+      load("/META-INF/maven/%s/lathe-install/pom.properties".formatted(GROUP_ID));
+  private static final Properties PINNED_JUNIT = load("pinned-junit.properties");
 
   private PluginProps() {}
 
@@ -23,11 +25,13 @@ public final class PluginProps {
     return PROPS.getProperty("version");
   }
 
-  private static Properties load() {
+  static String junitVersion() {
+    return PINNED_JUNIT.getProperty("junit.version");
+  }
+
+  private static Properties load(final String resource) {
     final var props = new Properties();
-    try (final InputStream in =
-        PluginProps.class.getResourceAsStream(
-            "/META-INF/maven/%s/lathe-install/pom.properties".formatted(GROUP_ID))) {
+    try (final InputStream in = PluginProps.class.getResourceAsStream(resource)) {
       if (in != null) {
         props.load(in);
       }

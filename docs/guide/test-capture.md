@@ -20,17 +20,16 @@ In Windows PowerShell, quote the property: `'-Dlathe.capture.only=true'` or `'-P
 On Maven with the build cache extension, add `-Dmaven.build.cache.enabled=false`, or the cache stores the capture-only run and the next build skips its tests.
 
 Each module with supported tests starts a test JVM so Lathe can record its launch.
-JUnit 5.10 and later reports the selected tests as skipped.
-On older JUnit, Lathe filters them out.
 
 **Maven.** Add `clean` for the first capture so every module compiles with Lathe.
 A build with `-DskipTests` skips the JVM that records the launch.
-If older JUnit and `failIfNoTests` cause the build to fail, add `-DfailIfNoTests=false`.
-A module whose tests do not run on the JUnit Platform (TestNG, or JUnit 4 without the vintage engine, on Surefire before 3.6) is skipped, and the build says why (in a [manual POM setup](maven.md#method-2--manual-pom-configuration), only with the `capture-check` goal); see [Requirements](#requirements-and-current-limits).
-Skipped-test warnings are expected.
+Surefire runs Lathe's provider instead of the one that runs the tests, whatever test framework and Surefire version the module uses, and reports no tests.
+A [manual POM setup](maven.md#method-2--manual-pom-configuration) needs a profile for that.
+Lathe keeps `failIfNoTests` from failing such a build, unless you set it on the command line.
 During a multi-module build, Maven can also warn that a dependency belongs to the reactor while the root sync is waiting for that module to build.
 
 **Gradle.** A capture-only run starts the default test JVM even if the task is up to date.
+JUnit 5.10 and later reports the selected tests as skipped; on older JUnit, Lathe filters them out.
 To capture tests from another source set, run its own task once, for example `./gradlew integrationTest -Plathe.capture.only=true`.
 An editor sync captures the default tests.
 A test task on `useJUnit()` or `useTestNG()` is skipped, and the build says so.
@@ -95,18 +94,13 @@ On every build:
 - **A test JVM on JDK 17 or newer.**
   Tests the build runs on an older JDK (Surefire's `<jvm>`, or a toolchain) run as usual but are not
   captured, so they can't be run from the editor; `lathe-junit` does nothing there.
-- **JUnit Platform (JUnit 5/6, or JUnit 3/4 through the vintage engine).**
-  Capture rides the JUnit Platform launcher; pure TestNG runs, and Gradle test tasks on `useJUnit()` or
-  `useTestNG()`, are not captured.
+- **JUnit 5 or 6, or JUnit 3/4.**
+  Lathe runs tests on the JUnit Platform, and adds the vintage engine itself for JUnit 4.12 and newer.
+  On Maven, a [capture-only build](#capture-without-running-tests) captures any test framework.
+  A normal `mvn test`, and every Gradle run, captures through the JUnit Platform: JUnit 4 tests without the vintage engine are captured there only by Surefire 3.6 and newer, and a Gradle test task on `useJUnit()` or `useTestNG()` never is.
+  TestNG tests cannot be run from the editor, even when their launch is captured; a run says so.
   A JUnit 3 class that builds its tests in `suite()` shows no tests to run from the editor.
-  On Maven, add `org.junit.vintage:junit-vintage-engine` as a test dependency to each module with JUnit 4 tests, then capture its launch again.
-  Without it, what happens depends on the Surefire version:
-  - With Surefire 3.5.2, for example, the tests run on its JUnit 4 provider, which capture-only mode cannot stop.
-    `mvn test -Dlathe.capture.only=true` (and `.lathe/lathe-sync.sh --tests`) therefore skips them, and captures nothing.
-    A run from the editor or an agent says to add the vintage engine.
-  - With Surefire 3.6.1, the tests run on its JUnit Platform provider, which adds a vintage engine of its own, and Lathe captures their launch.
-    Lathe's runs add the vintage engine the same way, at the version of the module's JUnit Platform.
-    A workspace synced by an older Lathe has no vintage engine for its runs: a run of such a module says no test ran and names the sync that adds it.
+  A workspace synced by an older Lathe has no vintage engine for its runs: a run of such a module says no test ran and names the sync that adds it.
 - **A test JVM must start.**
   Skipping the test task entirely leaves the module without a new launch.
   Use [capture-only mode](#capture-without-running-tests) to record the launch without executing the tests.
@@ -122,6 +116,7 @@ On Maven:
   captured. Pin `maven-surefire-plugin` to a recent version if your build inherits an older one.
 - **`<systemPropertyVariables>` are not captured yet** — Surefire sets them via a booter properties
   file that is invisible to JVM introspection. Capturing them is a known future improvement.
+- **Surefire with `forkCount=0`** is captured by a capture-only build only: in a normal one, the tests run in the build's own JVM.
 - **Integration tests (Failsafe) are not captured.**
   Capture rides Surefire's `test` fork, never Failsafe's (`integration-test` / `verify`), so `*IT` classes
   can't be run from the editor or an agent; run them with the build.

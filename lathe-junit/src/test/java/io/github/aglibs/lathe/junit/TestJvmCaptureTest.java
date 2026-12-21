@@ -13,20 +13,19 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import org.junit.jupiter.api.Test;
 
-final class CaptureLauncherSessionListenerTest {
+final class TestJvmCaptureTest {
 
   private static final int JAVA_8_CLASS_FILE = 52;
   private static final int JAVA_17_CLASS_FILE = 61;
 
   @Test
   void featureVersion_oldAndNewSchemes_readTheFeatureRelease() {
-    assertThat(CaptureLauncherSessionListener.featureVersion("1.8")).isEqualTo(8);
-    assertThat(CaptureLauncherSessionListener.featureVersion("11"))
+    assertThat(TestJvmCapture.featureVersion("1.8")).isEqualTo(8);
+    assertThat(TestJvmCapture.featureVersion("11"))
         .isEqualTo(11)
         .isLessThan(LatheLayout.MIN_JAVA_VERSION);
-    assertThat(CaptureLauncherSessionListener.featureVersion("17"))
-        .isEqualTo(LatheLayout.MIN_JAVA_VERSION);
-    assertThat(CaptureLauncherSessionListener.featureVersion("25")).isEqualTo(25);
+    assertThat(TestJvmCapture.featureVersion("17")).isEqualTo(LatheLayout.MIN_JAVA_VERSION);
+    assertThat(TestJvmCapture.featureVersion("25")).isEqualTo(25);
   }
 
   // A failed capture leaves the tests running as usual, and one line in the build's test output
@@ -37,7 +36,7 @@ final class CaptureLauncherSessionListenerTest {
     final var err = new PrintStream(out, true, StandardCharsets.UTF_8);
     final var cause = new AccessDeniedException("/repo/.lathe/core/test-launch.json");
 
-    CaptureLauncherSessionListener.notCaptured(err, cause);
+    TestJvmCapture.notCaptured(err, cause);
 
     assertThat(out.toString(StandardCharsets.UTF_8))
         .isEqualTo(
@@ -58,19 +57,23 @@ final class CaptureLauncherSessionListenerTest {
           }
         };
 
-    CaptureLauncherSessionListener.notCaptured(err, cause);
+    TestJvmCapture.notCaptured(err, cause);
 
     assertThat(out.toString(StandardCharsets.UTF_8)).isEmpty();
   }
 
-  // A test JVM older than Lathe's code loads the classes JUnit finds through their service files;
-  // only the capture they lead to is Java 17.
+  // A test JVM older than Lathe's code loads the classes JUnit and Surefire find through their
+  // service
+  // files; only the capture they lead to is Java 17.
   @Test
   void classFileVersion_entryPointsAndCapture_entryPointsLoadOnJava8() {
     assertThat(classFileVersion(CaptureLauncherSessionListener.class)).isEqualTo(JAVA_8_CLASS_FILE);
     assertThat(classFileVersion(CaptureOnlyPostDiscoveryFilter.class)).isEqualTo(JAVA_8_CLASS_FILE);
     assertThat(classFileVersion(LatheAgent.class)).isEqualTo(JAVA_8_CLASS_FILE);
     assertThat(classFileVersion(CaptureOnly.class)).isEqualTo(JAVA_8_CLASS_FILE);
+    assertThat(classFileVersion(TestJvmCapture.class)).isEqualTo(JAVA_8_CLASS_FILE);
+    assertThat(classFileVersion(SurefireCaptureProvider.class)).isEqualTo(JAVA_8_CLASS_FILE);
+    assertThat(classFileVersion(LegacySurefireCaptureProvider.class)).isEqualTo(JAVA_8_CLASS_FILE);
     assertThat(classFileVersion(LaunchCapture.class)).isEqualTo(JAVA_17_CLASS_FILE);
   }
 

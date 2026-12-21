@@ -216,6 +216,28 @@ class ServerInstallerTest {
     assertThat(resolved).endsWith("org.junit.vintage:junit-vintage-engine:6.1.3");
   }
 
+  // JUnit 4 and nothing of JUnit 5 in the whole reactor: there is no version to go by.
+  @Test
+  void resolveRunnerClasspath_junit4WithoutJupiter_runsOnThePlatformItHasOrThePinnedOne() {
+    final var alone = new ArrayList<String>();
+    final var besideAPlatform = new ArrayList<String>();
+
+    new ServerInstaller(recording(alone)).resolveRunnerClasspath(List.of("junit:junit:4.13.2"));
+    new ServerInstaller(recording(besideAPlatform))
+        .resolveRunnerClasspath(
+            List.of("junit:junit:4.13.2", "org.junit.platform:junit-platform-commons:1.14.4"));
+
+    assertThat(PluginProps.junitVersion()).matches("\\d+\\.\\d+\\.\\d+.*");
+    assertThat(alone)
+        .endsWith(
+            "org.junit.platform:junit-platform-launcher:%s".formatted(PluginProps.junitVersion()),
+            "org.junit.vintage:junit-vintage-engine:%s".formatted(PluginProps.junitVersion()));
+    assertThat(besideAPlatform)
+        .endsWith(
+            "org.junit.platform:junit-platform-launcher:1.14.4",
+            "org.junit.vintage:junit-vintage-engine:5.14.4");
+  }
+
   private static List<String> names(final List<Path> classpath) {
     return classpath.stream().map(path -> path.getFileName().toString()).toList();
   }

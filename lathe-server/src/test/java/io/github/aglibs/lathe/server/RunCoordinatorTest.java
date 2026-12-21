@@ -40,6 +40,21 @@ class RunCoordinatorTest extends ServiceTestBase {
   // failure is not that wait running out.
   private static final long AT_ONCE_S = 10;
 
+  @Test
+  void testNgNotes_testNgWithoutAPlatformEngine_saysLatheDoesNotRunIt() {
+    final String testNg = "/repo/testng-7.12.0.jar";
+
+    assertThat(RunCoordinator.testNgNotes(List.of("test-classes", testNg)))
+        .singleElement()
+        .asString()
+        .contains("not TestNG");
+    assertThat(
+            RunCoordinator.testNgNotes(List.of(testNg, "/repo/junit-platform-commons-1.14.4.jar")))
+        .isEmpty();
+    assertThat(RunCoordinator.testNgNotes(List.of("test-classes", "/repo/junit-4.13.2.jar")))
+        .isEmpty();
+  }
+
   // TE-21: a module replays on the runner of the JUnit platform its own test classpath holds, so a
   // reactor on JUnit 5 and 6 at once runs both; the workspace's runner when the sync resolved none
   // for that platform, or the module holds no platform jar.

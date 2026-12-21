@@ -7,7 +7,7 @@ There are no Groovy or BeanShell verify scripts: a fixture proves what it tests 
 |---|---|
 | `setup-support` | Installs `lathe-it-support`, the jar the other fixtures' tests share (`LspSession`, `McpSession`, `Os`, `Await`); runs first, alone, and with Lathe enabled, so its sync fills the shared Lathe cache (JDK sources and type index) before the fixtures that build in parallel. |
 | `capture-only-suite` | A capture-only sync on a JUnit `@Suite`: the suite discovers its tests and none of them runs. |
-| `capture-only-junit4` | A capture-only sync on JUnit 4 tests without the vintage engine, on a Surefire before 3.6 with `<skipTests>` set in the POM: Lathe turns the test run off, so none of them runs. |
+| `capture-only-junit4` | A capture-only sync on JUnit 4 tests without the vintage engine, on Surefire 2.22.2 (`legacy`) and on 3.5.4 with a provider, `failIfNoTests` and an exclude of its only test in the POM (`current`): none of them runs, and `verify` runs both from their captured launch (`CaptureOnlyTest`). |
 | `compiler-extensions` | A parent declaring `maven-compiler-plugin` with `<extensions>true</extensions>`, as Quarkus' does: Lathe loads the plugin as a plain one, so its compiler is found; `verify` checks `core` was compiled through it (WS-41). |
 | `formatters` | One project synced once per formatter plugin: Spotless's palantir and Eclipse steps, then spring-javaformat (its version a property); the second build also checks the first one's `jvm.args` is gone. |
 | `lombok` | A Lombok project as its users build it, checked against the real LSP and MCP servers (`LombokTest`); JDK 17 to 27 only. |
@@ -33,5 +33,5 @@ The fixtures resolve into `target/local-repo`, served from `~/.m2` through `sett
 ## Conventions
 
 - A wait polls through `Await.until` with a timeout, and the invoker kills a fixture build after 600 s, so a hang fails as that fixture.
-- `capture-only-junit4` pins JUnit 4 and Surefire 3.5.4 on purpose; `capture-only-suite`, `multi-module/shapes` and `multi-module/jpms` pin JUnit 5 on purpose; the other fixtures use the build's JUnit 6.
+- `capture-only-junit4` pins JUnit 4, Surefire 3.5.4 and, for the provider interface before 3.0.0-M5, 2.22.2 on purpose; `capture-only-suite`, `multi-module/shapes` and `multi-module/jpms` pin JUnit 5 on purpose; the other fixtures use the build's JUnit 6.
 - A fixture pins its plugin versions as a real project on Maven 3.6 must, and enables Lathe the way a user does (`.mvn/extensions.xml`), so each one stays a project as users build it.

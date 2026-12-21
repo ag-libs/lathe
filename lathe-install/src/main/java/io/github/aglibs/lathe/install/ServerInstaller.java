@@ -275,6 +275,8 @@ public final class ServerInstaller {
 
   // A reactor may hold several JUnit versions (a module, or a dependency, on another): the newest
   // Jupiter, and the newest platform of its generation, so the launcher and engine go together.
+  // JUnit 4 alone, which a capture-only build captures on any Surefire, has no Jupiter: its tests
+  // run on the vintage engine, on the reactor's platform, else the release Lathe pins.
   private List<Path> resolveJUnitSupportJars(final Collection<String> externalCoordinates)
       throws SyncException {
     final String jupiterVersion =
@@ -286,6 +288,17 @@ public final class ServerInstaller {
                 .filter(platform -> sameGeneration(platform, jupiterVersion))
                 .findFirst()
                 .orElse(null);
+    if (jupiterVersion == null && hasJUnit4(externalCoordinates)) {
+      final String platform =
+          versionsOf(externalCoordinates, PLATFORM_COMMONS).stream()
+              .findFirst()
+              .orElse(PluginProps.junitVersion());
+      return Stream.concat(
+              resolveTransitiveJars(PLATFORM_GROUP, LAUNCHER_ARTIFACT, platform).stream(),
+              vintageEngine(externalCoordinates, platform).stream())
+          .toList();
+    }
+
     if (platformVersion == null || jupiterVersion == null) {
       LOG.debug("[sync] no JUnit Jupiter dependency detected — skipping runner support jars");
       return List.of();
@@ -303,7 +316,7 @@ public final class ServerInstaller {
   // it needs besides JUnit 4 comes with the launcher, and the module brings its own JUnit 4.
   private List<Path> vintageEngine(
       final Collection<String> externalCoordinates, final String platform) throws SyncException {
-    if (versionsOf(externalCoordinates, JUNIT_4).stream().noneMatch(v -> v.startsWith("4."))) {
+    if (!hasJUnit4(externalCoordinates)) {
       return List.of();
     }
 
@@ -312,6 +325,10 @@ public final class ServerInstaller {
             "%s:%s:%s"
                 .formatted(
                     VINTAGE_GROUP, LatheLayout.JUNIT_VINTAGE_ENGINE, vintageVersion(platform))));
+  }
+
+  private static boolean hasJUnit4(final Collection<String> externalCoordinates) {
+    return versionsOf(externalCoordinates, JUNIT_4).stream().anyMatch(v -> v.startsWith("4."));
   }
 
   // The vintage engine shares the version of the platform it runs on, from JUnit 6 on; before,

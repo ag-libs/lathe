@@ -15028,6 +15028,51 @@ module + stale/dirty, and javac resolves the hierarchy inside the batch.
 
 # Test Execution (TE) — resolved
 
+## TE-30 — A capture-only Maven build depends on the tests' framework, and spends half its time there — done
+
+**Status: done** (2026-12-20)
+
+**Kind: bug**
+
+**Value: high — Size: M**
+
+**Affects: `:LatheInit`, `lathe-sync --tests` and `-Dlathe.capture.only=true` on Maven.**
+
+### Observed behaviour
+
+A capture-only build let the module's own framework start, and relied on it to run nothing.
+JUnit 4 without the vintage engine and TestNG, on Surefire before 3.6, know no such mode: 0.4.1 ran their tests in full, so `:LatheInit` on a large project took as long as its test suite.
+Turning the test run off there (#647) stopped that, but left those modules without a launch, so their tests could not be run from the editor or by an agent.
+Where the framework did take part, finding the tests cost as much as the recording: on ten Helidon modules, 5.5 s of recording for 2.9 s of work.
+
+### Resolution
+
+`lathe-junit` holds a Surefire provider that captures the launch of the JVM it runs in and reports no tests.
+In a capture-only build the extension makes it Surefire's only provider, in place of any the build names, and keeps `failIfNoTests` from failing the build.
+It also selects every test class (`test=*`), as Surefire starts no JVM for a module whose excludes leave it none (Helidon's `scheduling`), and has Surefire start one JVM, whatever the module's fork settings.
+No test framework is loaded, so no test can run, and the launch of any framework is captured.
+Surefire's provider interface moved at 3.0.0-M5, so there is one class for each; a provider in a jar of its own does not load in the test JVM before 3.0.0-M7, which is why it lives in `lathe-junit`, already on the test classpath.
+A JUnit 4 module's launch replays on the vintage engine also where nothing in the reactor has JUnit 5: the sync then resolves the launcher and engine at the release Lathe pins.
+A module whose tests have a `module-info.java` replays with JUnit's own packages opened to the launcher, which Surefire's JUnit provider recorded in the launch before.
+This replaces the `capture-check` goal and the choice of up to five test classes to start the JVM with.
+
+### Not covered
+
+- TestNG's launch is captured, but Lathe cannot run TestNG tests: `run_test` says so.
+- `-DfailIfNoTests=true` on the command line still fails the build, and `-DforkCount=0` there still captures nothing.
+- A normal `mvn test`, and Gradle, capture through the JUnit Platform as before.
+
+### Regression targets
+
+- the `capture-only-junit4` fixture (Surefire 2.22.2 and 3.5.4, JUnit 4) and `capture-only-suite`
+- `LatheModelInjectorTest.injectCaptureProvider_*`
+- `TestJvmCaptureTest.classFileVersion_entryPointsAndCapture_entryPointsLoadOnJava8`
+- `RunCoordinatorTest.testNgNotes_testNgWithoutAPlatformEngine_saysLatheDoesNotRunIt`
+- `ServerInstallerTest.resolveRunnerClasspath_junit4WithoutJupiter_runsOnThePlatformItHasOrThePinnedOne`
+- `LaunchPlanTest.forTest_junitOnTheModulePath_opensThePlatformsCommonsOnce`
+
+---
+
 ## TE-28 — A captured test launch Lathe can no longer read fails the run with "see the server log", and the module still counts as captured — done
 
 **Status: done** (2026-11-24)
