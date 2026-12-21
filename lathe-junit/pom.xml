@@ -19,6 +19,10 @@
       <artifactId>lathe-core</artifactId>
     </dependency>
     <dependency>
+      <groupId>io.github.ag-libs</groupId>
+      <artifactId>lathe-junit-legacy</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.junit.platform</groupId>
       <artifactId>junit-platform-launcher</artifactId>
       <scope>provided</scope>
@@ -64,8 +68,7 @@
                 <exclude>**/LatheAgent.java</exclude>
                 <exclude>**/CaptureOnly.java</exclude>
                 <exclude>**/TestJvmCapture.java</exclude>
-                <exclude>**/*SurefireCaptureProvider.java</exclude>
-                <exclude>org/apache/maven/surefire/**</exclude>
+                <exclude>**/SurefireCaptureProvider.java</exclude>
               </excludes>
             </configuration>
           </execution>
@@ -84,8 +87,7 @@
                 <include>**/LatheAgent.java</include>
                 <include>**/CaptureOnly.java</include>
                 <include>**/TestJvmCapture.java</include>
-                <include>**/*SurefireCaptureProvider.java</include>
-                <include>org/apache/maven/surefire/**</include>
+                <include>**/SurefireCaptureProvider.java</include>
               </includes>
               <compilerArgs combine.children="append">
                 <!-- -Werror would fail on two harmless warnings: javac's that release 8 is
@@ -154,8 +156,6 @@
                   <excludes>
                     <exclude>module-info.class</exclude>
                     <exclude>META-INF/versions/*/module-info.class</exclude>
-                    <!-- The stand-ins LegacySurefireCaptureProvider compiles against. -->
-                    <exclude>org/apache/maven/surefire/**</exclude>
                   </excludes>
                 </filter>
                 <filter>
@@ -167,6 +167,12 @@
                 </filter>
                 <filter>
                   <artifact>io.github.ag-libs:lathe-core</artifact>
+                  <excludes>
+                    <exclude>META-INF/maven/**</exclude>
+                  </excludes>
+                </filter>
+                <filter>
+                  <artifact>io.github.ag-libs:lathe-junit-legacy</artifact>
                   <excludes>
                     <exclude>META-INF/maven/**</exclude>
                   </excludes>

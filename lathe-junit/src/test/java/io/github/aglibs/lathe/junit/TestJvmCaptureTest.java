@@ -63,8 +63,7 @@ final class TestJvmCaptureTest {
   }
 
   // A test JVM older than Lathe's code loads the classes JUnit and Surefire find through their
-  // service
-  // files; only the capture they lead to is Java 17.
+  // service files; only the capture they lead to is Java 17.
   @Test
   void classFileVersion_entryPointsAndCapture_entryPointsLoadOnJava8() {
     assertThat(classFileVersion(CaptureLauncherSessionListener.class)).isEqualTo(JAVA_8_CLASS_FILE);
@@ -73,14 +72,19 @@ final class TestJvmCaptureTest {
     assertThat(classFileVersion(CaptureOnly.class)).isEqualTo(JAVA_8_CLASS_FILE);
     assertThat(classFileVersion(TestJvmCapture.class)).isEqualTo(JAVA_8_CLASS_FILE);
     assertThat(classFileVersion(SurefireCaptureProvider.class)).isEqualTo(JAVA_8_CLASS_FILE);
-    assertThat(classFileVersion(LegacySurefireCaptureProvider.class)).isEqualTo(JAVA_8_CLASS_FILE);
+    assertThat(classFileVersion("LegacySurefireCaptureProvider")).isEqualTo(JAVA_8_CLASS_FILE);
     assertThat(classFileVersion(LaunchCapture.class)).isEqualTo(JAVA_17_CLASS_FILE);
   }
 
-  // The major version follows the 4-byte magic and the 2-byte minor version.
   private static int classFileVersion(final Class<?> type) {
+    return classFileVersion(type.getSimpleName());
+  }
+
+  // The major version follows the 4-byte magic and the 2-byte minor version. By name, as the legacy
+  // provider does not load here: this module has the newer Surefire's interface.
+  private static int classFileVersion(final String simpleName) {
     try (final InputStream in =
-        type.getResourceAsStream("%s.class".formatted(type.getSimpleName()))) {
+        TestJvmCapture.class.getResourceAsStream("%s.class".formatted(simpleName))) {
       return ByteBuffer.wrap(in.readNBytes(8)).getShort(6);
     } catch (final IOException e) {
       throw new UncheckedIOException(e);

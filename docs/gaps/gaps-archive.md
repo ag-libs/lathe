@@ -15051,7 +15051,8 @@ Where the framework did take part, finding the tests cost as much as the recordi
 In a capture-only build the extension makes it Surefire's only provider, in place of any the build names, and keeps `failIfNoTests` from failing the build.
 It also selects every test class (`test=*`), as Surefire starts no JVM for a module whose excludes leave it none (Helidon's `scheduling`), and has Surefire start one JVM, whatever the module's fork settings.
 No test framework is loaded, so no test can run, and the launch of any framework is captured.
-Surefire's provider interface moved at 3.0.0-M5, so there is one class for each; a provider in a jar of its own does not load in the test JVM before 3.0.0-M7, which is why it lives in `lathe-junit`, already on the test classpath.
+Surefire's provider interface moved at 3.0.0-M5, so there is one class for each; a provider in a jar of its own does not load in the test JVM before 3.0.0-M7, which is why both live in `lathe-junit`, already on the test classpath.
+The older one is compiled in a module of its own, `lathe-junit-legacy`, against the `surefire-api` it implements, and packed into that jar.
 A JUnit 4 module's launch replays on the vintage engine also where nothing in the reactor has JUnit 5: the sync then resolves the launcher and engine at the release Lathe pins.
 A module whose tests have a `module-info.java` replays with JUnit's own packages opened to the launcher, which Surefire's JUnit provider recorded in the launch before.
 This replaces the `capture-check` goal and the choice of up to five test classes to start the JVM with.
