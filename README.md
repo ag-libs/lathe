@@ -216,7 +216,8 @@ Measured against Eclipse JDT LS 1.63.0 (`jdtls`), the Java language server most 
 With grep and the build alone, a coding agent guesses at Java: text search can't tell one overload from another or see a call through an interface, so the agent finds out by building the project, again and again.
 Lathe's MCP server gives it the compiler's answers instead: the exact callers and implementations across modules, and an edit checked against every caller in seconds, with the same settings as your build.
 After changing a method signature, ask your agent “Which callers in other modules still need updating?”
-The initial build installs the MCP launcher.
+The first build installs the MCP launcher.
+Register it once with your agent: it serves all your projects and their worktrees, each on the JDK its build uses.
 
 In our benchmarks on Gson, Dropwizard and Helidon, Claude Code with Lathe stayed as correct as with grep alone.
 It finished cross-module refactors in a fifth of the time or less, at slightly lower cost, and cost about the same on small fixes, so you can leave Lathe on.
