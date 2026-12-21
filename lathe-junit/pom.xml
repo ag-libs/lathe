@@ -19,8 +19,19 @@
       <artifactId>lathe-core</artifactId>
     </dependency>
     <dependency>
+      <groupId>io.github.ag-libs</groupId>
+      <artifactId>lathe-junit-legacy</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.junit.platform</groupId>
       <artifactId>junit-platform-launcher</artifactId>
+      <scope>provided</scope>
+    </dependency>
+    <!-- What a Surefire provider implements; Surefire brings its own to the test JVM. -->
+    <dependency>
+      <groupId>org.apache.maven.surefire</groupId>
+      <artifactId>surefire-api</artifactId>
+      <version>${surefire.version}</version>
       <scope>provided</scope>
     </dependency>
     <dependency>
@@ -40,10 +51,11 @@
         <artifactId>spotless-maven-plugin</artifactId>
       </plugin>
       <plugin>
-        <!-- JUnit loads the listener and the filter in every test JVM, and the Gradle plugin loads
-             the agent there, including one older than Lathe's code (Java 17), which then must not
-             fail to load them: they are compiled for Java 8 and leave the capture alone below 17. The rest stays Java 17. Plain javac, not
-             Lathe's capturing compiler, so the editor keeps analysing this module as Java 17. -->
+        <!-- JUnit loads the listener and the filter in every test JVM, the Gradle plugin loads the agent
+             there, and Surefire the capture providers, including one older than Lathe's code (Java 17),
+             which then must not fail to load them: they are compiled for Java 8 and leave the capture
+             alone below 17. The rest stays Java 17. Plain javac, not Lathe's capturing compiler, so the
+             editor keeps analysing this module as Java 17. -->
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>
         <executions>
@@ -55,6 +67,8 @@
                 <exclude>**/CaptureOnlyPostDiscoveryFilter.java</exclude>
                 <exclude>**/LatheAgent.java</exclude>
                 <exclude>**/CaptureOnly.java</exclude>
+                <exclude>**/TestJvmCapture.java</exclude>
+                <exclude>**/SurefireCaptureProvider.java</exclude>
               </excludes>
             </configuration>
           </execution>
@@ -72,6 +86,8 @@
                 <include>**/CaptureOnlyPostDiscoveryFilter.java</include>
                 <include>**/LatheAgent.java</include>
                 <include>**/CaptureOnly.java</include>
+                <include>**/TestJvmCapture.java</include>
+                <include>**/SurefireCaptureProvider.java</include>
               </includes>
               <compilerArgs combine.children="append">
                 <!-- -Werror would fail on two harmless warnings: javac's that release 8 is
@@ -151,6 +167,12 @@
                 </filter>
                 <filter>
                   <artifact>io.github.ag-libs:lathe-core</artifact>
+                  <excludes>
+                    <exclude>META-INF/maven/**</exclude>
+                  </excludes>
+                </filter>
+                <filter>
+                  <artifact>io.github.ag-libs:lathe-junit-legacy</artifact>
                   <excludes>
                     <exclude>META-INF/maven/**</exclude>
                   </excludes>

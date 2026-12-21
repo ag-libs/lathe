@@ -180,7 +180,8 @@ mvn clean test -Dlathe.capture.only=true    # capture params + run/test launch t
 ```
 
 `-Dlathe.capture.only=true` forks each module to record its run/test launch template but skips
-executing the tests; `clean` forces a first compile through the shim. Thereafter any build refreshes
+executing the tests: the extension makes `lathe-junit`'s `SurefireCaptureProvider` the one Surefire runs,
+and it captures the launch without loading a test or its framework; `clean` forces a first compile through the shim. Thereafter any build refreshes
 Lathe incidentally:
 
 ```bash

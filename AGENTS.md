@@ -70,6 +70,7 @@ Which file answers which question:
 |----------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `lathe-core`         | What several modules share (layout, flags, schema records, file helpers); depends only on Gson and ValidCheck; has `module-info.java`; shaded into `lathe-junit` |
 | `lathe-junit`        | Test-capture JUnit Platform listener that records the Surefire fork launch inside the fork                                                                       |
+| `lathe-junit-legacy` | `lathe-junit`'s capture provider for Surefire before 3.0.0-M5, compiled against that `surefire-api`; packed into `lathe-junit`, never published                    |
 | `lathe-test-runner`  | Standalone runner that replays captured tests and main methods outside the build                                                                                 |
 | `lathe-compiler`     | Plexus compiler SPI (`hint=lathe`)                                                                                                                               |
 | `lathe-install`      | Build-neutral sync code for every front-end (server install, launchers, sync script); no build-tool API: resolves jars through its `ArtifactResolver` interface |
@@ -85,7 +86,7 @@ Which file answers which question:
 | `lathe-vscode`       | VS Code extension (TypeScript); `frontend-maven-plugin` fetches Node and packages the `.vsix`. No reactor-code dep.                                              |
 | `lathe-gradle-plugin`| Gradle plugin, built by Gradle: this `pom` module fills `target/lathe-repo` with the reactor-built jars and runs `gradle build` (TestKit fixtures) against it.   |
 
-Build order: `lathe-core` → `lathe-junit` → `lathe-test-runner` → `lathe-install` → `lathe-compiler` →
+Build order: `lathe-core` → `lathe-junit-legacy` → `lathe-junit` → `lathe-test-runner` → `lathe-install` → `lathe-compiler` →
 `lathe-analysis` → `lathe-server` → `lathe-mcp-server` → `lathe-it-support` → `lathe-maven-extension` → `lathe-install-maven` →
 `lathe-maven-plugin` → `lathe-openjdk-maven-plugin` → `lathe-neovim` → `lathe-vscode` →
 `lathe-gradle-plugin` (listed last).

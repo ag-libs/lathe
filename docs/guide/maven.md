@@ -227,14 +227,37 @@ The `main-launch` goal writes each module's launch again once its dependencies h
 </plugin>
 ```
 
-**Optional: no real tests in a capture-only build** — a [capture-only build](test-capture.md#capture-without-running-tests) would run the tests of a module on JUnit 4 without the vintage engine, or on TestNG, with Surefire before 3.6.
-The `capture-check` goal turns the test run off in such a module; like `main-launch`, it must reach every module, so add it beside that one:
+**Optional: capture without running tests** — for a [capture-only build](test-capture.md#capture-without-running-tests), let Surefire run Lathe's provider in place of the one that runs the tests.
+Without this profile, such a build still runs the tests of a module on JUnit 4 without the vintage engine, or on TestNG, with Surefire before 3.6.
+Surefire runs every provider it is given, so a build that names its own (`surefire-junit47`, say) must leave it out here.
 
 ```xml
-<execution>
-    <id>lathe-capture-check</id>
-    <goals><goal>capture-check</goal></goals>
-</execution>
+<profile>
+    <id>lathe-capture-only</id>
+    <activation>
+        <property><name>lathe.capture.only</name><value>true</value></property>
+    </activation>
+    <properties>
+        <failIfNoTests>false</failIfNoTests>
+        <test>*</test>
+        <surefire.failIfNoSpecifiedTests>false</surefire.failIfNoSpecifiedTests>
+    </properties>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <dependencies>
+                    <dependency>
+                        <groupId>io.github.ag-libs</groupId>
+                        <artifactId>lathe-junit</artifactId>
+                        <version>${lathe.version}</version>
+                    </dependency>
+                </dependencies>
+            </plugin>
+        </plugins>
+    </build>
+</profile>
 ```
 
 **3. Capture dependency** — in the parent `<dependencies>` so every module carries it at `test` scope:

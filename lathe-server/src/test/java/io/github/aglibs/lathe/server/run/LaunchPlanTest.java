@@ -560,6 +560,47 @@ final class LaunchPlanTest {
             "java.base/java.lang=ALL-UNNAMED");
   }
 
+  // JUnit on the module path (the tests have a module-info of their own), the launcher on the class
+  // path; a launch captured with the opens keeps one of each.
+  @Test
+  void forTest_junitOnTheModulePath_opensThePlatformsCommonsOnce() {
+    final var logging = "org.junit.platform.commons/org.junit.platform.commons.logging=ALL-UNNAMED";
+    final var util = "org.junit.platform.commons/org.junit.platform.commons.util=ALL-UNNAMED";
+    final var commons = os("/m2/junit-platform-commons-6.1.3.jar");
+
+    assertThat(testArgs(List.of(commons), List.of(), List.of())).containsOnlyOnce(logging, util);
+    assertThat(testArgs(List.of(commons), List.of(), List.of(util)))
+        .containsOnlyOnce(logging, util);
+    assertThat(testArgs(List.of(), List.of(commons), List.of())).doesNotContain(logging, util);
+  }
+
+  private List<String> testArgs(
+      final List<String> modulePath, final List<String> classPath, final List<String> addOpens) {
+    final var data =
+        new TestLaunchData(
+            "surefire",
+            LaunchMode.CLASSPATH,
+            os("/jdk"),
+            "",
+            modulePath,
+            classPath,
+            Map.of(),
+            addOpens,
+            List.of(),
+            List.of(),
+            List.of("ALL-MODULE-PATH"),
+            List.of(),
+            "");
+    return LaunchPlan.forTest(
+        data,
+        appRewrite(workspace),
+        List.of(Path.of("/cache/lathe-test-runner.jar")),
+        List.of(new TestSelection(TestSelectionKind.CLASS, "com.example.app.AppTest")),
+        Path.of("/tmp/lathe-results.ndjson"),
+        LaunchOverlay.NONE,
+        JdwpOptions.NONE);
+  }
+
   @Test
   void forTestMain_newPackageInTestClasses_derivesAddOpensAtReplay() throws IOException {
     writeClass("app", "com/example/app/AppTest.class");

@@ -5,10 +5,6 @@ import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.api.Assertions.tuple;
 
 import io.github.aglibs.lathe.core.LatheLayout;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import org.apache.maven.model.Build;
 import org.apache.maven.model.Dependency;
@@ -21,7 +17,6 @@ import org.apache.maven.project.MavenProject;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 class LatheModelInjectorTest {
 
@@ -261,22 +256,6 @@ class LatheModelInjectorTest {
   }
 
   @Test
-  void injectCaptureCheck_compilingModuleOnly_bindsTheGoal() {
-    final MavenProject compiling = project();
-    addCompiler(compiling, "3.14.0");
-    final MavenProject pom = project();
-    final var injector = new LatheModelInjector(VERSION);
-
-    injector.injectCaptureCheck(compiling);
-    injector.injectCaptureCheck(pom);
-
-    assertThat(lathePlugin(compiling).getExecutions())
-        .extracting(PluginExecution::getId, e -> e.getGoals())
-        .containsExactly(tuple("lathe-capture-check", List.of("capture-check")));
-    assertThat(pom.getBuild().getPlugins()).isEmpty();
-  }
-
-  @Test
   void injectProject_mainLaunchAlreadyBound_doesNotDuplicateIt() {
     final MavenProject project = project();
     addCompiler(project, "3.14.0");
@@ -453,160 +432,77 @@ class LatheModelInjectorTest {
         .containsExactly(tuple("lathe-junit", VERSION));
   }
 
-  // Surefire starts no test JVM for a selection it does not run: an abstract base class or a
-  // helper sorting first would leave the module uncaptured (jdbi's core:
-  // AbstractJavaTimeArrayTests). Abstract bases by name go after the other test names.
+  // A build may name its own providers, and Surefire runs each one named: only the capture's stays,
+  // beside dependencies that are no provider.
   @Test
-  void injectCaptureClass_helpersAndAbstractBasesSortFirst_selectsRunnableTestNamesFirst(
-      @TempDir final Path dir) throws IOException {
+  void injectCaptureProvider_providerNamedByTheBuild_isReplacedByTheCaptures() {
     final MavenProject project = project();
-    for (final String name :
-        List.of(
-            "AbstractArrayTests",
-            "AbstractBindTests",
-            "AbstractJdbiTest",
-            "AbstractQueryTests",
-            "AbstractTypeTests",
-            "Callback",
-            "FooBarType",
-            "BindTest",
-            "TestJdbi")) {
-      write(dir.resolve("com/example/%s.java".formatted(name)));
-    }
+    addCompiler(project, "3.14.0");
+    final Plugin surefire = plugin("org.apache.maven.plugins", "maven-surefire-plugin");
+    surefire.addDependency(dependency("org.apache.maven.surefire", "surefire-junit47"));
+    surefire.addDependency(dependency("com.example", "test-listener"));
+    project.getBuild().addPlugin(surefire);
 
-    project.addTestCompileSourceRoot(dir.toString());
+    new LatheModelInjector(VERSION).injectCaptureProvider(project);
 
-    new LatheModelInjector(VERSION).injectCaptureClass(project);
-
-    assertThat(project.getProperties())
-        .containsOnly(
-            entry(
-                "test", "BindTest,TestJdbi,AbstractArrayTests,AbstractBindTests,AbstractJdbiTest"),
-            entry("surefire.failIfNoSpecifiedTests", "false"));
+    assertThat(surefire.getDependencies())
+        .extracting(Dependency::getArtifactId, Dependency::getVersion, Dependency::getScope)
+        .containsExactly(tuple("test-listener", null, null), tuple("lathe-junit", VERSION, null));
   }
 
-  // A module whose tests are partly Kotlin keeps running them all: its Java sources may be only
-  // helpers, and src/test/kotlin is not yet a test root when the extension looks. Its build's
-  // Kotlin compiler says so, wherever the Kotlin lies (WS-54).
+  // No test runs, so a build that fails for that must not: the property, and what the plugin or an
+  // execution sets itself, which wins over the property.
   @Test
-  void injectCaptureClass_kotlinBesideTheJavaRoot_leavesTheSelection(@TempDir final Path dir)
-      throws IOException {
+  void injectCaptureProvider_buildFailingWithoutTests_isAllowedNone() {
     final MavenProject project = project();
-    project.getBuild().addPlugin(plugin("org.jetbrains.kotlin", "kotlin-maven-plugin"));
-    write(dir.resolve("src/test/java/com/example/TypeConversionHelper.java"));
-    write(dir.resolve("src/test/kotlin/com/example/ExtensionsTest.kt"));
-    project.addTestCompileSourceRoot(dir.resolve("src/test/java").toString());
-
-    new LatheModelInjector(VERSION).injectCaptureClass(project);
-
-    assertThat(project.getProperties()).isEmpty();
-  }
-
-  // Groovy compiled with Java through maven-compiler-plugin's Groovy Eclipse compiler is another
-  // language's build too.
-  @Test
-  void injectCaptureClass_groovyEclipseCompiler_leavesTheSelection(@TempDir final Path dir)
-      throws IOException {
-    final MavenProject project = project();
-    final Plugin compiler = plugin("org.apache.maven.plugins", "maven-compiler-plugin");
-    final var configuration = new Xpp3Dom("configuration");
-    final var compilerId = new Xpp3Dom("compilerId");
-    compilerId.setValue("groovy-eclipse-compiler");
-    configuration.addChild(compilerId);
-    compiler.setConfiguration(configuration);
-    project.getBuild().addPlugin(compiler);
-    write(dir.resolve("src/test/java/com/example/SpecHelper.java"));
-    project.addTestCompileSourceRoot(dir.resolve("src/test/java").toString());
-
-    new LatheModelInjector(VERSION).injectCaptureClass(project);
-
-    assertThat(project.getProperties()).isEmpty();
-  }
-
-  // The Groovy Eclipse compiler set for the testCompile execution alone counts too.
-  @Test
-  void injectCaptureClass_groovyEclipseCompilerForTestCompile_leavesTheSelection(
-      @TempDir final Path dir) throws IOException {
-    final MavenProject project = project();
-    final Plugin compiler = plugin("org.apache.maven.plugins", "maven-compiler-plugin");
+    addCompiler(project, "3.14.0");
+    final Plugin surefire = plugin("org.apache.maven.plugins", "maven-surefire-plugin");
+    surefire.setConfiguration(configuration("failIfNoTests", "true"));
     final var execution = new PluginExecution();
-    execution.setId("default-testCompile");
-    final var configuration = new Xpp3Dom("configuration");
-    final var compilerId = new Xpp3Dom("compilerId");
-    compilerId.setValue(" groovy-eclipse-compiler ");
-    configuration.addChild(compilerId);
-    execution.setConfiguration(configuration);
-    compiler.addExecution(execution);
-    project.getBuild().addPlugin(compiler);
-    write(dir.resolve("src/test/java/com/example/SpecHelper.java"));
-    project.addTestCompileSourceRoot(dir.resolve("src/test/java").toString());
+    execution.setConfiguration(configuration("failIfNoSpecifiedTests", "true"));
+    surefire.addExecution(execution);
+    project.getBuild().addPlugin(surefire);
 
-    new LatheModelInjector(VERSION).injectCaptureClass(project);
-
-    assertThat(project.getProperties()).isEmpty();
-  }
-
-  // A kotlin folder no plugin compiles says nothing: the folder name is no fact of the build.
-  @Test
-  void injectCaptureClass_kotlinFolderWithoutAKotlinBuild_selectsTheJavaTests(
-      @TempDir final Path dir) throws IOException {
-    final MavenProject project = project();
-    write(dir.resolve("src/test/java/com/example/AppTest.java"));
-    write(dir.resolve("src/test/kotlin/com/example/Leftover.kt"));
-    project.addTestCompileSourceRoot(dir.resolve("src/test/java").toString());
-
-    new LatheModelInjector(VERSION).injectCaptureClass(project);
-
-    assertThat(project.getProperties()).containsEntry("test", "AppTest");
-  }
-
-  // A module that names its own includes (a @Suite) keeps its classes in the selection, after the
-  // ones the default includes name; types only, from every test root.
-  @Test
-  void injectCaptureClass_otherNamesInSeveralRoots_selectedAfterTheTestNames(
-      @TempDir final Path dir) throws IOException {
-    final MavenProject project = project();
-    write(dir.resolve("main/com/example/Gamma.java"));
-    write(dir.resolve("main/com/example/package-info.java"));
-    write(dir.resolve("main/com/example/MemberTest.java"));
-    write(dir.resolve("generated/module-info.java"));
-    write(dir.resolve("generated/com/example/AllSuite.java"));
-    write(dir.resolve("generated/com/example/Notes.txt"));
-    project.addTestCompileSourceRoot(dir.resolve("main").toString());
-    project.addTestCompileSourceRoot(dir.resolve("generated").toString());
-    project.addTestCompileSourceRoot(dir.resolve("missing").toString());
-
-    new LatheModelInjector(VERSION).injectCaptureClass(project);
+    new LatheModelInjector(VERSION).injectCaptureProvider(project);
 
     assertThat(project.getProperties())
         .containsOnly(
-            entry("test", "MemberTest,AllSuite,Gamma"),
+            entry("test", "*"),
+            entry("forkCount", "1"),
+            entry("reuseForks", "true"),
+            entry("forkMode", "once"),
+            entry("failIfNoTests", "false"),
             entry("surefire.failIfNoSpecifiedTests", "false"));
+    assertThat(surefire.getConfiguration()).isEqualTo(configuration("failIfNoTests", "false"));
+    assertThat(execution.getConfiguration())
+        .isEqualTo(configuration("failIfNoSpecifiedTests", "false"));
   }
 
-  // Without Java test sources the module keeps running every class; a selection the module makes
-  // itself is kept.
   @Test
-  void injectCaptureClass_noJavaSourcesOrOwnSelection_leavesTheSelection(@TempDir final Path dir)
-      throws IOException {
-    final MavenProject withoutSources = project();
-    write(dir.resolve("groovy/com/example/AppSpec.groovy"));
-    withoutSources.addTestCompileSourceRoot(dir.resolve("groovy").toString());
-    final MavenProject ownSelection = project();
-    write(dir.resolve("java/com/example/AppTest.java"));
-    ownSelection.addTestCompileSourceRoot(dir.resolve("java").toString());
-    ownSelection.getProperties().setProperty("test", "SmokeTest");
+  void injectCaptureProvider_moduleThatDoesNotCompile_isLeftAlone() {
+    final MavenProject project = project();
+    final Plugin surefire = plugin("org.apache.maven.plugins", "maven-surefire-plugin");
+    project.getBuild().addPlugin(surefire);
 
-    new LatheModelInjector(VERSION).injectCaptureClass(withoutSources);
-    new LatheModelInjector(VERSION).injectCaptureClass(ownSelection);
+    new LatheModelInjector(VERSION).injectCaptureProvider(project);
 
-    assertThat(withoutSources.getProperties()).isEmpty();
-    assertThat(ownSelection.getProperties()).containsOnly(entry("test", "SmokeTest"));
+    assertThat(surefire.getDependencies()).isEmpty();
+    assertThat(project.getProperties()).isEmpty();
   }
 
-  private static void write(final Path file) throws IOException {
-    Files.createDirectories(file.getParent());
-    Files.writeString(file, "", StandardCharsets.UTF_8);
+  private static Dependency dependency(final String groupId, final String artifactId) {
+    final var dependency = new Dependency();
+    dependency.setGroupId(groupId);
+    dependency.setArtifactId(artifactId);
+    return dependency;
+  }
+
+  private static Xpp3Dom configuration(final String element, final String value) {
+    final var child = new Xpp3Dom(element);
+    child.setValue(value);
+    final var configuration = new Xpp3Dom("configuration");
+    configuration.addChild(child);
+    return configuration;
   }
 
   @Test

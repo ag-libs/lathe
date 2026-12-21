@@ -33,6 +33,9 @@ updates:
       # Pinned to 3.5.4 — surefire 3.5.5+ regresses the forked-VM exit handshake under a directly
       # launched mvn (how CI runs): "VM terminated without properly saying goodbye", Tests run: 0.
       - dependency-name: org.apache.maven.plugins:maven-surefire-plugin
+      # lathe-junit compiles against the plugin's own version, and lathe-junit-legacy against 2.22.2,
+      # the interface Surefire had before 3.0.0-M5.
+      - dependency-name: org.apache.maven.surefire:surefire-api
       # Must track the mcp-bom-resolved slf4j-api version, not the latest — a provider/api mismatch
       # reintroduces the SLF4J warning the dependency was added to silence.
       - dependency-name: org.slf4j:slf4j-jdk14

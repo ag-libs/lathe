@@ -92,11 +92,7 @@ public final class LatheLifecycleParticipant extends AbstractMavenLifecycleParti
     final var injector = new LatheModelInjector(ExtensionProps.version());
     session.getProjects().forEach(injector::injectProject);
     if (LatheFlags.isCaptureOnly()) {
-      session.getProjects().forEach(injector::injectCaptureCheck);
-      // A -Dtest the user passed is theirs to keep.
-      if (!session.getUserProperties().containsKey(LatheModelInjector.SUREFIRE_TEST_PROPERTY)) {
-        session.getProjects().forEach(injector::injectCaptureClass);
-      }
+      session.getProjects().forEach(injector::injectCaptureProvider);
     }
 
     injector.injectRootExecutions(session.getTopLevelProject());

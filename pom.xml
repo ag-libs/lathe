@@ -28,6 +28,7 @@
 
   <modules>
     <module>lathe-core</module>
+    <module>lathe-junit-legacy</module>
     <module>lathe-junit</module>
     <module>lathe-test-runner</module>
     <module>lathe-compiler</module>
@@ -143,6 +144,11 @@
       <dependency>
         <groupId>io.github.ag-libs</groupId>
         <artifactId>lathe-junit</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.ag-libs</groupId>
+        <artifactId>lathe-junit-legacy</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
@@ -540,7 +546,8 @@
                 library artifacts: they are distributed through their own channels
                 (the lathe.nvim mirror, the VS Code Marketplace / Open VSX, and the
                 Gradle Plugin Portal), not Maven Central. lathe-it-support is the
-                fixtures' test helpers, never published. They are pom-only modules
+                fixtures' test helpers, never published, and lathe-junit-legacy is
+                packed into lathe-junit. The others are pom-only modules
                 whose presence in the aggregated bundle breaks the Central
                 deployment. Exclude them by artifactId so the last module still
                 drives the final publish of the rest.
@@ -550,6 +557,7 @@
                 <excludeArtifact>lathe-vscode</excludeArtifact>
                 <excludeArtifact>lathe-gradle-plugin</excludeArtifact>
                 <excludeArtifact>lathe-it-support</excludeArtifact>
+                <excludeArtifact>lathe-junit-legacy</excludeArtifact>
               </excludeArtifacts>
             </configuration>
           </plugin>

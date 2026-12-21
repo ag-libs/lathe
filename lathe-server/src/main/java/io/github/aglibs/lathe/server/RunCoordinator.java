@@ -75,6 +75,7 @@ final class RunCoordinator {
 
   // Jar names of JUnit 4 and of the platform's all-in-one launcher, which carries its commons.
   private static final String JUNIT_4 = "junit";
+  private static final String TESTNG = "testng";
   private static final String JUNIT_CONSOLE_STANDALONE = "junit-platform-console-standalone";
   private static final int VINTAGE_MIN_JUNIT_4_MINOR = 12;
 
@@ -232,9 +233,9 @@ final class RunCoordinator {
         junit4WithoutPlatform(moduleRel));
   }
 
-  // Capture rides the JUnit Platform launcher, so JUnit 4 without the vintage engine (Surefire's
-  // JUnit 4 provider, Gradle's useJUnit()) is never captured. Only a hint: the synced path is the
-  // test compile path, which on Gradle leaves out a testRuntimeOnly vintage engine.
+  // On Gradle, capture rides the JUnit Platform launcher, so JUnit 4 without the vintage engine
+  // (useJUnit()) is never captured; on Maven the sync captures it. Only a hint: the synced path is
+  // the test compile path, which on Gradle leaves out a testRuntimeOnly vintage engine.
   private boolean junit4WithoutPlatform(final String moduleRel) {
     eventLoop.checkOnLoop();
     final Path moduleDir = SourceLayout.moduleLatheDir(state.root(), moduleRel);
@@ -540,6 +541,32 @@ final class RunCoordinator {
         : List.of();
   }
 
+  // Tests no engine of the JUnit Platform, which the runner drives, can run: Maven captures the
+  // launch of any framework, but the runner would fail without telling why. TestNG alone, or JUnit
+  // 4 older than the vintage engine runs, with no platform on the test's class or module path.
+  static List<String> unsupportedFramework(final List<String> path) {
+    final List<Path> jars = path.stream().map(Path::of).toList();
+    if (jars.stream().anyMatch(jar -> isJUnitPlatform(jar) || vintageRuns(jar))) {
+      return List.of();
+    }
+
+    if (jars.stream().anyMatch(jar -> FileUtil.jarVersion(jar, TESTNG).isPresent())) {
+      return List.of("Lathe runs JUnit Platform tests only, not TestNG: run these with the build");
+    }
+
+    return jars.stream()
+        .filter(RunCoordinator::isJUnit4)
+        .findFirst()
+        .map(
+            jar ->
+                List.of(
+                    "JUnit 4 tests run on the JUnit Vintage engine, which needs JUnit 4.%d or newer; this module has JUnit %s: update it, or run these with the build"
+                        .formatted(
+                            VINTAGE_MIN_JUNIT_4_MINOR,
+                            FileUtil.jarVersion(jar, JUNIT_4).orElseThrow())))
+        .orElse(List.of());
+  }
+
   // A resolved launch with the completeness gate's notes, or the reasons it is blocked. A main has
   // no results sink: it reports no test results.
   private record Replay(
@@ -611,8 +638,15 @@ final class RunCoordinator {
       return Replay.blocked(captured.gate().reasons());
     }
 
-    final Path resultsSink = Files.createTempFile("lathe-results-", ".ndjson");
     final List<String> classPath = captured.template().classPath();
+    final List<String> unsupported =
+        unsupportedFramework(
+            Stream.concat(captured.template().modulePath().stream(), classPath.stream()).toList());
+    if (!unsupported.isEmpty()) {
+      return Replay.blocked(unsupported);
+    }
+
+    final Path resultsSink = Files.createTempFile("lathe-results-", ".ndjson");
     final List<Path> runner = inputs.runnerFor(classPath);
     final ResolvedLaunch launch =
         RunOverlay.applyToTest(
@@ -1109,10 +1143,10 @@ final class RunCoordinator {
           .formatted(String.join(", ", classes), LatheLayout.displayedModule(moduleRel));
     }
 
-    // On JUnit 4 without the vintage engine that sync skips the tests and captures nothing.
+    // On Gradle, that sync skips JUnit 4 tests without the vintage engine and captures nothing.
     final String junit4 =
         junit4WithoutPlatform
-            ? ". Its test path has JUnit 4 but no JUnit Platform: if its tests run without the vintage engine, that sync skips them and captures nothing, so add `org.junit.vintage:junit-vintage-engine` as a test dependency first"
+            ? ". Its test path has JUnit 4 but no JUnit Platform: on Gradle, a test task on useJUnit() is not captured, so add `org.junit.vintage:junit-vintage-engine` and use useJUnitPlatform() first"
             : "";
     return "no captured test launch for %s; run `%s` to capture it%s"
         .formatted(

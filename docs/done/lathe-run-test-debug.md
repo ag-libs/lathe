@@ -302,6 +302,9 @@ a future sibling module, since the snapshot contract is about the JVM launch, no
 
 ### 3.5 Capture-only mode
 
+On Maven this is superseded: Surefire runs `lathe-junit`'s own provider, which captures the launch and runs nothing ([TE-30](../gaps/gaps-archive.md#te-30--a-capture-only-maven-build-depends-on-the-tests-framework-and-spends-half-its-time-there--done)).
+The filter below stays for Gradle and for manual POM setups without that provider.
+
 For "refresh the launch template without paying for a test run," `lathe-junit` also registers a
 `PostDiscoveryFilter` that returns `FilterResult.excluded(...)` for every descriptor when
 `-Dlathe.capture.only=true` is set (read via `System.getProperty`, which the fork sees reliably through
