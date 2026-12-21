@@ -15059,7 +15059,7 @@ This replaces the `capture-check` goal and the choice of up to five test classes
 
 ### Not covered
 
-- TestNG's launch is captured, but Lathe cannot run TestNG tests: `run_test` says so.
+- TestNG's launch is captured, but Lathe cannot run TestNG tests, nor JUnit 4 older than 4.12, which the vintage engine refuses, without the JUnit Platform: `run_test` says so and starts nothing.
 - `-DfailIfNoTests=true` on the command line still fails the build, and `-DforkCount=0` there still captures nothing.
 - A normal `mvn test`, and Gradle, capture through the JUnit Platform as before.
 
@@ -15068,7 +15068,7 @@ This replaces the `capture-check` goal and the choice of up to five test classes
 - the `capture-only-junit4` fixture (Surefire 2.22.2 and 3.5.4, JUnit 4) and `capture-only-suite`
 - `LatheModelInjectorTest.injectCaptureProvider_*`
 - `TestJvmCaptureTest.classFileVersion_entryPointsAndCapture_entryPointsLoadOnJava8`
-- `RunCoordinatorTest.testNgNotes_testNgWithoutAPlatformEngine_saysLatheDoesNotRunIt`
+- `RunCoordinatorTest.unsupportedFramework_testNgOrOldJUnit4WithoutThePlatform_saysWhyLatheCannotRunIt`
 - `ServerInstallerTest.resolveRunnerClasspath_junit4WithoutJupiter_runsOnThePlatformItHasOrThePinnedOne`
 - `LaunchPlanTest.forTest_junitOnTheModulePath_opensThePlatformsCommonsOnce`
 

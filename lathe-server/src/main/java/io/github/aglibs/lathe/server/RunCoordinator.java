@@ -541,14 +541,30 @@ final class RunCoordinator {
         : List.of();
   }
 
-  // TestNG alone on the test classpath: its launch is captured on Maven, but no engine of the
-  // JUnit Platform, which the runner drives, finds its tests.
-  static List<String> testNgNotes(final List<String> classPath) {
-    final List<Path> jars = classPath.stream().map(Path::of).toList();
-    return jars.stream().anyMatch(jar -> FileUtil.jarVersion(jar, TESTNG).isPresent())
-            && jars.stream().noneMatch(jar -> isJUnit4(jar) || isJUnitPlatform(jar))
-        ? List.of("Lathe runs JUnit Platform tests only, not TestNG: run these with the build")
-        : List.of();
+  // Tests no engine of the JUnit Platform, which the runner drives, can run: Maven captures the
+  // launch of any framework, but the runner would fail without telling why. TestNG alone, or JUnit
+  // 4 older than the vintage engine runs, with no platform on the test's class or module path.
+  static List<String> unsupportedFramework(final List<String> path) {
+    final List<Path> jars = path.stream().map(Path::of).toList();
+    if (jars.stream().anyMatch(jar -> isJUnitPlatform(jar) || vintageRuns(jar))) {
+      return List.of();
+    }
+
+    if (jars.stream().anyMatch(jar -> FileUtil.jarVersion(jar, TESTNG).isPresent())) {
+      return List.of("Lathe runs JUnit Platform tests only, not TestNG: run these with the build");
+    }
+
+    return jars.stream()
+        .filter(RunCoordinator::isJUnit4)
+        .findFirst()
+        .map(
+            jar ->
+                List.of(
+                    "JUnit 4 tests run on the JUnit Vintage engine, which needs JUnit 4.%d or newer; this module has JUnit %s: update it, or run these with the build"
+                        .formatted(
+                            VINTAGE_MIN_JUNIT_4_MINOR,
+                            FileUtil.jarVersion(jar, JUNIT_4).orElseThrow())))
+        .orElse(List.of());
   }
 
   // A resolved launch with the completeness gate's notes, or the reasons it is blocked. A main has
@@ -622,8 +638,15 @@ final class RunCoordinator {
       return Replay.blocked(captured.gate().reasons());
     }
 
-    final Path resultsSink = Files.createTempFile("lathe-results-", ".ndjson");
     final List<String> classPath = captured.template().classPath();
+    final List<String> unsupported =
+        unsupportedFramework(
+            Stream.concat(captured.template().modulePath().stream(), classPath.stream()).toList());
+    if (!unsupported.isEmpty()) {
+      return Replay.blocked(unsupported);
+    }
+
+    final Path resultsSink = Files.createTempFile("lathe-results-", ".ndjson");
     final List<Path> runner = inputs.runnerFor(classPath);
     final ResolvedLaunch launch =
         RunOverlay.applyToTest(
@@ -639,8 +662,7 @@ final class RunCoordinator {
     return Replay.ready(
         launch,
         resultsSink,
-        Stream.of(captured.gate().notes(), vintageNotes(classPath, runner), testNgNotes(classPath))
-            .flatMap(List::stream)
+        Stream.concat(captured.gate().notes().stream(), vintageNotes(classPath, runner).stream())
             .toList());
   }
 

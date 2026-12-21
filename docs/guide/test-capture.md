@@ -98,7 +98,7 @@ On every build:
   Lathe runs tests on the JUnit Platform, and adds the vintage engine itself for JUnit 4.12 and newer.
   On Maven, a [capture-only build](#capture-without-running-tests) captures any test framework.
   A normal `mvn test`, and every Gradle run, captures through the JUnit Platform: JUnit 4 tests without the vintage engine are captured there only by Surefire 3.6 and newer, and a Gradle test task on `useJUnit()` or `useTestNG()` never is.
-  TestNG tests cannot be run from the editor, even when their launch is captured; a run says so.
+  TestNG tests, and JUnit 4 tests on a JUnit older than 4.12 without the JUnit Platform, cannot be run from the editor, even when their launch is captured; a run says so.
   A JUnit 3 class that builds its tests in `suite()` shows no tests to run from the editor.
   A workspace synced by an older Lathe has no vintage engine for its runs: a run of such a module says no test ran and names the sync that adds it.
 - **A test JVM must start.**

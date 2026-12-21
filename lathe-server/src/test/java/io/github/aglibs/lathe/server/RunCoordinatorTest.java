@@ -41,18 +41,25 @@ class RunCoordinatorTest extends ServiceTestBase {
   private static final long AT_ONCE_S = 10;
 
   @Test
-  void testNgNotes_testNgWithoutAPlatformEngine_saysLatheDoesNotRunIt() {
+  void unsupportedFramework_testNgOrOldJUnit4WithoutThePlatform_saysWhyLatheCannotRunIt() {
     final String testNg = "/repo/testng-7.12.0.jar";
+    final String oldJUnit4 = "/repo/junit-4.11.jar";
 
-    assertThat(RunCoordinator.testNgNotes(List.of("test-classes", testNg)))
+    assertThat(RunCoordinator.unsupportedFramework(List.of("test-classes", testNg)))
         .singleElement()
         .asString()
         .contains("not TestNG");
+    assertThat(RunCoordinator.unsupportedFramework(List.of("test-classes", oldJUnit4)))
+        .singleElement()
+        .asString()
+        .contains("4.12 or newer", "JUnit 4.11");
     assertThat(
-            RunCoordinator.testNgNotes(List.of(testNg, "/repo/junit-platform-commons-1.14.4.jar")))
+            RunCoordinator.unsupportedFramework(
+                List.of(testNg, oldJUnit4, "/repo/junit-platform-commons-1.14.4.jar")))
         .isEmpty();
-    assertThat(RunCoordinator.testNgNotes(List.of("test-classes", "/repo/junit-4.13.2.jar")))
+    assertThat(RunCoordinator.unsupportedFramework(List.of(testNg, "/repo/junit-4.13.2.jar")))
         .isEmpty();
+    assertThat(RunCoordinator.unsupportedFramework(List.of("test-classes"))).isEmpty();
   }
 
   // TE-21: a module replays on the runner of the JUnit platform its own test classpath holds, so a
