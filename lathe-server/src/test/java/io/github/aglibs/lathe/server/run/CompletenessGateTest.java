@@ -121,6 +121,36 @@ final class CompletenessGateTest {
     assertThat(open.complete()).isTrue();
   }
 
+  // A build copies resources into the main output of a module with only tests, and Lathe mirrors
+  // its src/main/resources: neither leaves a compile a sync could capture, so asking for one would
+  // block every run for good.
+  @Test
+  void verify_testOnlyModuleOwnMainTreeHoldsOnlyResources_open() throws IOException {
+    final var data =
+        testLaunch(
+            List.of(),
+            List.of(
+                workspaceRoot.resolve("app/target/test-classes").toString(),
+                workspaceRoot.resolve("app/target/classes").toString()));
+    seedModule("app", LatheLayout.TEST_CLASSES_DIR);
+    final Path mirror =
+        workspaceRoot
+            .resolve(LatheLayout.LATHE_DIR)
+            .resolve("app")
+            .resolve(LatheLayout.CLASSES_DIR);
+    Files.createDirectories(mirror);
+    Files.writeString(mirror.resolve("logging.properties"), "");
+
+    final CompletenessResult mirrored = CompletenessGate.verify(data, workspaceRoot, rewrite());
+    final Path metaInf = workspaceRoot.resolve("app/target/classes/META-INF");
+    Files.createDirectories(metaInf);
+    Files.writeString(metaInf.resolve("LICENSE.txt"), "");
+    final CompletenessResult built = CompletenessGate.verify(data, workspaceRoot, rewrite());
+
+    assertThat(mirrored.reasons()).isEmpty();
+    assertThat(built.reasons()).isEmpty();
+  }
+
   // A build that tests a copy of its classes (a multi-release overlay in classes-jdk21): no mirror
   // stands for the copy, so the run says it takes it from the last build instead of running it
   // silently; mirrored outputs and directories outside any build directory say nothing.
@@ -278,7 +308,9 @@ final class CompletenessGateTest {
   }
 
   private void mavenBuilt(final String outputDir) throws IOException {
-    Files.createDirectories(workspaceRoot.resolve(outputDir));
+    final Path packageDir = workspaceRoot.resolve(outputDir).resolve("com/example");
+    Files.createDirectories(packageDir);
+    Files.writeString(packageDir.resolve("Placeholder.class"), "bytes");
   }
 
   private void seedModule(final String moduleRel, final String sourceTree) throws IOException {

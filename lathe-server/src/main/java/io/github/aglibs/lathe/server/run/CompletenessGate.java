@@ -1,11 +1,13 @@
 package io.github.aglibs.lathe.server.run;
 
 import io.github.aglibs.lathe.core.FileUtil;
+import io.github.aglibs.lathe.core.IOUtil;
 import io.github.aglibs.lathe.core.LatheLayout;
 import io.github.aglibs.lathe.core.LatheLock;
 import io.github.aglibs.lathe.core.launch.ReactorRewrite;
 import io.github.aglibs.lathe.core.schema.MainLaunchData;
 import io.github.aglibs.lathe.core.schema.TestLaunchData;
+import io.github.aglibs.lathe.server.files.ServerFiles;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -173,9 +175,9 @@ public final class CompletenessGate {
     final Path latheDir = workspaceRoot.resolve(LatheLayout.LATHE_DIR).normalize();
     final List<Path> candidates =
         paths.stream()
+            .filter(path -> isLatheSourceTreeDir(latheDirOf(path, reactorRewrite), latheDir))
             .filter(path -> !nothingToBuild(path, reactorRewrite))
             .map(path -> latheDirOf(path, reactorRewrite))
-            .filter(candidate -> isLatheSourceTreeDir(candidate, latheDir))
             .toList();
 
     return candidates.stream()
@@ -189,13 +191,23 @@ public final class CompletenessGate {
   }
 
   // Maven lists a module's own output dir even when the tree has no sources (the main tree of a
-  // test-only module). One that neither Maven nor the mirror ever produced, with no params, has
-  // nothing to wait for.
+  // test-only module), and the build and Lathe both copy resources there. With no params and no
+  // class file in either place there was no compile, so no sync could capture one.
   private static boolean nothingToBuild(final String path, final ReactorRewrite reactorRewrite) {
     final Path latheDir = latheDirOf(path, reactorRewrite);
     final Path params =
         latheDir.resolveSibling(LatheLayout.paramsFileName(latheDir.getFileName().toString()));
-    return !Files.exists(Path.of(path)) && !Files.exists(latheDir) && !Files.exists(params);
+    return !Files.exists(params) && !holdsClasses(Path.of(path)) && !holdsClasses(latheDir);
+  }
+
+  // An output that is a file is a jar, taken to hold classes. The walk passes over what a build
+  // running meanwhile deletes.
+  private static boolean holdsClasses(final Path output) {
+    if (!Files.isDirectory(output)) {
+      return Files.exists(output);
+    }
+
+    return !IOUtil.unchecked(() -> ServerFiles.fileMtimes(output, FileUtil::isClassFile)).isEmpty();
   }
 
   private static Path latheDirOf(final String path, final ReactorRewrite reactorRewrite) {

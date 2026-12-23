@@ -15028,6 +15028,44 @@ module + stale/dirty, and javac resolves the hierarchy inside the batch.
 
 # Test Execution (TE) — resolved
 
+## TE-31 — A module with tests and only resources in its main tree cannot run its tests, and the sync asked for does not help — done
+
+**Status: done** (2026-12-23)
+
+**Kind: bug**
+
+**Value: high — Size: S**
+
+**Affects: editor test runs and MCP `run_test` in a module with tests and no main Java.**
+
+Found by the 2026-12-23 benchmark pilot on Helidon (Lathe 0.4.2): 4 of 17 agent runs were blocked, and went back to Maven.
+
+### Observed behaviour
+
+`run_test` is blocked with "webclient/tests/http2 classes are not compiled into .lathe yet — run .lathe/lathe-sync.sh webclient/tests/http2", and still is after that sync, or any other.
+`CompletenessGate` let such a module run only while neither its `target/classes` nor the mirror of it existed.
+Any build that copies a resource there (Helidon's `META-INF/LICENSE.txt`) creates the first, and Lathe's copy of `src/main/resources` the second, but there is no main compile for a sync to capture.
+
+### Resolution
+
+A tree with no compile parameters blocks a run only when its build output or its mirror holds a class file, or the output is a jar.
+Checked on Helidon: `webclient/tests/http2` and `webserver/tests/unix-domain-socket` run before and after a build's resources reach `target/classes`; on 0.4.2 both end up blocked.
+
+### Not covered
+
+In such a module no compile fills the mirror, so its main resources are only Lathe's own copies:
+
+- a filtered resource keeps its placeholders (`${project.version}`), also after a build;
+- a resource only the build puts in `target/classes`, from outside the resource roots, is missing.
+
+A replayed test that reads one can fail where the build's passes.
+
+### Regression targets
+
+- `CompletenessGateTest.verify_testOnlyModuleOwnMainTreeHoldsOnlyResources_open`
+
+---
+
 ## TE-30 — A capture-only Maven build depends on the tests' framework, and spends half its time there — done
 
 **Status: done** (2026-12-20)
