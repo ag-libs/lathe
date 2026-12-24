@@ -1357,11 +1357,12 @@ public final class LatheEngine {
     final String token = "mcp-run-%d".formatted(runToken.incrementAndGet());
     final String moduleRel = selected.get(0).moduleRel();
     return new Noted<>(
-        LatheTestRun.from(
+        testRun(
             request(
                 (session, cancel, progress) ->
                     session.runs().runFuture(new LaunchTarget.Tests(moduleRel, selections), token)),
-            selected.stream().map(RunTarget::id).toList()),
+            selected.stream().map(RunTarget::id).toList(),
+            queries -> queries.projectSourceDirs(file)),
         read.notes());
   }
 
@@ -1501,12 +1502,42 @@ public final class LatheEngine {
     }
   }
 
-  private static LatheModuleTests moduleTests(
-      final String module, final RunCoordinator.ModuleRun run) {
+  // A failure's frames are looked up in the project's sources, so an answer names files to open.
+  private LatheTestRun testRun(
+      final LaunchOutcome outcome,
+      final List<String> ran,
+      final Function<WorkspaceQueries, List<Path>> projectSourceDirs) {
+    final List<Path> sourceDirs =
+        outcome.testResults().stream().allMatch(result -> result.stackTrace().isEmpty())
+            ? List.of()
+            : sourceDirs(projectSourceDirs);
+    final var sources = new HashMap<String, Optional<String>>();
+    return LatheTestRun.from(
+        outcome,
+        ran,
+        frame ->
+            sources.computeIfAbsent(
+                "%s/%s".formatted(frame.className(), frame.fileName()),
+                key ->
+                    StackFrames.source(frame, sourceDirs)
+                        .map(file -> displayPath(file, LatheUri.fromPath(file)))));
+  }
+
+  // The tests have run: their results stand, without frames, when the lookup fails.
+  private List<Path> sourceDirs(final Function<WorkspaceQueries, List<Path>> projectSourceDirs) {
+    try {
+      return query(session -> projectSourceDirs.apply(session.queries()));
+    } catch (final IllegalStateException e) {
+      LOG.log(Level.WARNING, e, () -> "[run] no source directories for the failures' frames");
+      return List.of();
+    }
+  }
+
+  private LatheModuleTests moduleTests(final String module, final RunCoordinator.ModuleRun run) {
     return new LatheModuleTests(
         module,
         run.scan().hasTests(),
-        LatheTestRun.from(run.outcome(), List.of(module)),
+        testRun(run.outcome(), List.of(module), queries -> queries.projectSourceDirs(module)),
         run.scan().notCovered());
   }
 
@@ -1514,7 +1545,8 @@ public final class LatheEngine {
     return new LatheModuleTests(
         module,
         true,
-        LatheTestRun.from(LaunchOutcome.blocked(List.of(reason)), List.of(module)),
+        LatheTestRun.from(
+            LaunchOutcome.blocked(List.of(reason)), List.of(module), frame -> Optional.empty()),
         List.of());
   }
 

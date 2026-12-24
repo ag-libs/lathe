@@ -1,6 +1,7 @@
 package io.github.aglibs.lathe.runner;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -162,9 +163,11 @@ final class ResultsListenerTest {
             "m()",
             "a\nb",
             "a\nc",
-            List.of(frame));
+            List.of(frame),
+            List.of(new TestRecord.Cause("caused by", "why\n\"so\"", List.of(frame))));
     final var withoutValues =
-        new TestRecord("pkg.C", "m", "", "passed", "", -1, 3, "m()", null, null, List.of());
+        new TestRecord(
+            "pkg.C", "m", "", "passed", "", -1, 3, "m()", null, null, List.of(), List.of());
 
     final String json = ResultsListener.toJson(withValues);
     final JsonObject parsed = Json.fromJson(json, JsonObject.class);
@@ -176,9 +179,93 @@ final class ResultsListenerTest {
     assertThat(parsed.get("expected").getAsString()).isEqualTo("a\nb");
     assertThat(parsed.getAsJsonArray("stackTrace").get(0).getAsJsonObject().get("line").getAsInt())
         .isEqualTo(7);
+    final JsonObject cause = parsed.getAsJsonArray("causes").get(0).getAsJsonObject();
+    assertThat(cause.get("message").getAsString()).isEqualTo("why\n\"so\"");
+    assertThat(cause.getAsJsonArray("stackTrace")).hasSize(1);
     assertThat(ResultsListener.toJson(withoutValues))
         .doesNotContain("\"expected\"", "\"actual\"")
         .contains("\"stackTrace\":[]");
+  }
+
+  // Each cause with the frames its effect lacks; a chain that loops ends all the same.
+  @Test
+  void causes_wrappedFailure_eachWithItsOwnFrames() {
+    final var called = new StackTraceElement("pkg.Client", "send", "Client.java", 9);
+    final var test = new StackTraceElement("pkg.FooTest", "test", "FooTest.java", 42);
+    final var root = new IllegalStateException("closed");
+    root.setStackTrace(
+        new StackTraceElement[] {
+          new StackTraceElement("pkg.Socket", "write", "Socket.java", 5), called, test
+        });
+    final var wrapper = new RuntimeException("failed", root);
+    wrapper.setStackTrace(new StackTraceElement[] {called, test});
+
+    assertThat(ResultsListener.causes(wrapper))
+        .containsExactly(
+            new TestRecord.Cause(
+                "caused by",
+                "java.lang.IllegalStateException: closed",
+                List.of(new TestRecord.Frame("pkg.Socket", "write", "Socket.java", 5))));
+    assertThat(ResultsListener.causes(root)).isEmpty();
+    assertThat(ResultsListener.causes(null)).isEmpty();
+
+    root.initCause(wrapper);
+    assertThat(ResultsListener.causes(wrapper)).hasSize(1);
+  }
+
+  // The root explains the most, so a long chain loses its middle.
+  @Test
+  void causes_longChainAndSuppressed_keepTheRootAndSayWhatIsLeftOut() {
+    Throwable failure = new IllegalArgumentException("root");
+    for (int i = 0; i < 5; i++) {
+      failure = new RuntimeException("wrapper %d".formatted(i), failure);
+    }
+
+    failure.addSuppressed(new IllegalStateException("on close"));
+
+    assertThat(ResultsListener.causes(failure))
+        .extracting(TestRecord.Cause::relation, TestRecord.Cause::message)
+        .containsExactly(
+            tuple("caused by", "java.lang.RuntimeException: wrapper 3"),
+            tuple("caused by", "java.lang.RuntimeException: wrapper 2"),
+            tuple("caused by, after 2 more", "java.lang.IllegalArgumentException: root"),
+            tuple("suppressed 1 of 1", "java.lang.IllegalStateException: on close"));
+  }
+
+  // Its record is lost if this throws, and the failure with it.
+  @Test
+  void causes_exceptionWhoseOwnMethodsFail_namedByItsClass() {
+    final var broken =
+        new RuntimeException("x") {
+          private static final long serialVersionUID = 1L;
+
+          @Override
+          public String getMessage() {
+            throw new IllegalStateException("no message");
+          }
+        };
+
+    assertThat(ResultsListener.causes(new RuntimeException("failed", broken)))
+        .extracting(TestRecord.Cause::message)
+        .containsExactly(broken.getClass().getName());
+  }
+
+  // Only the reflection right above the framework is the framework's.
+  @Test
+  void stackTrace_reflectionInTheCodeUnderTest_isKept() {
+    final var throwable = new RuntimeException("x");
+    throwable.setStackTrace(
+        new StackTraceElement[] {
+          new StackTraceElement("java.lang.reflect.Field", "set", "Field.java", 1),
+          new StackTraceElement("pkg.Mapper", "map", "Mapper.java", 8),
+          new StackTraceElement("java.lang.reflect.Method", "invoke", "Method.java", 2),
+          new StackTraceElement("org.junit.platform.X", "call", "X.java", 3),
+          new StackTraceElement("java.util.ArrayList", "forEach", "ArrayList.java", 4)
+        });
+
+    assertThat(ResultsListener.stackTrace(throwable))
+        .extracting(TestRecord.Frame::className)
+        .containsExactly("java.lang.reflect.Field", "pkg.Mapper");
   }
 
   @Test

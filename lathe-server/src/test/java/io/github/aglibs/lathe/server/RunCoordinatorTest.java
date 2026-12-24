@@ -182,6 +182,7 @@ class RunCoordinatorTest extends ServiceTestBase {
                     null,
                     null,
                     List.of(),
+                    List.of(),
                     null)));
 
     assertThat(RunCoordinator.finishedOutcome(completed, null)).isSameAs(completed);
@@ -232,6 +233,7 @@ class RunCoordinatorTest extends ServiceTestBase {
         methodName,
         null,
         null,
+        List.of(),
         List.of(),
         null);
   }

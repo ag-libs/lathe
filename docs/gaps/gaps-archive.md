@@ -20869,3 +20869,37 @@ Tests the build leaves out by tag are run (TE-33), and so are those a Gradle tes
 - `ModuleRunSlotsTest.beside_onlyRunThenAnOverlappingOne_saysWhetherOthersRan`
 - `ModuleRunSlotsTest.alone_anotherStillRunning_waitsAndGivesUpInTime`
 - `LatheMcpToolsTest.routingPaths_modules_absoluteOnesRouteAndABlankFileDoesNot`
+
+---
+
+## MC-123 — `run_test` does not say where a failure came from, so an agent goes looking for the stack trace
+
+**Status: done** (2026-12-24)
+
+**Kind: feature**
+
+**Value: medium — Size: S**
+
+**Affects: `run_test`.**
+
+An answer had the exception's text and the test's own line.
+In two of 17 benchmark tasks that sent the agent after the trace.
+In one, `assertThrows` found an `UncheckedIOException`, and the agent ran a full sync, Maven and a search of its reports, 137 s in all.
+In the other the exception was thrown deep in the project and had no cause, and the agent edited the test to print its trace.
+
+### Resolution
+
+Below each failure, `run_test` gives the first four stack frames in the project's own sources, as `at <path>:<line> <method>`, and the exceptions behind it, each with its own such frames: up to three causes, the root always among them, and up to three suppressed ones, as `assertAll` carries its failures.
+The test's failing line is not repeated, so a plain assertion's answer is as short as before.
+Frames in the JDK, dependencies and generated sources under `.lathe/` are left out.
+
+### Regression targets
+
+- `ResultsListenerTest.causes_wrappedFailure_eachWithItsOwnFrames`
+- `ResultsListenerTest.causes_longChainAndSuppressed_keepTheRootAndSayWhatIsLeftOut`
+- `ResultsListenerTest.causes_exceptionWhoseOwnMethodsFail_namedByItsClass`
+- `ResultsListenerTest.stackTrace_reflectionInTheCodeUnderTest_isKept`
+- `StackFramesTest.source_failureFrame_isTheFileItNames`
+- `LatheEngineRunTest.latheTestRun_failureThrownBelowTheTest_keepsTheProjectsFramesAndTheCauses`
+- `McpTextTest.testRunResult_blockedNothingRanFailedAndPassed_eachSaysWhatHappened`
+- `McpSmokeTest.runTest_failureWithACause_namesItsLineInTheProjectsSource`
