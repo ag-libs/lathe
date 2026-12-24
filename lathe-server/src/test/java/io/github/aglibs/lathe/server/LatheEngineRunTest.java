@@ -91,6 +91,33 @@ class LatheEngineRunTest extends LatheEngineTestBase {
         .hasMessageContaining("cannot find symbol");
   }
 
+  // Each module answers for itself: one that cannot run says why, and the others still get their
+  // turn. A module is named as an agent may write it, once.
+  @Test
+  void runModules_moduleThatCannotRun_saysWhyAndUnknownNameRunsNothing() throws Exception {
+    TestCompiler.writeMirroredModule(
+        tmp,
+        "module",
+        Map.of("com/example/Shop.java", "package com.example; class Shop {}"),
+        List.of(),
+        1_000L);
+    engine = new LatheEngine(tmp);
+
+    assertThat(
+            engine
+                .runModules(List.of("module/", tmp.resolve("module").toString(), "./module"))
+                .value())
+        .singleElement()
+        .satisfies(
+            run -> {
+              assertThat(run.module()).isEqualTo("module");
+              assertThat(run.run().launched()).isFalse();
+              assertThat(run.run().blockedReasons()).isNotEmpty();
+            });
+    assertThatThrownBy(() -> engine.runModules(List.of("module", "elsewhere")))
+        .hasMessageStartingWith("no module elsewhere: ");
+  }
+
   // A class the test uses deleted, the test unchanged: no build compile failed, but the test no
   // longer compiles, so it is not run on the old classes, where it would only fail at runtime.
   @Test

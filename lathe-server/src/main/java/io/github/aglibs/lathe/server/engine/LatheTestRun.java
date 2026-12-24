@@ -13,7 +13,8 @@ import java.util.stream.Stream;
 /**
  * A replayed test run: whether it launched (else why not), what it ran, the pass/fail/skip counts,
  * the failures, and, when no test ran, the JVM's exit code and its last output lines. notes: what
- * it ran from the last build rather than from .lathe/.
+ * it ran from the last build rather than from .lathe/. finished: every test selected ran, so the
+ * counts are not those of a JVM that ended early.
  */
 public record LatheTestRun(
     boolean launched,
@@ -26,7 +27,8 @@ public record LatheTestRun(
     List<LatheTestFailure> failures,
     int exitCode,
     List<String> output,
-    List<String> notes) {
+    List<String> notes,
+    boolean finished) {
 
   // The runner's status wire values (ResultsListener); aborted is reported as skipped.
   private static final String PASSED = "passed";
@@ -69,7 +71,24 @@ public record LatheTestRun(
         failures,
         outcome.exitCode(),
         results.isEmpty() ? lastLines(outcome.output(), line -> true) : List.of(),
-        Stream.concat(outcome.notes().stream(), launchNotes(outcome.output())).toList());
+        Stream.concat(outcome.notes().stream(), launchNotes(outcome.output())).toList(),
+        outcome.finished());
+  }
+
+  public LatheTestRun withNote(final String note) {
+    return new LatheTestRun(
+        launched,
+        blockedReasons,
+        ran,
+        total,
+        passed,
+        failed,
+        skipped,
+        failures,
+        exitCode,
+        output,
+        Stream.concat(notes.stream(), Stream.of(note)).toList(),
+        finished);
   }
 
   // The launch's own notes, which the editor shows among the command lines.

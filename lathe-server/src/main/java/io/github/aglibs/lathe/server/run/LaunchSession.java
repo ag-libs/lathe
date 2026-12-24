@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -115,11 +116,15 @@ public final class LaunchSession {
         CompletableFuture.allOf(stdoutDrained, stderrDrained, tailerDone);
     return process
         .onExit()
-        .thenCombine(
-            drained,
-            (exited, ignored) ->
-                LaunchOutcome.completed(
-                    exited.exitValue(), List.copyOf(output), readTestResults()));
+        .thenCombine(drained, (exited, ignored) -> outcome(exited.exitValue(), readSink()));
+  }
+
+  private LaunchOutcome outcome(final int exitCode, final List<String> sinkLines) {
+    return LaunchOutcome.exited(
+        exitCode,
+        List.copyOf(output),
+        sinkLines.stream().map(LaunchSession::parse).filter(Objects::nonNull).toList(),
+        sinkLines.contains(LatheFlags.RUN_FINISHED_RECORD));
   }
 
   // Best-effort live feed: re-read the sink each poll and emit records past the ones already sent,
@@ -224,21 +229,13 @@ public final class LaunchSession {
         : Optional.empty();
   }
 
-  private List<TestResult> readTestResults() {
+  private List<String> readSink() {
     if (resultsSink == null || !Files.exists(resultsSink)) {
       return List.of();
     }
 
     try {
-      final var results = new ArrayList<TestResult>();
-      for (final String line : Files.readAllLines(resultsSink, StandardCharsets.UTF_8)) {
-        final TestResult parsed = parse(line);
-        if (parsed != null) {
-          results.add(parsed);
-        }
-      }
-
-      return List.copyOf(results);
+      return Files.readAllLines(resultsSink, StandardCharsets.UTF_8);
     } catch (final IOException e) {
       LOG.log(Level.FINE, e, () -> "[launch] results read failed sink=%s".formatted(resultsSink));
       return List.of();
@@ -248,7 +245,7 @@ public final class LaunchSession {
   }
 
   private static TestResult parse(final String line) {
-    if (line.isBlank()) {
+    if (line.isBlank() || LatheFlags.RUN_FINISHED_RECORD.equals(line)) {
       return null;
     }
 

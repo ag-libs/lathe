@@ -127,7 +127,7 @@ One session serves every git checkout it is asked about: each call goes to the c
 | `rename_symbol` | Renames the symbol and updates references on disk. |
 | `fix_imports` | Adds unambiguous missing imports to the file and reports names that need a choice. |
 | `format_file` | Rewrites a file using the formatter selected by the project. |
-| `run_test` | Runs the captured JUnit class by default. Pass `method` to run just that method, or use `scope=package` to run a package. Reports results and failure output. |
+| `run_test` | Runs the captured JUnit class by default. Pass `method` to run just that method, use `scope=package` to run a package, or pass `modules` instead of a file to run all tests of several modules. Reports results and failure output. |
 
 Results identify locations as `path:line:column`.
 Lines and columns start at 1, and columns in both requests and results count UTF-16 code units.

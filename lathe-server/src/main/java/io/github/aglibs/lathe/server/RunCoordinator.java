@@ -11,6 +11,7 @@ import io.github.aglibs.lathe.core.launch.ReactorRewrite;
 import io.github.aglibs.lathe.core.launch.TestSelection;
 import io.github.aglibs.lathe.core.launch.TestSelectionKind;
 import io.github.aglibs.lathe.core.schema.MainLaunchData;
+import io.github.aglibs.lathe.core.schema.OtherLanguage;
 import io.github.aglibs.lathe.core.schema.TestFilterData;
 import io.github.aglibs.lathe.core.schema.TestLaunchData;
 import io.github.aglibs.lathe.server.debug.DapHost;
@@ -51,6 +52,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -84,6 +86,10 @@ final class RunCoordinator {
   private static final long JDWP_READY_TIMEOUT_MS = 15_000;
   // A JVM that fails to start says why in its last few lines: the option, or the missing module.
   private static final int EXIT_REASON_LINES = 3;
+
+  private static final String NO_TESTS = "no tests the build's test run takes";
+  private static final String NO_PACKAGED_TESTS =
+      "no package in its test source root; run its tests with the build";
 
   private static final String NO_RUNNER = "no lathe-test-runner jar recorded";
 
@@ -122,6 +128,49 @@ final class RunCoordinator {
     eventLoop.checkOnLoop();
     return startRun(target, token, baselineOverlay(target.module(), target.kind()));
   }
+
+  // Every test the module's captured launch covers, in one JVM: the packages an editor's module run
+  // selects. Its test tree is walked off the loop, as for a discovery.
+  CompletableFuture<ModuleRun> runModuleFuture(final String moduleRel, final String token) {
+    eventLoop.checkOnLoop();
+    final SourceLayout layout = state.layout();
+    final Path root = state.root();
+    final Path moduleDir = root.resolve(moduleRel).normalize();
+    final List<OtherLanguage> unread =
+        Arrays.stream(OtherLanguage.values())
+            .filter(language -> state.manifest().unreadModuleDirs(language).contains(moduleDir))
+            .toList();
+    return eventLoop
+        .rejoin(
+            CompletableFuture.supplyAsync(
+                () ->
+                    new ModuleSelection(
+                        IOUtil.unchecked(
+                            () ->
+                                ModuleTestScan.of(
+                                    root, moduleRel, layout.testRoots(moduleRel), unread)),
+                        testSelections(layout, moduleRel))))
+        .thenCompose(
+            selected ->
+                runSelected(moduleRel, selected, token)
+                    .thenApply(outcome -> new ModuleRun(selected.scan(), outcome)));
+  }
+
+  private CompletableFuture<LaunchOutcome> runSelected(
+      final String moduleRel, final ModuleSelection selected, final String token) {
+    if (!selected.scan().hasTests()) {
+      return CompletableFuture.completedFuture(LaunchOutcome.blocked(List.of(NO_TESTS)));
+    }
+
+    return selected.selections().isEmpty()
+        ? CompletableFuture.completedFuture(LaunchOutcome.blocked(List.of(NO_PACKAGED_TESTS)))
+        : runFuture(new LaunchTarget.Tests(moduleRel, selected.selections()), token);
+  }
+
+  // A whole module's run, and what it could cover of the module's tests.
+  record ModuleRun(ModuleTestScan scan, LaunchOutcome outcome) {}
+
+  private record ModuleSelection(ModuleTestScan scan, List<TestSelection> selections) {}
 
   /**
    * Launches the target suspended under a JDWP agent and opens an in-process DAP host wired to the

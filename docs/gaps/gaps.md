@@ -1627,6 +1627,61 @@ None yet.
 
 ---
 
+## TE-32 — A package or module run shares one JVM where the build gives each test class its own
+
+**Status: documented** (2026-12-24)
+
+**Kind: bug**
+
+**Value: medium — Size: M**
+
+**Affects: package, folder and module runs, in the editors and through `run_test`.**
+
+Found by the free check of [MC-122](gaps-archive.md) on Helidon.
+
+### Observed behaviour
+
+`webclient/api` sets Surefire's `reuseForks` to `false`, so the build runs each test class in a JVM of its own.
+`Ipv6LookupFinderTest` sets a system property and reads a value computed once per JVM: it passes in the build and alone in Lathe, and fails in Lathe when its package or module runs.
+Five of Helidon's 473 modules and one of Dropwizard's set it.
+
+### Fix direction
+
+The sync records the setting beside the test filter (`reuseForks=false`, `forkMode=always`, Gradle's `forkEvery`), and such a module's run starts a JVM per class.
+
+### Regression targets
+
+None yet.
+
+---
+
+## TE-33 — A package or module run also runs the tests the build leaves out by tag
+
+**Status: documented** (2026-12-24)
+
+**Kind: bug**
+
+**Value: medium — Size: M**
+
+**Affects: package, folder and module runs, in the editors and through `run_test`.**
+
+Found by the code review of [MC-122](gaps-archive.md).
+
+### Observed behaviour
+
+The sync records the class-name patterns of Surefire's filter, not its `groups` and `excludedGroups`, nor Gradle's `includeTags` and `excludeTags`.
+A run wider than a class then runs tests the build skips, such as slow ones or those that need Docker, and reports their failures.
+
+### Fix direction
+
+The sync records the tag expressions beside the class-name patterns, and the runner applies them as JUnit's tag filters to the same runs.
+
+### Regression targets
+
+None yet.
+
+---
+
 # Debug & Evaluation Gaps (DB)
 
 Gaps in the in-process DAP adapter and the two-stage expression evaluator (see [lathe-run-test-debug.md](../done/lathe-run-test-debug.md) §12.11).

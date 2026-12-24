@@ -42,6 +42,8 @@ final class ResultsListener implements TestExecutionListener {
   // depend on lathe-core. A drift-guard test pins them equal.
   static final String TEST_STARTED_MARKER = "\u0001lathe:test-started\t";
   static final String TEST_FINISHED_MARKER = "\u0001lathe:test-finished\t";
+  // Mirrors LatheFlags.RUN_FINISHED_RECORD, as above.
+  static final String RUN_FINISHED_RECORD = "{\"runFinished\":true}";
   // Where a failure's stack leaves the test's own code for the machinery that called it.
   private static final List<String> MACHINERY =
       List.of(
@@ -84,6 +86,8 @@ final class ResultsListener implements TestExecutionListener {
     }
 
     try {
+      out.write(RUN_FINISHED_RECORD);
+      out.write('\n');
       out.close();
     } catch (final IOException e) {
       warn("close", e);

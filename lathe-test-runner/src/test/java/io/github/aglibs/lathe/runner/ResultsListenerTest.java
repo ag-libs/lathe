@@ -210,6 +210,7 @@ final class ResultsListenerTest {
         fixture,
         new ResultsListener(sink, new PrintStream(OutputStream.nullOutputStream()), System.err));
     return Files.readAllLines(sink).stream()
+        .filter(line -> !ResultsListener.RUN_FINISHED_RECORD.equals(line))
         .map(line -> Json.fromJson(line, JsonObject.class))
         .toList();
   }

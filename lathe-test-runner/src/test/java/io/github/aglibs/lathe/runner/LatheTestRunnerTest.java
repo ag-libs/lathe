@@ -108,7 +108,9 @@ final class LatheTestRunnerTest {
     }
 
     assertThat(Files.readAllLines(sink))
-        .anyMatch(line -> line.contains("\"methodName\":\"passing_test_returnsGreen\""));
+        .anyMatch(line -> line.contains("\"methodName\":\"passing_test_returnsGreen\""))
+        .last()
+        .isEqualTo(LatheFlags.RUN_FINISHED_RECORD);
   }
 
   @Test
@@ -117,6 +119,7 @@ final class LatheTestRunnerTest {
     assertThat(LatheTestRunner.DISCOVER).isEqualTo(LatheFlags.DISCOVER);
     assertThat(ResultsListener.TEST_STARTED_MARKER).isEqualTo(LatheFlags.TEST_STARTED_MARKER);
     assertThat(ResultsListener.TEST_FINISHED_MARKER).isEqualTo(LatheFlags.TEST_FINISHED_MARKER);
+    assertThat(ResultsListener.RUN_FINISHED_RECORD).isEqualTo(LatheFlags.RUN_FINISHED_RECORD);
     assertThat(TestSelectorParser.SELECT_CLASS).isEqualTo(TestSelectionKind.CLASS.runnerFlag());
     assertThat(TestSelectorParser.SELECT_METHOD).isEqualTo(TestSelectionKind.METHOD.runnerFlag());
     assertThat(TestSelectorParser.SELECT_PACKAGE).isEqualTo(TestSelectionKind.PACKAGE.runnerFlag());

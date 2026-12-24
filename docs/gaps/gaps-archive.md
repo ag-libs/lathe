@@ -20828,3 +20828,44 @@ Not covered: each expanded method is one more search, so a deep tree on a large 
 - `LatheEngineNavigationTest.callHierarchy_recursiveMethod_selfCallMarkedNotExpanded`
 - `LatheEngineNavigationTest.callHierarchy_capReachedInTheSecondLevel_firstLevelWholeAndTruncated`
 - `McpTextTest.callHierarchyResult_depth3_levelsIndentedRepeatMarkedCapCountsEveryLevel`
+
+---
+
+## MC-122 — `run_test` cannot run whole modules, so an agent's last check goes back to the build
+
+**Status: done** (2026-12-24)
+
+**Kind: feature**
+
+**Value: high — Size: M**
+
+**Affects: `run_test`.**
+
+In four benchmark tasks on Helidon, four of the five Maven commands agents still ran were a last check of the tests of six to eight modules.
+`run_test` ran a method, a class or a package of one file.
+
+### Resolution
+
+`run_test` takes `modules` instead of `file` and runs all tests of each that the build's own test run covers, up to three modules side by side.
+The answer has a verdict, a line per module and the failures.
+It is `PASS` only when every module's tests ran to the end, which the test runner now records, as an exit code of 0 does not say it.
+Tests a module run cannot take (Kotlin, Groovy or Scala ones, and those in the default package) are named, and the answer is then `INCOMPLETE`.
+A module that fails beside others, of the same call or another, is run again alone, and that run counts if it finishes.
+On seven Helidon modules it runs the same number of tests per module as Maven, in 36 s against 59 s.
+
+Not covered: integration tests of a separate plugin (Failsafe) and other source sets than `test`.
+Tests the build leaves out by tag are run (TE-33), and so are those a Gradle test task's filter leaves out (TE-29).
+
+### Regression targets
+
+- `McpTextTest.moduleTestsResult_everyOutcome_verdictThenAModuleALine`
+- `McpTextTest.moduleTestsResult_manyFailures_limitsWhatIsPrinted`
+- `LatheMcpToolsTest.runTest_modulesWithAFileOrAnUnknownModule_refusedBeforeAnyRun`
+- `LatheEngineRunTest.runModules_moduleThatCannotRun_saysWhyAndUnknownNameRunsNothing`
+- `McpSmokeTest.runTest_modules_runsEachModulesTestsInOneCall`
+- `LaunchSessionTest.onExit_sinkWithAndWithoutItsLastRecord_saysWhetherTheRunFinished`
+- `ModuleTestScanTest.of_testsNoRunCovers_namesThem`
+- `ModuleTestScanTest.of_onlyClassesTheBuildsFilterLeavesOut_hasNoTests`
+- `ModuleRunSlotsTest.beside_onlyRunThenAnOverlappingOne_saysWhetherOthersRan`
+- `ModuleRunSlotsTest.alone_anotherStillRunning_waitsAndGivesUpInTime`
+- `LatheMcpToolsTest.routingPaths_modules_absoluteOnesRouteAndABlankFileDoesNot`

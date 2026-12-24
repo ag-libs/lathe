@@ -155,6 +155,18 @@ class McpSmokeTest {
   }
 
   @Test
+  void runTest_modules_runsEachModulesTestsInOneCall() throws Exception {
+    final String response =
+        mcp.callTool("run_test", "{\"modules\":[\"jpms\",\"shapes\"]}");
+
+    assertThat(response)
+        .contains("2 module(s): ")
+        .containsPattern("jpms  PASS: [1-9]\\d* passed, 0 failed")
+        .contains("  shapes  ")
+        .doesNotContain("\"isError\":true");
+  }
+
+  @Test
   void runTest_methodWithoutScope_runsOnlyThatMethod() throws Exception {
     final Path helloTest = ROOT.resolve("jpms/src/test/java/com/example/jpms/HelloTest.java");
 

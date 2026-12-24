@@ -278,15 +278,23 @@ record SourceLayout(List<ModuleSourceConfig> configs, Path workspaceRoot) {
   // tree's tests.
   DirRun moduleRun(final String moduleRel) {
     final List<DirRun.Selector> selectors =
-        testConfigs().stream()
-            .filter(config -> moduleRel(config).equals(moduleRel))
-            .flatMap(SourceLayout::packageEntries)
-            .map(PackageEntry::pkg)
+        testRoots(moduleRel).stream()
+            .flatMap(root -> packagesUnder(root).stream())
             .filter(pkg -> !pkg.isEmpty())
             .distinct()
             .map(pkg -> new DirRun.Selector(TestSelectionKind.PACKAGE.name(), pkg))
             .toList();
     return new DirRun(moduleRel, selectors);
+  }
+
+  // Every root of the module's test tree, one a build plugin adds too.
+  List<Path> testRoots(final String moduleRel) {
+    return testConfigs().stream()
+        .filter(config -> moduleRel(config).equals(moduleRel))
+        .flatMap(config -> config.sourceRoots().stream())
+        .distinct()
+        .filter(Files::isDirectory)
+        .toList();
   }
 
   private Optional<ContextInfo> contextIn(final ModuleSourceConfig config, final Path path) {

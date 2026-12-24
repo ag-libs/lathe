@@ -35,7 +35,8 @@ final class LaunchOutcomeTest {
 
   @Test
   void constructor_nullTestResults_isRejected() {
-    assertThatThrownBy(() -> new LaunchOutcome(true, List.of(), 0, List.of(), null, List.of()))
+    assertThatThrownBy(
+            () -> new LaunchOutcome(true, List.of(), 0, List.of(), null, List.of(), true))
         .isInstanceOf(ValidationException.class);
   }
 }
