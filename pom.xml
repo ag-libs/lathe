@@ -86,7 +86,7 @@
          JDK 17 to 27. -->
     <lombok.version>1.18.48</lombok.version>
     <compiler.version>3.16.0</compiler.version>
-    <git-commit-id.version>10.1.0</git-commit-id.version>
+    <git-commit-id.version>10.1.1</git-commit-id.version>
     <!-- 3.5.5 regresses the forked-VM exit handshake (ThreadedStreamConsumer.Pumper hang,
          "VM terminated without properly saying goodbye", Tests run: 0) when the build runs
          under a directly-launched mvn process (not the mvnd daemon); see
@@ -100,8 +100,8 @@
     <!-- default empty so @{argLine} resolves when JaCoCo agent is not active -->
     <argLine/>
     <lsp4j.version>1.0.0</lsp4j.version>
-    <plexus-compiler.version>2.19.0</plexus-compiler.version>
-    <plexus-java.version>1.7.1</plexus-java.version>
+    <plexus-compiler.version>2.20.0</plexus-compiler.version>
+    <plexus-java.version>1.8.0</plexus-java.version>
     <gson.version>2.15.0</gson.version>
     <!-- lathe-junit's shaded jar, and the invoker fixture of a module shading its main jar. -->
     <maven-shade-plugin.version>3.6.2</maven-shade-plugin.version>
@@ -120,7 +120,7 @@
     <slf4j.version>1.7.36</slf4j.version>
 
     <!-- release plugin versions (activated by the release profile) -->
-    <maven-source.version>3.4.0</maven-source.version>
+    <maven-source.version>3.5.0</maven-source.version>
     <maven-javadoc.version>3.12.0</maven-javadoc.version>
     <maven-gpg.version>3.2.8</maven-gpg.version>
     <maven-dependency.version>3.11.0</maven-dependency.version>
