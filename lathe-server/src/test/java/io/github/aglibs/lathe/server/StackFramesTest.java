@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import io.github.aglibs.lathe.core.LatheUri;
+import io.github.aglibs.lathe.server.run.StackFrame;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -102,5 +103,23 @@ class StackFramesTest {
     final Path file = root.resolve(relative);
     Files.createDirectories(file.getParent());
     return Files.writeString(file, "class X {}");
+  }
+
+  // The file the frame names, in the first root that has it: a second top-level class of a file is
+  // not looked up by its own name, and what is no Java name is no file.
+  @Test
+  void source_failureFrame_isTheFileItNames(@TempDir final Path dir) throws IOException {
+    final Path a = Files.createDirectories(dir.resolve("a/com/example"));
+    final Path b = Files.createDirectories(dir.resolve("b/com/example"));
+    Files.writeString(a.resolve("Foo.java"), "");
+    Files.writeString(b.resolve("Foo.java"), "");
+    Files.writeString(b.resolve("Helper.java"), "");
+    final List<Path> roots = List.of(dir.resolve("a"), dir.resolve("b"));
+
+    assertThat(StackFrames.source(new StackFrame("com.example.Helper", "m", "Foo.java", 80), roots))
+        .contains(a.resolve("Foo.java"));
+    assertThat(StackFrames.source(new StackFrame("<js>", "m", "Unna\0med", 1), roots)).isEmpty();
+    assertThat(StackFrames.source(new StackFrame("com.example.Foo", "m", "Foo.java", -1), roots))
+        .isEmpty();
   }
 }

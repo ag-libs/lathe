@@ -11,6 +11,7 @@ import io.github.aglibs.lathe.core.launch.ReactorRewrite;
 import io.github.aglibs.lathe.core.launch.TestSelection;
 import io.github.aglibs.lathe.core.launch.TestSelectionKind;
 import io.github.aglibs.lathe.core.schema.MainLaunchData;
+import io.github.aglibs.lathe.core.schema.OtherLanguage;
 import io.github.aglibs.lathe.core.schema.TestFilterData;
 import io.github.aglibs.lathe.core.schema.TestLaunchData;
 import io.github.aglibs.lathe.server.debug.DapHost;
@@ -51,6 +52,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -85,6 +87,10 @@ final class RunCoordinator {
   // A JVM that fails to start says why in its last few lines: the option, or the missing module.
   private static final int EXIT_REASON_LINES = 3;
 
+  private static final String NO_TESTS = "no tests the build's test run takes";
+  private static final String NO_PACKAGED_TESTS =
+      "no package in its test source root; run its tests with the build";
+
   private static final String NO_RUNNER = "no lathe-test-runner jar recorded";
 
   private final LatheLanguageClient client;
@@ -92,6 +98,7 @@ final class RunCoordinator {
   private final WorkspaceState state;
   private final ReactorTypeIndex reactorIndex;
   private final ChangeVerifier verifier;
+  private final CallerRebuild callerRebuild;
   // The write pass catching up before a launch's compile check, as before verify_change's.
   private final Supplier<CompletableFuture<ReconcileOutcome>> reconcile;
   // In-flight replays keyed by run token, from the moment a launch leaves the loop, so a cancel
@@ -109,12 +116,14 @@ final class RunCoordinator {
       final WorkspaceState state,
       final ReactorTypeIndex reactorIndex,
       final ChangeVerifier verifier,
+      final CallerRebuild callerRebuild,
       final Supplier<CompletableFuture<ReconcileOutcome>> reconcile) {
     this.client = client;
     this.eventLoop = eventLoop;
     this.state = state;
     this.reactorIndex = reactorIndex;
     this.verifier = verifier;
+    this.callerRebuild = callerRebuild;
     this.reconcile = reconcile;
   }
 
@@ -122,6 +131,64 @@ final class RunCoordinator {
     eventLoop.checkOnLoop();
     return startRun(target, token, baselineOverlay(target.module(), target.kind()));
   }
+
+  // Every test the module's captured launch covers, in one JVM: the packages an editor's module run
+  // selects. Its test tree is walked off the loop, as for a discovery.
+  CompletableFuture<ModuleRun> runModuleFuture(final String moduleRel, final String token) {
+    eventLoop.checkOnLoop();
+    requireFreeToken(token);
+    // From here, not from the launch: a cancel while the tests are looked up is kept too.
+    activeRuns.put(token, RunSlot.PENDING);
+    final SourceLayout layout = state.layout();
+    final Path root = state.root();
+    final Path moduleDir = root.resolve(moduleRel).normalize();
+    final List<OtherLanguage> unread =
+        Arrays.stream(OtherLanguage.values())
+            .filter(language -> state.manifest().unreadModuleDirs(language).contains(moduleDir))
+            .toList();
+    return eventLoop
+        .rejoin(
+            CompletableFuture.supplyAsync(
+                () ->
+                    new ModuleSelection(
+                        IOUtil.unchecked(
+                            () ->
+                                ModuleTestScan.of(
+                                    root, moduleRel, layout.testRoots(moduleRel), unread)),
+                        testSelections(layout, moduleRel))))
+        .whenComplete(
+            (selected, error) -> {
+              if (error != null) {
+                activeRuns.remove(token);
+              }
+            })
+        .thenCompose(
+            selected -> {
+              final boolean cancelled = !isLive(token);
+              activeRuns.remove(token);
+              return (cancelled
+                      ? CompletableFuture.completedFuture(
+                          LaunchOutcome.blocked(List.of("cancelled before it started")))
+                      : runSelected(moduleRel, selected, token))
+                  .thenApply(outcome -> new ModuleRun(selected.scan(), outcome));
+            });
+  }
+
+  private CompletableFuture<LaunchOutcome> runSelected(
+      final String moduleRel, final ModuleSelection selected, final String token) {
+    if (!selected.scan().hasTests()) {
+      return CompletableFuture.completedFuture(LaunchOutcome.blocked(List.of(NO_TESTS)));
+    }
+
+    return selected.selections().isEmpty()
+        ? CompletableFuture.completedFuture(LaunchOutcome.blocked(List.of(NO_PACKAGED_TESTS)))
+        : runFuture(new LaunchTarget.Tests(moduleRel, selected.selections()), token);
+  }
+
+  // A whole module's run, and what it could cover of the module's tests.
+  record ModuleRun(ModuleTestScan scan, LaunchOutcome outcome) {}
+
+  private record ModuleSelection(ModuleTestScan scan, List<TestSelection> selections) {}
 
   /**
    * Launches the target suspended under a JDWP agent and opens an in-process DAP host wired to the
@@ -184,12 +251,18 @@ final class RunCoordinator {
   // would replay the last good classes, not the code on disk. After the write pass has caught up,
   // as for verify_change, so a source saved just before the run is checked against its own write;
   // a deferral (a build running) checks the classes as they are. A check that fails, even before
-  // it compiles, lets the run go ahead, as before it.
+  // it compiles, lets the run go ahead, as before it. Then the callers of what changed are
+  // compiled.
   private CompletableFuture<Optional<String>> failingUnder(final LaunchTarget target) {
     final Path moduleDir = SourceLayout.moduleLatheDir(state.root(), target.module());
     return CompletableFuture.completedFuture(moduleDir)
         .thenCompose(dir -> reconcile.get())
         .thenCompose(outcome -> verifier.failingForRun(moduleDir))
+        .thenCompose(
+            failing ->
+                failing.isPresent()
+                    ? CompletableFuture.completedFuture(failing)
+                    : callerRebuild.beforeRun(moduleDir))
         .exceptionally(
             error -> {
               LOG.log(

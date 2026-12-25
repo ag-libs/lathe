@@ -38,6 +38,7 @@ import io.github.aglibs.lathe.server.engine.LatheImports;
 import io.github.aglibs.lathe.server.engine.LatheLocation;
 import io.github.aglibs.lathe.server.engine.LatheModuleDiagnostics;
 import io.github.aglibs.lathe.server.engine.LatheModuleSummary;
+import io.github.aglibs.lathe.server.engine.LatheModuleTests;
 import io.github.aglibs.lathe.server.engine.LatheNotes;
 import io.github.aglibs.lathe.server.engine.LatheOutlineItem;
 import io.github.aglibs.lathe.server.engine.LatheOutside;
@@ -51,7 +52,9 @@ import io.github.aglibs.lathe.server.engine.LatheVerifyChange;
 import io.github.aglibs.lathe.server.engine.Noted;
 import io.github.aglibs.lathe.server.format.FormatEngine;
 import io.github.aglibs.lathe.server.format.FormatEngines;
+import io.github.aglibs.lathe.server.run.LaunchOutcome;
 import io.github.aglibs.lathe.server.run.LaunchTarget;
+import io.github.aglibs.lathe.server.run.TestResult;
 import io.github.aglibs.validcheck.ValidCheck;
 import java.io.Serial;
 import java.lang.module.ModuleDescriptor;
@@ -113,6 +116,19 @@ public final class LatheEngine {
   // A request now chains what took several waits of 30 s each (freshen, compile, the tool's own
   // work): the bound only stops a request that hangs.
   private static final long REQUEST_TIMEOUT_SECONDS = 120;
+  // All tests of a module, which may start servers and wait on them.
+  private static final long MODULE_RUN_TIMEOUT_SECONDS = 600;
+  private static final int MODULES_SIDE_BY_SIDE = 3;
+  private static final String FAILED_BESIDE_OTHERS =
+      "failed beside other modules' tests, passed when run again on its own";
+  private static final String RERUN_UNFINISHED =
+      "ran beside other modules' tests, and running it again on its own did not finish";
+  // Under the half hour after which a client may give up on a call that says nothing.
+  private static final long MODULES_CALL_SECONDS = 1_500;
+  private static final long STOP_SECONDS = 10;
+  private static final String CALL_OUT_OF_TIME =
+      "the call's %d minutes were over; run it in a call of its own"
+          .formatted(TimeUnit.SECONDS.toMinutes(MODULES_CALL_SECONDS));
   // As long as an unused module session is kept, so a pause finds them released.
   private static final long IDLE_SCAN_PAUSE_MS = 5 * 60 * 1000;
   private static final int TEST_CLASS_CANDIDATES = 20;
@@ -144,6 +160,7 @@ public final class LatheEngine {
   private final ExecutorService outsideWalker =
       Executors.newSingleThreadExecutor(LatheEngine::newOutsideWalkThread);
   private final AtomicLong runToken = new AtomicLong();
+  private final ModuleRunSlots moduleRuns = new ModuleRunSlots(MODULES_SIDE_BY_SIDE);
   private final Path workspaceRoot;
   // The workspace root with its links resolved, which a file's real path is compared against.
   private final Path realWorkspaceRoot;
@@ -1341,12 +1358,197 @@ public final class LatheEngine {
     final String token = "mcp-run-%d".formatted(runToken.incrementAndGet());
     final String moduleRel = selected.get(0).moduleRel();
     return new Noted<>(
-        LatheTestRun.from(
+        testRun(
             request(
                 (session, cancel, progress) ->
                     session.runs().runFuture(new LaunchTarget.Tests(moduleRel, selections), token)),
-            selected.stream().map(RunTarget::id).toList()),
+            selected.stream().map(RunTarget::id).toList(),
+            queries -> queries.projectSourceDirs(file)),
         read.notes());
+  }
+
+  /**
+   * Runs every test of each module the build's own test run covers, each module in a JVM of its
+   * own, a few side by side. A module that cannot run says why and does not stop the others; a name
+   * that is no module refuses the call before any test runs.
+   */
+  public Noted<List<LatheModuleTests>> runModules(final List<String> modules) {
+    final Set<String> known =
+        modules().value().stream()
+            .map(LatheModuleSummary::module)
+            .collect(Collectors.toUnmodifiableSet());
+    final List<String> asked = modules.stream().map(this::moduleRel).distinct().toList();
+    final List<String> unknown = asked.stream().filter(module -> !known.contains(module)).toList();
+    if (!unknown.isEmpty()) {
+      throw new Refused(
+          "no module %s: modules are named by their directory, as workspace_summary lists them; nothing was run"
+              .formatted(String.join(", ", unknown)));
+    }
+
+    final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(MODULES_CALL_SECONDS);
+    final List<LatheModuleTests> runs =
+        runSideBySide(asked, deadline).stream()
+            .map(first -> againAloneIfFailed(first, deadline))
+            .toList();
+    return new Noted<>(runs, notes(List.of()));
+  }
+
+  // Tests mostly wait, so modules one after another would take as long as the build does.
+  private List<ModuleRunSlots.Ran<LatheModuleTests>> runSideBySide(
+      final List<String> modules, final long deadline) {
+    final ExecutorService runners =
+        Executors.newFixedThreadPool(
+            Math.max(1, Math.min(modules.size(), MODULES_SIDE_BY_SIDE)),
+            task -> {
+              final var thread = new Thread(task, "lathe-module-tests");
+              thread.setDaemon(true);
+              return thread;
+            });
+    try {
+      return modules.stream()
+          .map(
+              module ->
+                  CompletableFuture.supplyAsync(
+                      () ->
+                          moduleRuns
+                              .beside(left(deadline), () -> runModule(module, deadline))
+                              .orElseGet(
+                                  () ->
+                                      new ModuleRunSlots.Ran<>(
+                                          notRun(module, CALL_OUT_OF_TIME), false)),
+                      runners))
+          .toList()
+          .stream()
+          .map(CompletableFuture::join)
+          .toList();
+    } finally {
+      runners.shutdownNow();
+    }
+  }
+
+  // A module that did not pass beside another, of this call or a second one, counts only by a run
+  // with no other beside it. The first run stands when the second does not get to its end: its
+  // failures are all there is to go by.
+  private LatheModuleTests againAloneIfFailed(
+      final ModuleRunSlots.Ran<LatheModuleTests> first, final long deadline) {
+    final LatheModuleTests beside = first.value();
+    if (!first.besideOthers() || !beside.run().launched() || beside.passed()) {
+      return beside;
+    }
+
+    final LatheModuleTests alone =
+        moduleRuns
+            .alone(left(deadline), () -> runModule(beside.module(), deadline))
+            .map(ModuleRunSlots.Ran::value)
+            .orElseGet(() -> notRun(beside.module(), CALL_OUT_OF_TIME));
+    if (!alone.run().launched() || !alone.ranToTheEnd()) {
+      return withNote(beside, RERUN_UNFINISHED);
+    }
+
+    return alone.passed() ? withNote(alone, FAILED_BESIDE_OTHERS) : alone;
+  }
+
+  private static LatheModuleTests withNote(final LatheModuleTests tests, final String note) {
+    return new LatheModuleTests(
+        tests.module(), tests.hasTests(), tests.run().withNote(note), tests.notCovered());
+  }
+
+  private static long left(final long deadline) {
+    return Math.max(0, deadline - System.nanoTime());
+  }
+
+  // A module's directory as an agent may write it (absolute, with a trailing slash, "."), as the
+  // reactor-relative name.
+  private String moduleRel(final String module) {
+    return FileUtil.slashed(workspaceRoot.relativize(workspaceRoot.resolve(module).normalize()));
+  }
+
+  private LatheModuleTests runModule(final String module, final long deadline) {
+    final long seconds =
+        Math.min(MODULE_RUN_TIMEOUT_SECONDS, TimeUnit.NANOSECONDS.toSeconds(left(deadline)));
+    if (seconds == 0) {
+      return notRun(module, CALL_OUT_OF_TIME);
+    }
+
+    final String token = "mcp-run-%d".formatted(runToken.incrementAndGet());
+    final CompletableFuture<RunCoordinator.ModuleRun> running =
+        host.onLoopCompose(
+            null, (session, cancel, progress) -> session.runs().runModuleFuture(module, token));
+    try {
+      // A copy, so giving up on it leaves the run itself to say what it had done.
+      return moduleTests(module, await(running.copy(), seconds));
+    } catch (final IllegalStateException e) {
+      return running.isDone()
+          ? notRun(module, e.getMessage())
+          : stopped(module, token, running, seconds);
+    }
+  }
+
+  // Given up on, its JVM must not run on beside the next module's; what it had run still counts.
+  private LatheModuleTests stopped(
+      final String module,
+      final String token,
+      final CompletableFuture<RunCoordinator.ModuleRun> running,
+      final long seconds) {
+    final String reason = "stopped after %d s".formatted(seconds);
+    try {
+      query(
+          session -> {
+            session.runs().cancelRun(token);
+            return token;
+          });
+      return withNote(moduleTests(module, await(running, STOP_SECONDS)), reason);
+    } catch (final IllegalStateException e) {
+      return notRun(module, reason);
+    }
+  }
+
+  // A failure's frames are looked up in the project's sources, so an answer names files to open.
+  private LatheTestRun testRun(
+      final LaunchOutcome outcome,
+      final List<String> ran,
+      final Function<WorkspaceQueries, List<Path>> projectSourceDirs) {
+    final List<Path> sourceDirs =
+        outcome.testResults().stream().noneMatch(TestResult::hasFrames)
+            ? List.of()
+            : sourceDirs(projectSourceDirs);
+    final var sources = new HashMap<String, Optional<String>>();
+    return LatheTestRun.from(
+        outcome,
+        ran,
+        frame ->
+            sources.computeIfAbsent(
+                "%s/%s".formatted(frame.className(), frame.fileName()),
+                key ->
+                    StackFrames.source(frame, sourceDirs)
+                        .map(file -> displayPath(file, LatheUri.fromPath(file)))));
+  }
+
+  // The tests have run: their results stand, without frames, when the lookup fails.
+  private List<Path> sourceDirs(final Function<WorkspaceQueries, List<Path>> projectSourceDirs) {
+    try {
+      return query(session -> projectSourceDirs.apply(session.queries()));
+    } catch (final IllegalStateException e) {
+      LOG.log(Level.WARNING, e, () -> "[run] no source directories for the failures' frames");
+      return List.of();
+    }
+  }
+
+  private LatheModuleTests moduleTests(final String module, final RunCoordinator.ModuleRun run) {
+    return new LatheModuleTests(
+        module,
+        run.scan().hasTests(),
+        testRun(run.outcome(), List.of(module), queries -> queries.projectSourceDirs(module)),
+        run.scan().notCovered());
+  }
+
+  private static LatheModuleTests notRun(final String module, final String reason) {
+    return new LatheModuleTests(
+        module,
+        true,
+        LatheTestRun.from(
+            LaunchOutcome.blocked(List.of(reason)), List.of(module), frame -> Optional.empty()),
+        List.of());
   }
 
   // Why a file runs nothing: no module compiles it (the note says why), or it holds no test, and
@@ -2175,12 +2377,12 @@ public final class LatheEngine {
 
   // One request: the work runs on the event loop as a single composed chain.
   private <T> T request(final SessionHost.LoopWork<T> work) {
-    return await(host.onLoopCompose(null, work));
+    return await(host.onLoopCompose(null, work), REQUEST_TIMEOUT_SECONDS);
   }
 
-  private static <T> T await(final CompletableFuture<T> future) {
+  private static <T> T await(final CompletableFuture<T> future, final long timeoutSeconds) {
     try {
-      return future.get(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+      return future.get(timeoutSeconds, TimeUnit.SECONDS);
     } catch (final InterruptedException e) {
       Thread.currentThread().interrupt();
       future.cancel(true);
@@ -2189,8 +2391,7 @@ public final class LatheEngine {
       // Cancelled, so a search that checks for it stops instead of running on unseen.
       future.cancel(true);
       throw new IllegalStateException(
-          "the request timed out after %ds; see the server log".formatted(REQUEST_TIMEOUT_SECONDS),
-          e);
+          "the request timed out after %ds; see the server log".formatted(timeoutSeconds), e);
     } catch (final ExecutionException e) {
       // A request the server refused carries its reason, which the caller must see; the engine's
       // own answers thrown inside a request reach the caller as they were thrown.

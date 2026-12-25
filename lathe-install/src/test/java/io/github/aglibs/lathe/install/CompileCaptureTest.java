@@ -90,6 +90,24 @@ class CompileCaptureTest {
             Map.entry(Path.of("com/example/Bar.java"), bar.content()));
   }
 
+  // The server's record is of the classes this build replaces.
+  @Test
+  void mirror_afterTheServersOwnCompiles_dropsItsCallersRecord() throws Exception {
+    final Path moduleDir = latheModuleDir();
+    Files.createDirectories(moduleDir);
+    Files.createDirectories(tmp.resolve("target/classes"));
+    final Path src = tmp.resolve("src/main/java");
+    write("src/main/java/com/example/Foo.java", 100L);
+    final ModuleConfigData config = config("classes", null, List.of(src.toString()));
+    final Path own = Files.writeString(moduleDir.resolve("lsp-callers-classes.json"), "{}");
+    final Path other = Files.writeString(moduleDir.resolve("lsp-callers-test-classes.json"), "{}");
+
+    CompileCapture.mirror(moduleDir, config, List.of(), snapshot(config));
+
+    assertThat(own).doesNotExist();
+    assertThat(other).exists();
+  }
+
   // A source written while javac compiled, or added since it started, may hold other content than
   // javac read: it gets no stamp and no built record, so the server compiles it as never built.
   @Test

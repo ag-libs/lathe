@@ -14,12 +14,14 @@ import io.github.aglibs.lathe.server.engine.LatheChangeImpact;
 import io.github.aglibs.lathe.server.engine.LatheChangeImpact.Family;
 import io.github.aglibs.lathe.server.engine.LatheDefinition;
 import io.github.aglibs.lathe.server.engine.LatheDiagnostic;
+import io.github.aglibs.lathe.server.engine.LatheFailureTrace;
 import io.github.aglibs.lathe.server.engine.LatheFileEdit;
 import io.github.aglibs.lathe.server.engine.LatheFormat;
 import io.github.aglibs.lathe.server.engine.LatheImplementations;
 import io.github.aglibs.lathe.server.engine.LatheImports;
 import io.github.aglibs.lathe.server.engine.LatheLocation;
 import io.github.aglibs.lathe.server.engine.LatheModuleSummary;
+import io.github.aglibs.lathe.server.engine.LatheModuleTests;
 import io.github.aglibs.lathe.server.engine.LatheNotes;
 import io.github.aglibs.lathe.server.engine.LatheOutlineItem;
 import io.github.aglibs.lathe.server.engine.LatheOutside;
@@ -1173,7 +1175,8 @@ class McpTextTest {
                         List.of(),
                         1,
                         List.of("Error: could not find the main class"),
-                        List.of()),
+                        List.of(),
+                        false),
                     McpText.NO_NOTES)))
         .isEqualTo(
             lines(
@@ -1194,6 +1197,15 @@ class McpTextTest {
                                 "ShopTest.sell",
                                 "expected 2 but was 1",
                                 14,
+                                List.of(
+                                    new LatheFailureTrace.Frame("app/src/Till.java", 7, "close")),
+                                List.of(
+                                    new LatheFailureTrace(
+                                        "caused by",
+                                        "java.io.IOException: shut",
+                                        List.of(
+                                            new LatheFailureTrace.Frame(
+                                                "app/src/Door.java", 3, "open")))),
                                 List.of("at ShopTest.sell")))),
                     McpText.NO_NOTES)))
         .isEqualTo(
@@ -1201,6 +1213,9 @@ class McpTextTest {
                 "FAIL — 1 passed, 1 failed, 1 skipped",
                 "Ran: com.example.ShopTest",
                 "  ShopTest.sell:14 — expected 2 but was 1",
+                "    at app/src/Till.java:7 close",
+                "    caused by: java.io.IOException: shut",
+                "    at app/src/Door.java:3 open",
                 "    | at ShopTest.sell",
                 "Note: classes from the last build"));
     assertThat(
@@ -1208,6 +1223,105 @@ class McpTextTest {
                 McpText.testRunResult(
                     testRun(true, List.of(), 2, 0, 0, List.of()), McpText.NO_NOTES)))
         .startsWith(lines("PASS — 2 passed, 0 failed, 0 skipped", "Ran: com.example.ShopTest"));
+  }
+
+  // PASS only when every module's tests ran to the end; a module without tests takes nothing away.
+  @Test
+  void moduleTestsResult_everyOutcome_verdictThenAModuleALine() {
+    final var pass = new LatheModuleTests("core", true, moduleRun(true, 3, 0, 1, 0), List.of());
+    final var none = new LatheModuleTests("api", false, moduleRun(false, 0, 0, 0, -1), List.of());
+    final var blocked = new LatheModuleTests("app", true, moduleRun(false, 0, 0, 0, -1), List.of());
+    final var empty =
+        new LatheModuleTests("", true, moduleRun(true, 0, 0, 0, 0), List.of("its Kotlin tests"));
+    final var crashed = new LatheModuleTests("web", true, moduleRun(true, 2, 0, 0, 134), List.of());
+    final var failing = new LatheModuleTests("db", true, moduleRun(true, 1, 1, 0, 1), List.of());
+    final var unexplained =
+        new LatheModuleTests("arch", true, moduleRun(true, 2, 0, 0, 1), List.of());
+    final var diedFailing =
+        new LatheModuleTests("cli", true, moduleRun(true, 20, 1, 0, 137), List.of());
+
+    assertThat(text(McpText.moduleTestsResult(List.of(pass, none), McpText.NO_NOTES)))
+        .isEqualTo(
+            lines(
+                "PASS — 2 module(s): 3 passed, 0 failed, 1 skipped",
+                "  core  PASS: 3 passed, 0 failed, 1 skipped",
+                "  api  no tests"));
+    assertThat(
+            text(
+                McpText.moduleTestsResult(
+                    List.of(pass, blocked, empty, crashed), McpText.NO_NOTES)))
+        .isEqualTo(
+            lines(
+                "INCOMPLETE — 4 module(s): 5 passed, 0 failed, 1 skipped; not every test ran in 3 module(s)",
+                "  core  PASS: 3 passed, 0 failed, 1 skipped",
+                "  app  NOT RUN: not captured",
+                "  .  no test found",
+                "    not covered, run with the build: its Kotlin tests",
+                "  web  STOPPED EARLY (exit 134): 2 passed, 0 failed, 0 skipped"));
+    assertThat(text(McpText.moduleTestsResult(List.of(failing, blocked), McpText.NO_NOTES)))
+        .isEqualTo(
+            lines(
+                "FAIL — 2 module(s): 1 passed, 1 failed, 0 skipped; not every test ran in 1 module(s)",
+                "  db  FAIL: 1 passed, 1 failed, 0 skipped",
+                "  app  NOT RUN: not captured",
+                "  com.example.T#t0:7 — boom",
+                "    | printed"));
+    assertThat(text(McpText.moduleTestsResult(List.of(diedFailing), McpText.NO_NOTES)))
+        .startsWith(
+            lines(
+                "FAIL — 1 module(s): 20 passed, 1 failed, 0 skipped; not every test ran in 1 module(s)",
+                "  cli  STOPPED EARLY (exit 137): 20 passed, 1 failed, 0 skipped"));
+    assertThat(text(McpText.moduleTestsResult(List.of(none), McpText.NO_NOTES)))
+        .startsWith("NO TESTS — ");
+    assertThat(text(McpText.moduleTestsResult(List.of(unexplained), McpText.NO_NOTES)))
+        .startsWith("INCOMPLETE — ");
+    assertThat(text(McpText.testRunResult(unexplained.run(), McpText.NO_NOTES)))
+        .startsWith("STOPPED EARLY (exit 1) — 2 passed");
+  }
+
+  // Many failures: the first with their output, more by name, the rest counted.
+  @Test
+  void moduleTestsResult_manyFailures_limitsWhatIsPrinted() {
+    final String text =
+        text(
+            McpText.moduleTestsResult(
+                List.of(new LatheModuleTests("db", true, moduleRun(true, 0, 53, 0, 1), List.of())),
+                McpText.NO_NOTES));
+
+    assertThat(text.lines().filter(line -> line.contains("| printed"))).hasSize(10);
+    assertThat(text.lines().filter(line -> line.contains("com.example.T#"))).hasSize(50);
+    assertThat(text).endsWith("  and 3 more");
+  }
+
+  private static LatheTestRun moduleRun(
+      final boolean launched,
+      final int passed,
+      final int failed,
+      final int skipped,
+      final int exitCode) {
+    return new LatheTestRun(
+        launched,
+        launched ? List.of() : List.of("not captured"),
+        List.of("module"),
+        passed + failed + skipped,
+        passed,
+        failed,
+        skipped,
+        IntStream.range(0, failed)
+            .mapToObj(
+                i ->
+                    new LatheTestFailure(
+                        "com.example.T#t%d".formatted(i),
+                        "boom",
+                        7,
+                        List.of(),
+                        List.of(),
+                        List.of("printed")))
+            .toList(),
+        exitCode,
+        List.of(),
+        List.of(),
+        launched && exitCode <= 1);
   }
 
   // A run no engine found a test in exits 0 with nothing printed: the launch's notes say why.
@@ -1227,7 +1341,8 @@ class McpTextTest {
                         List.of(),
                         0,
                         List.of(),
-                        List.of("JUnit 4 tests need the JUnit Vintage engine")),
+                        List.of("JUnit 4 tests need the JUnit Vintage engine"),
+                        true),
                     McpText.NO_NOTES)))
         .isEqualTo(
             lines(
@@ -1454,7 +1569,8 @@ class McpTextTest {
         failures,
         failed == 0 ? 0 : 1,
         List.of(),
-        launched ? List.of("classes from the last build") : List.of());
+        launched ? List.of("classes from the last build") : List.of(),
+        launched);
   }
 
   private static LatheDiagnostic diagnostic(
