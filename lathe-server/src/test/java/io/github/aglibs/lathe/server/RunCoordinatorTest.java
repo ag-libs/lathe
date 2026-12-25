@@ -295,6 +295,28 @@ class RunCoordinatorTest extends ServiceTestBase {
         .testFinished(argThat(finished -> finished.token().equals("debug-1")));
   }
 
+  // A module's tests are looked up off the loop before anything launches: a cancel meanwhile keeps
+  // its JVM from starting, and frees the token.
+  @Test
+  void runModule_cancelledWhileItsTestsAreLookedUp_startsNothing() throws Exception {
+    writeMainLaunch(List.of("sleep"), List.of());
+    host.initialize(tmp);
+
+    for (int run = 0; run < 2; run++) {
+      final RunCoordinator.ModuleRun cancelled =
+          host.onLoopFuture(
+                  session -> {
+                    final var started = session.runs().runModuleFuture("app", "module-1");
+                    session.runs().cancelRun("module-1");
+                    return started;
+                  })
+              .get(TIMEOUT_S, TimeUnit.SECONDS);
+
+      assertThat(cancelled.outcome().blockedReasons())
+          .containsExactly("cancelled before it started");
+    }
+  }
+
   // A debuggee whose agent listens gets a DAP host; one whose JVM exits first (a bad JVM option)
   // fails at once rather than after the JDWP wait.
   @Test

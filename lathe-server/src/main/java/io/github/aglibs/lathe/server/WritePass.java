@@ -118,6 +118,11 @@ final class WritePass {
   // first error. Not retried alone until edited; they join their tree's next write, and a write
   // upstream lets them try again.
   private final Map<Path, FailedWrite> failedCompiles = new HashMap<>();
+  // The callers the last writeCallers asked for, and which of them failed since: they did not
+  // change
+  // themselves, so the pass after theirs takes their failure for one a build has settled.
+  private Set<Path> callersWritten = Set.of();
+  private final Map<Path, FailedWrite> callerFailures = new HashMap<>();
   // The write pass: one at a time. A request while one runs is answered by the next pass, started
   // when this one ends; eager if any request for it was. A reload bumps the generation, so a pass
   // started before it stops writing.
@@ -191,6 +196,30 @@ final class WritePass {
   void forgetPendingStale() {
     eventLoop.checkOnLoop();
     pendingStale = Map.of();
+  }
+
+  // Compiles unchanged sources again, for a run that waits: another server's lock is tried as often
+  // as for a query.
+  CompletableFuture<Void> writeCallers(final Set<Path> callers) {
+    eventLoop.checkOnLoop();
+    callersWritten = Set.copyOf(callers);
+    callerFailures.clear();
+    report(callers);
+    return requestPass(true).thenAccept(stale -> {});
+  }
+
+  Map<Path, FailedWrite> callerFailures() {
+    eventLoop.checkOnLoop();
+    return Map.copyOf(callerFailures);
+  }
+
+  // Once the run has named them: the next one compiles these callers anew, so a failure whose cause
+  // is gone does not refuse it.
+  void dropCallerFailures() {
+    eventLoop.checkOnLoop();
+    failedCompiles.keySet().removeAll(callerFailures.keySet());
+    callerFailures.clear();
+    callersWritten = Set.of();
   }
 
   // Bumped by a reload, which ends the pass under way early.
@@ -947,7 +976,18 @@ final class WritePass {
             (written, error) -> {
               reports.forEach(reported::remove);
               if (written != null) {
-                hooks.keepDiagnostics().accept(transientSources, written);
+                // Kept until the file changes, which a caller that failed for another's change may
+                // never do: the run it failed for names it.
+                hooks
+                    .keepDiagnostics()
+                    .accept(
+                        transientSources.stream()
+                            .filter(
+                                source ->
+                                    !written.failedUris().contains(source.uri())
+                                        || !callersWritten.contains(LatheUri.toPath(source.uri())))
+                            .toList(),
+                        written);
               }
 
               return afterChangedBatch(config, Map.copyOf(stamps), written, error, failedFirst);
@@ -968,8 +1008,7 @@ final class WritePass {
           () -> "[react] batch compile failed in %s".formatted(state.layout().moduleRel(config)));
       stamps.forEach(
           (source, stamp) ->
-              failedCompiles.put(
-                  source, new FailedWrite(stamp.mtime(), "the compiler failed", List.of())));
+              failed(source, new FailedWrite(stamp.mtime(), "the compiler failed", List.of())));
       return CompletableFuture.completedFuture(null);
     }
 
@@ -982,9 +1021,7 @@ final class WritePass {
       byFailure
           .get(true)
           .forEach(
-              source ->
-                  failedCompiles.put(
-                      source, failedWrite(stamps.get(source).mtime(), written, source)));
+              source -> failed(source, failedWrite(stamps.get(source).mtime(), written, source)));
       LOG.fine(
           () ->
               "[react] %d of %d file(s) failed in %s, writing the rest"
@@ -1009,7 +1046,7 @@ final class WritePass {
           } catch (final RuntimeException e) {
             // Left unstamped, the file would be rewritten by every next pass.
             LOG.log(Level.SEVERE, e, () -> "[react] freshening %s failed".formatted(source));
-            failedCompiles.put(
+            failed(
                 source,
                 new FailedWrite(stamp.mtime(), "internal error, see the server log", List.of()));
           }
@@ -1057,6 +1094,13 @@ final class WritePass {
     requestPass(false);
   }
 
+  private void failed(final Path source, final FailedWrite failure) {
+    failedCompiles.put(source, failure);
+    if (callersWritten.contains(source)) {
+      callerFailures.put(source, failure);
+    }
+  }
+
   // Only prune + stamp a source the compile actually emitted a class for. A source that failed to
   // compile keeps its old mirror class and stays unstamped, so a later batch retries it once its
   // dependencies land -- otherwise the stamp would mark it fresh while its mirror class is stale.
@@ -1067,10 +1111,11 @@ final class WritePass {
       final SourceStamp stamp) {
     final Set<String> writtenBinaryNames = written.writtenBinaryNames();
     if (!ClassOutputs.wroteClassOf(config, source, writtenBinaryNames)) {
-      failedCompiles.put(source, failedWrite(stamp.mtime(), written, source));
+      failed(source, failedWrite(stamp.mtime(), written, source));
       return;
     }
 
+    callerFailures.remove(source);
     ClassOutputs.deleteClassOutputs(config, source, writtenBinaryNames);
     recordCompileStamp(config, source, stamp);
   }

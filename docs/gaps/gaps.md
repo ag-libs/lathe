@@ -1391,6 +1391,25 @@ None yet — to be defined when the fix is scheduled.
 
 ---
 
+## TE-36 — Surefire's `<environmentVariables>` are not carried into the replay launch
+
+**Status: open**
+
+**Kind: bug**
+
+**Value: medium — Size: M**
+
+The capture records the test JVM's arguments, class path and working directory, not the variables the build sets for it.
+Four tests of Dropwizard's `dropwizard-configuration` read `TEST` and `TEST_SUFFIX` from its Surefire configuration: they pass in Maven and fail in Lathe.
+Until then the variables can be given in `lathe-run.json`.
+The fork sees its whole environment, so what the build added has to come from the effective Surefire model, as for [TE-3](#te-3--systempropertyvariables-are-not-carried-into-the-replay-launch), or, on Gradle, the test task's `environment`.
+
+### Regression targets
+
+None yet — to be defined when the fix is scheduled.
+
+---
+
 ## TE-11 — A test run whose Surefire tests a copy of the classes replays the last build's classes
 
 **Status: deferred** (2026-11-04: the silent part fixed; 2026-12-14: this repo's copy removed, so base classes replay from `.lathe/`; the multi-release classes still come from the last build)

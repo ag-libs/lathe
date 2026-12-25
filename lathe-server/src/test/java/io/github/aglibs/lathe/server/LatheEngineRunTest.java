@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.aglibs.lathe.analysis.RunTarget;
 import io.github.aglibs.lathe.analysis.RunnableKind;
+import io.github.aglibs.lathe.analysis.testing.TestJavac;
 import io.github.aglibs.lathe.core.FileUtil;
 import io.github.aglibs.lathe.server.LatheEngine.TestScope;
 import io.github.aglibs.lathe.server.engine.LatheFailureTrace;
@@ -272,6 +273,131 @@ class LatheEngineRunTest extends LatheEngineTestBase {
     runUse(callers);
 
     assertThat(use()).isEqualTo("new near, new far, new sub, 20, 21");
+  }
+
+  // Next's field stops being a constant, so its callers must read it from then on.
+  @Test
+  void runTest_constantBecomesARunTimeValue_itsCallersReadIt() throws Exception {
+    final CallersFixture callers = callersFixture();
+    engine = new LatheEngine(tmp);
+    TestCompiler.writeAt(
+        callers.api(),
+        API_AS_BUILT.replace("LIMIT = 10", "LIMIT = Integer.getInteger(\"none\", 20)"),
+        10_000L);
+
+    runUse(callers);
+
+    assertThat(use()).endsWith(", 20, 21");
+  }
+
+  // Use fails its rebuild when Next already holds the new constant: each run is refused while the
+  // cause lasts, no longer, and then still finds that Next's callers have the old constant.
+  @Test
+  void runTest_callerFailsHalfway_refusedThenItsConstantFollowed() throws Exception {
+    final CallersFixture callers = callersFixture();
+    final Path ban = Files.createFile(tmp.resolve("ban"));
+    TestCompiler.writeModuleParams(
+        tmp,
+        "user",
+        List.of(tmp.resolve("user/src/main/java")),
+        null,
+        List.of(tmp.resolve("api/target/classes")),
+        List.of(banProcessor()),
+        List.of("-processor", "proc.BanProcessor", "-Aban=%s".formatted(ban)));
+    engine = new LatheEngine(tmp);
+    TestCompiler.writeAt(callers.api(), API_WIDENED, 10_000L);
+
+    for (int run = 0; run < 3; run++) {
+      assertThat(whyNotRun(callers)).endsWith("Use.java:3: banned");
+    }
+
+    Files.delete(ban);
+
+    assertThat(whyNotRun(callers)).startsWith("no lathe-test-runner jar recorded");
+    assertThat(use()).isEqualTo("new near, new far, new sub, 20, 21");
+  }
+
+  // A failure known before the run refuses it; one its own rebuild finds blocks the launch.
+  private String whyNotRun(final CallersFixture callers) {
+    try {
+      return String.join(
+          "; ", engine.runTest(callers.use(), TestScope.CLASS, null).value().blockedReasons());
+    } catch (final IllegalStateException e) {
+      return e.getMessage();
+    }
+  }
+
+  // Refuses Use while the file named by -Aban exists. Analysis runs no processors: only a write
+  // fails.
+  private Path banProcessor() throws IOException {
+    final Path source =
+        TestCompiler.writeAt(
+            tmp.resolve("processor-src/proc/BanProcessor.java"),
+            """
+            package proc;
+            import java.nio.file.*;
+            import java.util.Set;
+            import javax.annotation.processing.*;
+            import javax.lang.model.SourceVersion;
+            import javax.lang.model.element.TypeElement;
+            import javax.tools.Diagnostic;
+            @SupportedAnnotationTypes("*")
+            @SupportedOptions("ban")
+            public class BanProcessor extends AbstractProcessor {
+              @Override public SourceVersion getSupportedSourceVersion() {
+                return SourceVersion.latestSupported();
+              }
+              @Override public boolean process(Set<? extends TypeElement> types, RoundEnvironment round) {
+                boolean banned = Files.exists(Path.of(processingEnv.getOptions().get("ban")));
+                round.getRootElements().stream()
+                    .filter(root -> banned && root.getSimpleName().contentEquals("Use"))
+                    .forEach(root -> processingEnv.getMessager()
+                        .printMessage(Diagnostic.Kind.ERROR, "banned", root));
+                return false;
+              }
+            }
+            """,
+            1_000L);
+    final Path processors = tmp.resolve("processors");
+    TestJavac.compileToDir(processors, source);
+    return processors;
+  }
+
+  // A module only the tests of a dependency use is no part of the run; one a dependency's own code
+  // uses is, though the module's class path does not name it (Gradle's implementation).
+  @Test
+  void runTest_brokenModule_refusesOnlyWhereItsCodeRuns() throws Exception {
+    final Path broken =
+        TestCompiler.writeMirroredModule(
+                tmp,
+                "utils",
+                Map.of("u/Util.java", "package u; public class Util {}"),
+                List.of(),
+                1_000L)
+            .get(0);
+    TestCompiler.writeMirroredModule(
+        tmp, "core", Map.of("c/Core.java", "package c; public class Core {}"), List.of(), 1_000L);
+    final Path coreTests = Files.createDirectories(tmp.resolve("core/src/test/java"));
+    final Path utils = tmp.resolve("utils/target/classes");
+    TestCompiler.writeTestPathParams(tmp, "core", coreTests, List.of(utils), List.of());
+    final var app = new LinkedHashMap<String, String>();
+    app.put("a/App.java", "package a; class App { @org.junit.jupiter.api.Test void test() {} }");
+    app.put(
+        "org/junit/jupiter/api/Test.java",
+        "package org.junit.jupiter.api; public @interface Test {}");
+    final Path appTest =
+        TestCompiler.writeMirroredModule(tmp, "app", app, List.of("core"), 1_000L).get(0);
+    engine = new LatheEngine(tmp);
+    TestCompiler.writeAt(broken, "package u; public class Util { int x = ; }", 10_000L);
+
+    assertThat(engine.runTest(appTest, TestScope.CLASS, null).value().launched()).isFalse();
+
+    engine.close();
+    TestCompiler.writeModuleParams(
+        tmp, "core", tmp.resolve("core/src/main/java"), null, List.of(utils));
+    engine = new LatheEngine(tmp);
+    assertThatThrownBy(() -> engine.runTest(appTest, TestScope.CLASS, null))
+        .hasMessageContaining("does not compile");
   }
 
   private static final String API_AS_BUILT =

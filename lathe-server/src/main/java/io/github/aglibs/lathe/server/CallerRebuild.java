@@ -4,6 +4,7 @@ import io.github.aglibs.lathe.core.CompiledStamps;
 import io.github.aglibs.lathe.core.FileUtil;
 import io.github.aglibs.lathe.core.IOUtil;
 import io.github.aglibs.lathe.core.Json;
+import io.github.aglibs.lathe.core.LatheLayout;
 import io.github.aglibs.lathe.core.schema.ContentFingerprint;
 import io.github.aglibs.lathe.core.typeindex.ClassFileTypeScanner;
 import io.github.aglibs.lathe.server.module.ModuleSourceConfig;
@@ -58,6 +59,10 @@ final class CallerRebuild {
     this.verifier = verifier;
   }
 
+  // The classes that callers with a constant had before a rebuild that is not recorded yet: when it
+  // fails halfway, the next one still sees that the constant changed.
+  private final Map<Path, ContentFingerprint> unfollowed = new HashMap<>();
+
   // For a run of the module: the callers in it and the modules it depends on. Completes with the
   // first error of a caller that no longer compiles.
   CompletableFuture<Optional<String>> beforeRun(final Path moduleDir) {
@@ -75,7 +80,7 @@ final class CallerRebuild {
       return CompletableFuture.completedFuture(Optional.empty());
     }
 
-    final Set<Path> reach = verifier.moduleReach(moduleDir);
+    final Set<ModuleSourceConfig> reach = verifier.runTrees(moduleDir);
     final var trees = Trees.read(state, reach);
     final Map<ModuleSourceConfig, Set<Path>> changedFor = changedFor(trees);
     if (changedFor.isEmpty()) {
@@ -93,27 +98,46 @@ final class CallerRebuild {
                         .flatMap(source -> callers.get(source).stream())
                         .filter(caller -> isIn(tree.getKey(), caller)))
             .collect(Collectors.toUnmodifiableSet());
-    final var constants = new HashMap<Path, ContentFingerprint>();
+    final var done = new Rebuilt(reach, new HashMap<>(), new HashSet<>());
     final CompletableFuture<Optional<String>> rebuilt =
-        write(outdated, reach, constants)
+        write(outdated, done)
             .thenApply(
                 complete -> {
-                  final Optional<String> failing = verifier.failingInModule(moduleDir);
-                  if (complete && failing.isEmpty()) {
-                    record(trees, changedFor, constants);
+                  final Optional<String> failing =
+                      verifier.failingCaller().or(() -> verifier.failingInModule(moduleDir));
+                  if (complete && failing.isEmpty() && !writePass.reactorBuildInProgress()) {
+                    record(trees, changedFor, done.constants());
+                    unfollowed.keySet().removeAll(done.callers());
                   }
+
+                  writePass.dropCallerFailures();
 
                   return failing;
                 });
+    giveUpOnOtherServer(rebuilt, false);
+    return rebuilt;
+  }
+
+  // Each round of callers takes the write lock anew, so another server may hold it at any of them:
+  // the run goes ahead once this one waited for it at two checks in a row.
+  private void giveUpOnOtherServer(
+      final CompletableFuture<Optional<String>> rebuilt, final boolean waited) {
     CompletableFuture.delayedExecutor(
-            WritePass.OTHER_SERVER_GRACE_MS, TimeUnit.MILLISECONDS, eventLoop::execute)
+            WritePass.OTHER_SERVER_GRACE_MS / 2, TimeUnit.MILLISECONDS, eventLoop::execute)
         .execute(
             () -> {
-              if (writePass.waitingForWriteLock()) {
-                rebuilt.complete(Optional.empty());
+              if (rebuilt.isDone()) {
+                return;
               }
+
+              final boolean waiting = writePass.waitingForWriteLock();
+              if (waited && waiting) {
+                rebuilt.complete(Optional.empty());
+                return;
+              }
+
+              giveUpOnOtherServer(rebuilt, waiting);
             });
-    return rebuilt;
   }
 
   // The trees with classes compiled against another version of a source they can see than it has
@@ -147,13 +171,9 @@ final class CallerRebuild {
   }
 
   // A caller's own constant may be made of the one that changed: its callers hold the old value
-  // too, so they follow, until no constant changes. constants gathers those sources, with their
-  // classes. Completes with whether every caller was written: a reload ends a pass early, and an
-  // open rename holds its files back.
-  private CompletableFuture<Boolean> write(
-      final Set<Path> callers,
-      final Set<Path> reach,
-      final Map<Path, ContentFingerprint> constants) {
+  // too, so they follow, until no constant changes. Completes with whether every caller was
+  // written: one may fail, a reload ends a pass early, and an open rename holds its files back.
+  private CompletableFuture<Boolean> write(final Set<Path> callers, final Rebuilt done) {
     // Only a source with classes has old ones: one the build cannot compile either has none.
     final Set<Path> compiled =
         callers.stream()
@@ -164,50 +184,77 @@ final class CallerRebuild {
     }
 
     LOG.fine(() -> "[callers] compiling %d unchanged caller(s) again".formatted(compiled.size()));
-    final Map<Path, ContentFingerprint> before = constantClasses(compiled);
+    constantClasses(compiled).forEach(unfollowed::putIfAbsent);
+    done.callers().addAll(compiled);
     final long generation = writePass.generation();
     return eventLoop
-        .rejoin(writePass.writeReported(compiled))
+        .rejoin(writePass.writeCallers(compiled))
         // A write that brought classes tries earlier failures again, in a pass of its own.
         .thenCompose(written -> eventLoop.rejoin(writePass.lastRequested()))
         .thenCompose(
             settled -> {
-              if (writePass.generation() != generation || writePass.awaitsWrite(compiled)) {
+              if (writePass.generation() != generation
+                  || writePass.awaitsWrite(compiled)
+                  || !writePass.callerFailures().isEmpty()) {
                 return CompletableFuture.completedFuture(false);
               }
 
+              // Any class of theirs: a constant may have become a field set at run time.
               final Map<Path, ContentFingerprint> changed =
-                  constantClasses(before.keySet()).entrySet().stream()
-                      .filter(source -> !source.getValue().equals(before.get(source.getKey())))
+                  fingerprints(
+                          compiled.stream()
+                              .filter(unfollowed::containsKey)
+                              .collect(Collectors.toUnmodifiableSet()))
+                      .entrySet()
+                      .stream()
+                      .filter(source -> !source.getValue().equals(unfollowed.get(source.getKey())))
+                      .filter(
+                          source ->
+                              !source.getValue().equals(done.constants().get(source.getKey())))
                       .collect(
                           Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
-              constants.putAll(changed);
+              done.constants().putAll(changed);
               return write(
-                  callers(changed.keySet(), reach).values().stream()
+                  callers(changed.keySet(), done.reach()).values().stream()
                       .flatMap(Set::stream)
                       .collect(Collectors.toUnmodifiableSet()),
-                  reach,
-                  constants);
+                  done);
             });
   }
 
+  // What one rebuild has done so far: the callers it compiled, and the constants of theirs that
+  // changed, with their classes.
+  private record Rebuilt(
+      Set<ModuleSourceConfig> reach, Map<Path, ContentFingerprint> constants, Set<Path> callers) {}
+
   // Each source that declares a constant, with one fingerprint of its classes.
   private Map<Path, ContentFingerprint> constantClasses(final Set<Path> sources) {
-    final var bySource = new HashMap<Path, ContentFingerprint>();
-    for (final Path source : sources) {
-      final List<Path> classes = classFiles(source);
-      if (classes.stream()
-          .anyMatch(file -> ClassFileTypeScanner.constantStrings(file).contains(CONSTANT_VALUE))) {
-        final String fingerprints =
-            classes.stream()
-                .sorted()
-                .map(file -> IOUtil.unchecked(() -> FileUtil.fingerprint(file)).toString())
-                .collect(Collectors.joining());
-        bySource.put(source, ContentFingerprint.of(fingerprints.getBytes(StandardCharsets.UTF_8)));
-      }
-    }
+    return fingerprints(
+        sources.stream()
+            .filter(
+                source ->
+                    classFiles(source).stream()
+                        .anyMatch(
+                            file ->
+                                ClassFileTypeScanner.constantStrings(file)
+                                    .contains(CONSTANT_VALUE)))
+            .collect(Collectors.toUnmodifiableSet()));
+  }
 
-    return Map.copyOf(bySource);
+  private Map<Path, ContentFingerprint> fingerprints(final Set<Path> sources) {
+    return sources.stream()
+        .collect(
+            Collectors.toUnmodifiableMap(
+                source -> source,
+                source ->
+                    ContentFingerprint.of(
+                        classFiles(source).stream()
+                            .sorted()
+                            .map(
+                                file ->
+                                    IOUtil.unchecked(() -> FileUtil.fingerprint(file)).toString())
+                            .collect(Collectors.joining())
+                            .getBytes(StandardCharsets.UTF_8))));
   }
 
   private List<Path> classFiles(final Path source) {
@@ -225,14 +272,17 @@ final class CallerRebuild {
 
   // Each source's Java callers in the modules of the run: also those that name only a subtype they
   // reach its members through, and the subtypes.
-  private Map<Path, Set<Path>> callers(final Set<Path> sources, final Set<Path> reach) {
+  private Map<Path, Set<Path>> callers(
+      final Set<Path> sources, final Set<ModuleSourceConfig> reach) {
     final Map<Path, Set<Path>> withSubtypes =
         sources.stream()
             .collect(Collectors.toUnmodifiableMap(source -> source, this::withSubtypes));
+    final Set<Path> modules =
+        reach.stream().map(ModuleSourceConfig::moduleDir).collect(Collectors.toUnmodifiableSet());
     final Map<Path, List<Path>> referrers =
         verifier.referrersOf(
             withSubtypes.values().stream().flatMap(Set::stream).distinct().toList(),
-            reach::contains);
+            modules::contains);
     return withSubtypes.entrySet().stream()
         .collect(
             Collectors.toUnmodifiableMap(
@@ -247,12 +297,12 @@ final class CallerRebuild {
                         .collect(Collectors.toUnmodifiableSet())));
   }
 
-  private boolean isSourceIn(final Set<Path> reach, final Path file) {
+  private boolean isSourceIn(final Set<ModuleSourceConfig> reach, final Path file) {
     return FileUtil.isJavaFile(file)
         && state
             .registry()
             .moduleSourceFor(file)
-            .filter(config -> reach.contains(config.moduleDir()) && !config.isGenerated(file))
+            .filter(config -> reach.contains(config) && !config.isGenerated(file))
             .isPresent();
   }
 
@@ -324,7 +374,7 @@ final class CallerRebuild {
 
   // What the server compiled a tree's unchanged callers against, by workspace-relative source: one
   // it does not name is as built. And the tree's own sources whose constants changed under them.
-  // A file of the server's own: a build leaves it, and at worst callers are compiled once more.
+  // A build that compiles the tree deletes it: its classes are then as built.
   private record CallerRecord(
       Map<String, Version> compiledAgainst, Map<String, ContentFingerprint> constants) {
     CallerRecord {
@@ -360,7 +410,7 @@ final class CallerRebuild {
     }
 
     private static Path file(final ModuleSourceConfig tree) {
-      return tree.moduleDir().resolve("lsp-callers-%s.json".formatted(tree.sourceTree()));
+      return tree.moduleDir().resolve(LatheLayout.callersFileName(tree.sourceTree()));
     }
   }
 
@@ -372,12 +422,12 @@ final class CallerRebuild {
       Map<Path, Version> versions,
       Map<Path, Version> asBuilt) {
 
-    static Trees read(final WorkspaceState state, final Set<Path> reach) {
+    static Trees read(final WorkspaceState state, final Set<ModuleSourceConfig> reach) {
       final var trees =
           new Trees(
               state.root(), new HashMap<>(), new HashMap<>(), new HashMap<>(), new HashMap<>());
       state.registry().allConfigs().stream()
-          .filter(config -> reach.contains(config.moduleDir()) && !config.externalOutput())
+          .filter(config -> reach.contains(config) && !config.externalOutput())
           .forEach(trees::add);
       return trees;
     }

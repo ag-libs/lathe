@@ -726,7 +726,7 @@ final class McpText {
     final String header =
         "%s — %d passed, %d failed, %d skipped%nRan: %s"
             .formatted(
-                run.failed() == 0 ? "PASS" : "FAIL",
+                run.failed() > 0 ? "FAIL" : run.ended() ? "PASS" : endedEarly(run),
                 run.passed(),
                 run.failed(),
                 run.skipped(),
@@ -734,8 +734,13 @@ final class McpText {
     return result(
         header
             + run.failures().stream().map(McpText::testFailureLines).collect(Collectors.joining())
+            + (run.failed() == 0 && !run.ended() ? outputLines(run.output()) : "")
             + runNotes(run),
         notes);
+  }
+
+  private static String endedEarly(final LatheTestRun run) {
+    return "STOPPED EARLY (exit %d)".formatted(run.exitCode());
   }
 
   // The verdict over every module first, then a line for each, then the failures. PASS only when

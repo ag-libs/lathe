@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -16,6 +17,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.engine.TestSource;
 import org.junit.platform.engine.support.descriptor.ClassSource;
@@ -66,6 +69,7 @@ final class ResultsListener implements TestExecutionListener {
   private final PrintStream err;
   private final Map<String, Long> startNanos = new ConcurrentHashMap<>();
   private Writer out;
+  private TestPlan plan;
 
   ResultsListener(final Path sink, final PrintStream stdout, final PrintStream err) {
     this.sink = sink;
@@ -75,6 +79,7 @@ final class ResultsListener implements TestExecutionListener {
 
   @Override
   public void testPlanExecutionStarted(final TestPlan testPlan) {
+    plan = testPlan;
     try {
       out =
           Files.newBufferedWriter(
@@ -119,45 +124,74 @@ final class ResultsListener implements TestExecutionListener {
     final Long start = startNanos.remove(id.getUniqueId());
     final long durationMs = start == null ? -1 : (System.nanoTime() - start) / 1_000_000;
     final boolean failedItself = result.getStatus() != TestExecutionResult.Status.SUCCESSFUL;
-    final TestSource source = id.getSource().orElse(null);
-    if (source instanceof final MethodSource method && (!id.isContainer() || failedItself)) {
-      write(
-          record(
-              method.getClassName(),
-              method.getMethodName(),
-              parameterTypes(method),
-              id,
-              result,
-              durationMs));
+    if (id.isContainer() && !failedItself) {
       return;
     }
 
-    if (source instanceof final ClassSource type && id.isContainer() && failedItself) {
-      write(record(type.getClassName(), "", "", id, result, durationMs));
-    }
+    final Named named = named(id);
+    write(
+        record(
+            named.className(), named.methodName(), named.parameterTypes(), id, result, durationMs));
   }
 
+  // JUnit reports a class or template skipped as a whole once, by itself: each test method in it is
+  // one that did not run.
   @Override
   public void executionSkipped(final TestIdentifier id, final String reason) {
-    if (id.isContainer() || !(id.getSource().orElse(null) instanceof final MethodSource method)) {
-      return;
+    Stream.concat(Stream.of(id), plan.getDescendants(id).stream())
+        .filter(at -> at.isTest() || at.getSource().orElse(null) instanceof MethodSource)
+        .forEach(at -> write(skipped(named(at), at)));
+  }
+
+  private static TestRecord skipped(final Named named, final TestIdentifier id) {
+    return new TestRecord(
+        named.className(),
+        named.methodName(),
+        named.parameterTypes(),
+        STATUS_SKIPPED,
+        "",
+        -1,
+        -1,
+        id.getDisplayName(),
+        null,
+        null,
+        List.of(),
+        List.of());
+  }
+
+  // By its method, or the one that made it (a dynamic test may name a file); a class that failed
+  // itself by the class alone; any other test (an ArchUnit rule is a field) by its class and
+  // display name. Left out, a failure would read as a pass.
+  private Named named(final TestIdentifier id) {
+    final List<TestIdentifier> path =
+        Stream.iterate(Optional.of(id), Optional::isPresent, at -> plan.getParent(at.orElseThrow()))
+            .map(Optional::orElseThrow)
+            .toList();
+    final Optional<MethodSource> method = firstSource(path, MethodSource.class);
+    if (method.isPresent()) {
+      return new Named(
+          method.get().getClassName(), method.get().getMethodName(), parameterTypes(method.get()));
     }
 
-    write(
-        new TestRecord(
-            method.getClassName(),
-            method.getMethodName(),
-            parameterTypes(method),
-            STATUS_SKIPPED,
-            "",
-            -1,
-            -1,
-            id.getDisplayName(),
-            null,
-            null,
-            List.of(),
-            List.of()));
+    final boolean isClass = id.isContainer() && id.getSource().orElse(null) instanceof ClassSource;
+    return new Named(
+        firstSource(path, ClassSource.class)
+            .map(ClassSource::getClassName)
+            .orElseGet(() -> path.get(path.size() - 1).getDisplayName()),
+        isClass ? "" : id.getDisplayName(),
+        "");
   }
+
+  private static <T extends TestSource> Optional<T> firstSource(
+      final List<TestIdentifier> path, final Class<T> kind) {
+    return path.stream()
+        .flatMap(at -> at.getSource().stream())
+        .filter(kind::isInstance)
+        .map(kind::cast)
+        .findFirst();
+  }
+
+  private record Named(String className, String methodName, String parameterTypes) {}
 
   // On both streams a test's own output goes to: the server reads each in the order it was written
   // but never one against the other, so each stream's own markers tell which test printed a line.
@@ -288,11 +322,13 @@ final class ResultsListener implements TestExecutionListener {
       }
     }
 
-    final Throwable[] suppressed = throwable.getSuppressed();
-    for (int i = 0; i < Math.min(suppressed.length, MAX_CAUSES); i++) {
+    final List<Throwable> suppressed = present(throwable::getSuppressed);
+    for (int i = 0; i < Math.min(suppressed.size(), MAX_CAUSES); i++) {
       causes.add(
           behind(
-              "suppressed %d of %d".formatted(i + 1, suppressed.length), suppressed[i], throwable));
+              "suppressed %d of %d".formatted(i + 1, suppressed.size()),
+              suppressed.get(i),
+              throwable));
     }
 
     return List.copyOf(causes);
@@ -350,13 +386,23 @@ final class ResultsListener implements TestExecutionListener {
     return count;
   }
 
+  // A mocked exception answers null for its stack trace.
+  private static <T> List<T> present(final Supplier<T[]> values) {
+    try {
+      final T[] found = values.get();
+      return found == null ? List.of() : Arrays.stream(found).filter(Objects::nonNull).toList();
+    } catch (final RuntimeException | StackOverflowError | LinkageError e) {
+      return List.of();
+    }
+  }
+
   /** The failure's frames down to where the test framework called into the test's own code. */
   static List<TestRecord.Frame> stackTrace(final Throwable throwable) {
     if (throwable == null) {
       return List.of();
     }
 
-    final List<StackTraceElement> elements = List.of(throwable.getStackTrace());
+    final List<StackTraceElement> elements = present(throwable::getStackTrace);
     int end = 0;
     while (end < elements.size() && !startsWithAny(elements.get(end), FRAMEWORK)) {
       end++;
@@ -399,7 +445,7 @@ final class ResultsListener implements TestExecutionListener {
       return -1;
     }
 
-    for (final StackTraceElement element : throwable.getStackTrace()) {
+    for (final StackTraceElement element : present(throwable::getStackTrace)) {
       if (className.equals(element.getClassName()) && element.getLineNumber() > 0) {
         return element.getLineNumber();
       }

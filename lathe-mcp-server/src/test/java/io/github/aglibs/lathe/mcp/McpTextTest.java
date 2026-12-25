@@ -1235,6 +1235,8 @@ class McpTextTest {
         new LatheModuleTests("", true, moduleRun(true, 0, 0, 0, 0), List.of("its Kotlin tests"));
     final var crashed = new LatheModuleTests("web", true, moduleRun(true, 2, 0, 0, 134), List.of());
     final var failing = new LatheModuleTests("db", true, moduleRun(true, 1, 1, 0, 1), List.of());
+    final var unexplained =
+        new LatheModuleTests("arch", true, moduleRun(true, 2, 0, 0, 1), List.of());
     final var diedFailing =
         new LatheModuleTests("cli", true, moduleRun(true, 20, 1, 0, 137), List.of());
 
@@ -1271,6 +1273,10 @@ class McpTextTest {
                 "  cli  STOPPED EARLY (exit 137): 20 passed, 1 failed, 0 skipped"));
     assertThat(text(McpText.moduleTestsResult(List.of(none), McpText.NO_NOTES)))
         .startsWith("NO TESTS — ");
+    assertThat(text(McpText.moduleTestsResult(List.of(unexplained), McpText.NO_NOTES)))
+        .startsWith("INCOMPLETE — ");
+    assertThat(text(McpText.testRunResult(unexplained.run(), McpText.NO_NOTES)))
+        .startsWith("STOPPED EARLY (exit 1) — 2 passed");
   }
 
   // Many failures: the first with their output, more by name, the rest counted.

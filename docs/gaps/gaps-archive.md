@@ -20891,7 +20891,7 @@ One of nine Helidon benchmark runs met the first, and synced to get past it.
 ### Resolution
 
 Before a run launches, the unchanged callers of changed sources, in the run's module and those it depends on, are compiled again: also those that reach a member through a subtype, and those of a caller whose own constant changed with it.
-A file per source tree, the server's own, names the content its callers were compiled against, so a second run compiles nothing, and a change put back takes its callers with it, after a restart too.
+A file per source tree names the content its callers were compiled against, until a build compiles the tree, so a second run compiles nothing, and a change put back takes its callers with it, after a restart too.
 On Helidon this adds 1 to 2.5 s to the first run after an edit of a class with callers in three modules, whatever the edit.
 
 Not covered: a sync of only some modules after an edit leaves the callers in the others as they are, as nothing records what those were built against.
@@ -20901,6 +20901,11 @@ Not covered: a sync of only some modules after an edit leaves the callers in the
 - `LatheEngineRunTest.runTest_signatureAndConstantChanged_unchangedCallersRunAgainstThem`
 - `LatheEngineRunTest.runTest_changePutBackAfterARestart_callersFollow`
 - `LatheEngineRunTest.runTest_moduleOfTheConstantRunFirst_laterModuleStillFollows`
+- `LatheEngineRunTest.runTest_constantBecomesARunTimeValue_itsCallersReadIt`
+- `LatheEngineRunTest.runTest_brokenModule_refusesOnlyWhereItsCodeRuns`
+- `WritePassTest.writeCallers_unchangedCallerFails_keptUntilItCompiles`
+- `LatheEngineRunTest.runTest_callerFailsHalfway_refusedThenItsConstantFollowed`
+- `CompileCaptureTest.mirror_afterTheServersOwnCompiles_dropsItsCallersRecord`
 
 ---
 

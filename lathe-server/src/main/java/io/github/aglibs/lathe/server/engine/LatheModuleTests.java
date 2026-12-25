@@ -29,8 +29,7 @@ public record LatheModuleTests(
    * same launch finds none in the build either.
    */
   public boolean ranToTheEnd() {
-    return !hasTests
-        || run.launched() && run.finished() && (run.total() > 0 || run.exitCode() == 0);
+    return !hasTests || run.launched() && run.ended();
   }
 
   public boolean passed() {

@@ -13,6 +13,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,11 +22,27 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.platform.engine.EngineDiscoveryRequest;
+import org.junit.platform.engine.EngineExecutionListener;
+import org.junit.platform.engine.ExecutionRequest;
+import org.junit.platform.engine.TestDescriptor;
+import org.junit.platform.engine.TestEngine;
+import org.junit.platform.engine.TestExecutionResult;
+import org.junit.platform.engine.TestSource;
+import org.junit.platform.engine.UniqueId;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
+import org.junit.platform.engine.support.descriptor.AbstractTestDescriptor;
+import org.junit.platform.engine.support.descriptor.ClassSource;
+import org.junit.platform.engine.support.descriptor.EngineDescriptor;
+import org.junit.platform.launcher.core.LauncherConfig;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
 
@@ -118,6 +135,138 @@ final class ResultsListenerTest {
     assertThat(init.get("failureMessage").getAsString()).contains("ExceptionInInitializerError");
     assertThat(template.get("methodName").getAsString()).isEqualTo("broken_param");
     assertThat(template.get("status").getAsString()).isEqualTo("failed");
+  }
+
+  // A test JUnit links to a file, not to a method, goes by the factory that made it, as an editor
+  // knows it: left out, its failure would read as a pass.
+  @Test
+  void execute_dynamicTestsOfAFile_recordedUnderTheirFactory(@TempDir final Path dir)
+      throws IOException {
+    assertThat(run(dir, FileSourceFixture.class))
+        .extracting(
+            record -> record.get("className").getAsString(),
+            record -> record.get("methodName").getAsString(),
+            record -> record.get("displayName").getAsString(),
+            record -> record.get("status").getAsString())
+        .contains(
+            tuple(FileSourceFixture.class.getName(), "rules", "kept", "passed"),
+            tuple(FileSourceFixture.class.getName(), "rules", "violated", "failed"));
+  }
+
+  // As an ArchUnit rule, a field, or a JUnit 4 runner's own test: by its class and display name.
+  @Test
+  void execute_testsOfAnotherEngine_recordedUnderTheirClass(@TempDir final Path dir)
+      throws IOException {
+    final Path sink = dir.resolve("sink");
+    final var request =
+        LauncherDiscoveryRequestBuilder.request()
+            .selectors(DiscoverySelectors.selectClass(MixedFixture.class))
+            .build();
+    final var listener =
+        new ResultsListener(sink, new PrintStream(OutputStream.nullOutputStream()), System.err);
+    LauncherFactory.create(
+            LauncherConfig.builder()
+                .enableTestEngineAutoRegistration(false)
+                .addTestEngines(new RulesEngine())
+                .build())
+        .execute(request, listener);
+
+    assertThat(Files.readAllLines(sink))
+        .filteredOn(line -> !ResultsListener.RUN_FINISHED_RECORD.equals(line))
+        .map(line -> Json.fromJson(line, JsonObject.class))
+        .extracting(
+            record -> record.get("className").getAsString(),
+            record -> record.get("methodName").getAsString(),
+            record -> record.get("status").getAsString())
+        .containsExactly(
+            tuple("pkg.Rules", "kept", "passed"),
+            tuple("pkg.Rules", "violated", "failed"),
+            tuple("pkg.Rules", "ignored", "skipped"));
+  }
+
+  // One class with a rule that holds, one that does not and one that is ignored; none is a method.
+  private static final class RulesEngine implements TestEngine {
+    @Override
+    public String getId() {
+      return "rules";
+    }
+
+    @Override
+    public TestDescriptor discover(final EngineDiscoveryRequest request, final UniqueId id) {
+      final var engine = new EngineDescriptor(id, "Rules engine");
+      final var type =
+          new Rule(
+              id.append("class", "Rules"),
+              "Rules",
+              ClassSource.from("pkg.Rules"),
+              TestDescriptor.Type.CONTAINER);
+      engine.addChild(type);
+      type.addChild(rule(type, "kept", null));
+      type.addChild(rule(type, "violated", ClassSource.from("pkg.Rules")));
+      type.addChild(rule(type, "ignored", null));
+      return engine;
+    }
+
+    private static Rule rule(
+        final TestDescriptor type, final String name, final TestSource source) {
+      return new Rule(
+          type.getUniqueId().append("field", name), name, source, TestDescriptor.Type.TEST);
+    }
+
+    @Override
+    public void execute(final ExecutionRequest request) {
+      final EngineExecutionListener listener = request.getEngineExecutionListener();
+      final TestDescriptor engine = request.getRootTestDescriptor();
+      final TestDescriptor type = engine.getChildren().iterator().next();
+      listener.executionStarted(engine);
+      listener.executionStarted(type);
+      for (final TestDescriptor rule : type.getChildren()) {
+        if (rule.getDisplayName().equals("ignored")) {
+          listener.executionSkipped(rule, "later");
+          continue;
+        }
+
+        listener.executionStarted(rule);
+        listener.executionFinished(
+            rule,
+            rule.getDisplayName().equals("violated")
+                ? TestExecutionResult.failed(new AssertionError("violated"))
+                : TestExecutionResult.successful());
+      }
+
+      listener.executionFinished(type, TestExecutionResult.successful());
+      listener.executionFinished(engine, TestExecutionResult.successful());
+    }
+  }
+
+  private static final class Rule extends AbstractTestDescriptor {
+    private final Type type;
+
+    private Rule(final UniqueId id, final String name, final TestSource source, final Type type) {
+      super(id, name, source);
+      this.type = type;
+    }
+
+    @Override
+    public Type getType() {
+      return type;
+    }
+  }
+
+  // JUnit reports the class alone, or the template: left out, a module would seem to have run them.
+  @Test
+  void execute_classOrTemplateSkippedAsAWhole_recordsEachMethodSkipped(@TempDir final Path dir)
+      throws IOException {
+    assertThat(run(dir, DisabledFixture.class))
+        .extracting(
+            record -> record.get("methodName").getAsString(),
+            record -> record.get("status").getAsString())
+        .containsExactlyInAnyOrder(tuple("one", "skipped"), tuple("nested_one", "skipped"));
+    assertThat(run(dir, DisabledTemplateFixture.class))
+        .extracting(
+            record -> record.get("methodName").getAsString(),
+            record -> record.get("status").getAsString())
+        .containsExactlyInAnyOrder(tuple("runs", "passed"), tuple("template", "skipped"));
   }
 
   // Markers around each test on both streams its own output goes to, so the server can tell which
@@ -250,6 +399,25 @@ final class ResultsListenerTest {
         .containsExactly(broken.getClass().getName());
   }
 
+  // As a mocked exception does.
+  @Test
+  void causes_exceptionWithoutAStackTrace_keptWithoutFrames() {
+    final var mocked =
+        new RuntimeException("mocked") {
+          private static final long serialVersionUID = 1L;
+
+          @Override
+          public StackTraceElement[] getStackTrace() {
+            return null;
+          }
+        };
+
+    assertThat(ResultsListener.causes(new RuntimeException("failed", mocked)))
+        .singleElement()
+        .satisfies(cause -> assertThat(cause.stackTrace()).isEmpty());
+    assertThat(ResultsListener.failureLine(mocked, "pkg.FooTest")).isEqualTo(-1);
+  }
+
   // Only the reflection right above the framework is the framework's.
   @Test
   void stackTrace_reflectionInTheCodeUnderTest_isKept() {
@@ -325,6 +493,38 @@ final class ResultsListenerTest {
   private static List<JsonObject> objects(final JsonArray array) {
     return array.asList().stream().map(JsonElement::getAsJsonObject).toList();
   }
+}
+
+final class FileSourceFixture {
+  @TestFactory
+  Stream<DynamicTest> rules() {
+    final var file = URI.create("file:///rules.txt");
+    return Stream.of(
+        DynamicTest.dynamicTest("kept", file, () -> {}),
+        DynamicTest.dynamicTest("violated", file, () -> fail("broken rule")));
+  }
+}
+
+@Disabled("as without Docker")
+final class DisabledFixture {
+  @Test
+  void one() {}
+
+  @Nested
+  final class Inner {
+    @Test
+    void nested_one() {}
+  }
+}
+
+final class DisabledTemplateFixture {
+  @Test
+  void runs() {}
+
+  @Disabled("later")
+  @ParameterizedTest
+  @ValueSource(strings = {"a", "b"})
+  void template(final String value) {}
 }
 
 final class MixedFixture {

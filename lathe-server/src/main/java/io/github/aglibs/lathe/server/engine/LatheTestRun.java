@@ -80,9 +80,18 @@ public record LatheTestRun(
         (int) results.stream().filter(r -> SKIPPED.equals(r.status())).count(),
         failures,
         outcome.exitCode(),
-        results.isEmpty() ? lastLines(outcome.output(), line -> true) : List.of(),
+        failures.isEmpty() && (results.isEmpty() || outcome.exitCode() != 0)
+            ? lastLines(outcome.output(), line -> true)
+            : List.of(),
         Stream.concat(outcome.notes().stream(), launchNotes(outcome.output())).toList(),
         outcome.finished());
+  }
+
+  /**
+   * Whether the run got to its end and accounts for how it ended: a failing exit names a failure.
+   */
+  public boolean ended() {
+    return finished && (exitCode == 0 || failed > 0);
   }
 
   public LatheTestRun withNote(final String note) {

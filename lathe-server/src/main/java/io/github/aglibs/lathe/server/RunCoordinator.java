@@ -136,6 +136,9 @@ final class RunCoordinator {
   // selects. Its test tree is walked off the loop, as for a discovery.
   CompletableFuture<ModuleRun> runModuleFuture(final String moduleRel, final String token) {
     eventLoop.checkOnLoop();
+    requireFreeToken(token);
+    // From here, not from the launch: a cancel while the tests are looked up is kept too.
+    activeRuns.put(token, RunSlot.PENDING);
     final SourceLayout layout = state.layout();
     final Path root = state.root();
     final Path moduleDir = root.resolve(moduleRel).normalize();
@@ -153,10 +156,22 @@ final class RunCoordinator {
                                 ModuleTestScan.of(
                                     root, moduleRel, layout.testRoots(moduleRel), unread)),
                         testSelections(layout, moduleRel))))
+        .whenComplete(
+            (selected, error) -> {
+              if (error != null) {
+                activeRuns.remove(token);
+              }
+            })
         .thenCompose(
-            selected ->
-                runSelected(moduleRel, selected, token)
-                    .thenApply(outcome -> new ModuleRun(selected.scan(), outcome)));
+            selected -> {
+              final boolean cancelled = !isLive(token);
+              activeRuns.remove(token);
+              return (cancelled
+                      ? CompletableFuture.completedFuture(
+                          LaunchOutcome.blocked(List.of("cancelled before it started")))
+                      : runSelected(moduleRel, selected, token))
+                  .thenApply(outcome -> new ModuleRun(selected.scan(), outcome));
+            });
   }
 
   private CompletableFuture<LaunchOutcome> runSelected(

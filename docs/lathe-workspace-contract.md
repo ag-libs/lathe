@@ -66,7 +66,7 @@ On Maven a tree is current when its compile source roots hold Java, or its outpu
 | `<moduleRel>/test-launch-<tree>.json` | `TestLaunchData` | optional (test run/debug of a Gradle source set's tree) |
 | `<moduleRel>/main-launch.json` | `MainLaunchData` | optional (main run/debug) |
 | `<moduleRel>/test-filter.json` | `TestFilterData` | optional (package/module test runs and discovery) |
-| `<moduleRel>/lsp-callers-<tree>.json` | what the server compiled unchanged callers against | optional (written by the server) |
+| `<moduleRel>/lsp-callers-<tree>.json` | what the server compiled unchanged callers against | optional (written by the server, deleted by a build of the tree) |
 | `<moduleRel>/test-discovery.json` | server-written discovery cache | optional (written by the server) |
 | `jvm.args` | java `@argfile` | optional |
 | `style.json` | `WorkspaceStyleData` | optional |

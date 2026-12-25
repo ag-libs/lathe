@@ -54,6 +54,7 @@ import io.github.aglibs.lathe.server.format.FormatEngine;
 import io.github.aglibs.lathe.server.format.FormatEngines;
 import io.github.aglibs.lathe.server.run.LaunchOutcome;
 import io.github.aglibs.lathe.server.run.LaunchTarget;
+import io.github.aglibs.lathe.server.run.TestResult;
 import io.github.aglibs.validcheck.ValidCheck;
 import java.io.Serial;
 import java.lang.module.ModuleDescriptor;
@@ -1508,7 +1509,7 @@ public final class LatheEngine {
       final List<String> ran,
       final Function<WorkspaceQueries, List<Path>> projectSourceDirs) {
     final List<Path> sourceDirs =
-        outcome.testResults().stream().allMatch(result -> result.stackTrace().isEmpty())
+        outcome.testResults().stream().noneMatch(TestResult::hasFrames)
             ? List.of()
             : sourceDirs(projectSourceDirs);
     final var sources = new HashMap<String, Optional<String>>();

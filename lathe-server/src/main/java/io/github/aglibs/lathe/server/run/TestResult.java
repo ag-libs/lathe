@@ -49,4 +49,9 @@ public record TestResult(
               : TestId.positionId(className, methodName, methodParameterTypes);
     }
   }
+
+  /** Whether the result names code: its own frames, or those of an exception behind it. */
+  public boolean hasFrames() {
+    return !stackTrace.isEmpty() || causes.stream().anyMatch(c -> !c.stackTrace().isEmpty());
+  }
 }
