@@ -333,8 +333,7 @@ final class ChangeVerifier {
   // as reading the mirrored classes takes a second on a large reactor; only the modules scanned
   // accepts have their classes read. A module or package declaration has none: no file names it,
   // and its reach is its module's.
-  private Map<Path, List<Path>> referrersOf(
-      final List<Path> changed, final Predicate<Path> scanned) {
+  Map<Path, List<Path>> referrersOf(final List<Path> changed, final Predicate<Path> scanned) {
     final List<Path> files =
         changed.stream().distinct().filter(file -> !isDeclaration(file)).toList();
     final Map<Path, Set<Path>> byBytecode = bytecodeReferrers(files, scanned);
@@ -379,7 +378,7 @@ final class ChangeVerifier {
         .toList();
   }
 
-  private Set<Path> reach(final Path file) {
+  Set<Path> reach(final Path file) {
     return moduleDirOf(file).map(state.moduleGraph()::downstreamModuleDirs).orElse(Set.of());
   }
 
@@ -725,10 +724,15 @@ final class ChangeVerifier {
         .findFirst();
   }
 
-  // A module and every module it depends on: the code a run of it runs.
-  private Set<Path> moduleReach(final Path moduleDir) {
+  // A module and every module it depends on, directly or not: the code a run of it runs. A Gradle
+  // module does not have all of them on the class path it compiles with.
+  Set<Path> moduleReach(final Path moduleDir) {
     return Stream.concat(
-            Stream.of(moduleDir), state.moduleGraph().upstreamModuleDirs(moduleDir).stream())
+            Stream.of(moduleDir),
+            state.registry().allConfigs().stream()
+                .map(ModuleSourceConfig::moduleDir)
+                .distinct()
+                .filter(dir -> state.moduleGraph().downstreamModuleDirs(dir).contains(moduleDir)))
         .collect(Collectors.toUnmodifiableSet());
   }
 

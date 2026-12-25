@@ -193,6 +193,25 @@ final class WritePass {
     pendingStale = Map.of();
   }
 
+  // Bumped by a reload, which ends the pass under way early.
+  long generation() {
+    eventLoop.checkOnLoop();
+    return passGeneration;
+  }
+
+  // Done once the pass under way, and the one requested after it, end.
+  CompletableFuture<Void> lastRequested() {
+    eventLoop.checkOnLoop();
+    final CompletableFuture<List<Path>> pass = nextPass != null ? nextPass : runningPass;
+    return pass == null ? CompletableFuture.completedFuture(null) : pass.thenAccept(stale -> {});
+  }
+
+  // Whether a pass has yet to write one of the reported sources.
+  boolean awaitsWrite(final Set<Path> sources) {
+    eventLoop.checkOnLoop();
+    return sources.stream().anyMatch(reported::containsKey);
+  }
+
   boolean waitingForWriteLock() {
     eventLoop.checkOnLoop();
     return writeLockRetry != null;

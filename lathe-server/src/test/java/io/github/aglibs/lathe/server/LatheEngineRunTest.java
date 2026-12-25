@@ -14,8 +14,12 @@ import io.github.aglibs.lathe.server.run.LaunchOutcome;
 import io.github.aglibs.lathe.server.run.StackFrame;
 import io.github.aglibs.lathe.server.run.TestResult;
 import io.github.aglibs.lathe.server.run.TranscriptLine;
+import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -220,6 +224,131 @@ class LatheEngineRunTest extends LatheEngineTestBase {
             "Use.java was not run: code it runs does not compile: "
                 + "user/src/main/java/com/example/user/Use.java:3: ")
         .hasMessageContaining("cannot find symbol");
+  }
+
+  // Unchanged callers still compile, but their old classes call the old signature or hold the old
+  // constant: they are compiled again before a run, in the module and in one it depends on, those
+  // that reach the change through a subtype or a constant of their own too.
+  @Test
+  void runTest_signatureAndConstantChanged_unchangedCallersRunAgainstThem() throws Exception {
+    final CallersFixture callers = callersFixture();
+    engine = new LatheEngine(tmp);
+    TestCompiler.writeAt(callers.api(), API_WIDENED, 10_000L);
+
+    runUse(callers);
+
+    assertThat(use()).isEqualTo("new near, new far, new sub, 20, 21");
+  }
+
+  // Put back while no server ran: the callers were compiled against the edit, so they follow it
+  // back. A run with nothing changed since the last one compiles nothing.
+  @Test
+  void runTest_changePutBackAfterARestart_callersFollow() throws Exception {
+    final CallersFixture callers = callersFixture();
+    engine = new LatheEngine(tmp);
+    TestCompiler.writeAt(callers.api(), API_WIDENED, 10_000L);
+    runUse(callers);
+    final Path useClass = tmp.resolve(".lathe/user/classes/com/example/user/Use.class");
+    final FileTime written = Files.getLastModifiedTime(useClass);
+    runUse(callers);
+    assertThat(Files.getLastModifiedTime(useClass)).as("nothing changed").isEqualTo(written);
+    engine.close();
+
+    TestCompiler.writeAt(callers.api(), API_AS_BUILT, 20_000L);
+    engine = new LatheEngine(tmp);
+    runUse(callers);
+
+    assertThat(use()).isEqualTo("old near, old far, old sub, 10, 11");
+  }
+
+  // The constant's own module run first, which leaves the other module's callers for its own run.
+  @Test
+  void runTest_moduleOfTheConstantRunFirst_laterModuleStillFollows() throws Exception {
+    final CallersFixture callers = callersFixture();
+    engine = new LatheEngine(tmp);
+    TestCompiler.writeAt(callers.api(), API_WIDENED, 10_000L);
+    engine.runTest(callers.nearTest(), TestScope.CLASS, null);
+
+    runUse(callers);
+
+    assertThat(use()).isEqualTo("new near, new far, new sub, 20, 21");
+  }
+
+  private static final String API_AS_BUILT =
+      """
+      package com.example.api;
+      public class Api {
+        public static final int LIMIT = 10;
+        public static String greet(String name) { return "old " + name; }
+      }
+      """;
+  private static final String API_WIDENED =
+      """
+      package com.example.api;
+      public class Api {
+        public static final int LIMIT = 20;
+        public static String greet(CharSequence name) { return "new " + name; }
+      }
+      """;
+
+  private CallersFixture callersFixture() throws IOException {
+    final var api = new LinkedHashMap<String, String>();
+    api.put("com/example/api/Api.java", API_AS_BUILT);
+    api.put(
+        "com/example/api/Near.java",
+        "package com.example.api; public class Near { public static String hello() { return Api.greet(\"near\"); } }");
+    api.put("com/example/api/Sub.java", "package com.example.api; public class Sub extends Api {}");
+    api.put(
+        "com/example/api/Next.java",
+        "package com.example.api; public class Next { public static final int VALUE = Api.LIMIT + 1; }");
+    // A test, so that a run gets as far as launching.
+    api.put(
+        "org/junit/jupiter/api/Test.java",
+        "package org.junit.jupiter.api; public @interface Test {}");
+    api.put(
+        "com/example/api/NearTest.java",
+        "package com.example.api; class NearTest { @org.junit.jupiter.api.Test void test() {} }");
+    final List<Path> sources = TestCompiler.writeMirroredModule(tmp, "api", api, List.of(), 1_000L);
+    final var user = new LinkedHashMap<String, String>();
+    user.put(
+        "com/example/user/Use.java",
+        """
+        package com.example.user;
+        import com.example.api.*;
+        public class Use {
+          @org.junit.jupiter.api.Test void test() {}
+          public static String all() {
+            return String.join(", ", Near.hello(), Api.greet("far"), ViaSub.hello(),
+                "" + Api.LIMIT, "" + ViaNext.value());
+          }
+        }
+        """);
+    user.put(
+        "com/example/user/ViaSub.java",
+        "package com.example.user; class ViaSub { static String hello() { return com.example.api.Sub.greet(\"sub\"); } }");
+    user.put(
+        "com/example/user/ViaNext.java",
+        "package com.example.user; class ViaNext { static int value() { return com.example.api.Next.VALUE; } }");
+    final Path use =
+        TestCompiler.writeMirroredModule(tmp, "user", user, List.of("api"), 1_000L).get(0);
+    return new CallersFixture(sources.get(0), use, sourceNamed(sources, "NearTest"));
+  }
+
+  private record CallersFixture(Path api, Path use, Path nearTest) {}
+
+  // The module has no captured launch, which is said only once its code is checked.
+  private void runUse(final CallersFixture callers) {
+    assertThat(engine.runTest(callers.use(), TestScope.CLASS, null).value().launched()).isFalse();
+  }
+
+  private String use() throws Exception {
+    final URL[] classes = {
+      tmp.resolve(".lathe/api/classes").toUri().toURL(),
+      tmp.resolve(".lathe/user/classes").toUri().toURL()
+    };
+    try (final var loader = new URLClassLoader(classes)) {
+      return (String) loader.loadClass("com.example.user.Use").getMethod("all").invoke(null);
+    }
   }
 
   // Lathe's error for a package that is not its directory is not javac's: the build compiles and
