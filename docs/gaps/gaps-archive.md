@@ -20869,3 +20869,69 @@ Tests the build leaves out by tag are run (TE-33), and so are those a Gradle tes
 - `ModuleRunSlotsTest.beside_onlyRunThenAnOverlappingOne_saysWhetherOthersRan`
 - `ModuleRunSlotsTest.alone_anotherStillRunning_waitsAndGivesUpInTime`
 - `LatheMcpToolsTest.routingPaths_modules_absoluteOnesRouteAndABlankFileDoesNot`
+
+---
+
+## TE-35 — A run uses the old classes of unchanged callers, so it can fail or pass where the build does not
+
+**Status: done** (2026-12-24)
+
+**Kind: bug**
+
+**Value: high — Size: M**
+
+**Affects: every run and debug, in the editors and through `run_test`.**
+
+A write pass compiles only the sources that changed, and the check before a run only analyzes their callers.
+A caller that still compiles kept its old class.
+With a parameter widened from `String` to `CharSequence`, or a return type changed, its tests failed with `NoSuchMethodError` where Maven's passed.
+With a constant changed from 10 to 20, a test expecting 10 passed where Maven's failed.
+One of nine Helidon benchmark runs met the first, and synced to get past it.
+
+### Resolution
+
+Before a run launches, the unchanged callers of changed sources, in the run's module and those it depends on, are compiled again: also those that reach a member through a subtype, and those of a caller whose own constant changed with it.
+A file per source tree, the server's own, names the content its callers were compiled against, so a second run compiles nothing, and a change put back takes its callers with it, after a restart too.
+On Helidon this adds 1 to 2.5 s to the first run after an edit of a class with callers in three modules, whatever the edit.
+
+Not covered: a sync of only some modules after an edit leaves the callers in the others as they are, as nothing records what those were built against.
+
+### Regression targets
+
+- `LatheEngineRunTest.runTest_signatureAndConstantChanged_unchangedCallersRunAgainstThem`
+- `LatheEngineRunTest.runTest_changePutBackAfterARestart_callersFollow`
+- `LatheEngineRunTest.runTest_moduleOfTheConstantRunFirst_laterModuleStillFollows`
+
+---
+
+## MC-123 — `run_test` does not say where a failure came from, so an agent goes looking for the stack trace
+
+**Status: done** (2026-12-24)
+
+**Kind: feature**
+
+**Value: medium — Size: S**
+
+**Affects: `run_test`.**
+
+An answer had the exception's text and the test's own line.
+In two of 17 benchmark tasks that sent the agent after the trace.
+In one, `assertThrows` found an `UncheckedIOException`, and the agent ran a full sync, Maven and a search of its reports, 137 s in all.
+In the other the exception was thrown deep in the project and had no cause, and the agent edited the test to print its trace.
+
+### Resolution
+
+Below each failure, `run_test` gives the first four stack frames in the project's own sources, as `at <path>:<line> <method>`, and the exceptions behind it, each with its own such frames: up to three causes, the root always among them, and up to three suppressed ones, as `assertAll` carries its failures.
+The test's failing line is not repeated, so a plain assertion's answer is as short as before.
+Frames in the JDK, dependencies and generated sources under `.lathe/` are left out.
+
+### Regression targets
+
+- `ResultsListenerTest.causes_wrappedFailure_eachWithItsOwnFrames`
+- `ResultsListenerTest.causes_longChainAndSuppressed_keepTheRootAndSayWhatIsLeftOut`
+- `ResultsListenerTest.causes_exceptionWhoseOwnMethodsFail_namedByItsClass`
+- `ResultsListenerTest.stackTrace_reflectionInTheCodeUnderTest_isKept`
+- `StackFramesTest.source_failureFrame_isTheFileItNames`
+- `LatheEngineRunTest.latheTestRun_failureThrownBelowTheTest_keepsTheProjectsFramesAndTheCauses`
+- `McpTextTest.testRunResult_blockedNothingRanFailedAndPassed_eachSaysWhatHappened`
+- `McpSmokeTest.runTest_failureWithACause_namesItsLineInTheProjectsSource`

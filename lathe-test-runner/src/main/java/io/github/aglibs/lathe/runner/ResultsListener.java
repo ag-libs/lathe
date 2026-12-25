@@ -8,9 +8,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.engine.TestSource;
@@ -45,12 +49,17 @@ final class ResultsListener implements TestExecutionListener {
   // Mirrors LatheFlags.RUN_FINISHED_RECORD, as above.
   static final String RUN_FINISHED_RECORD = "{\"runFinished\":true}";
   // Where a failure's stack leaves the test's own code for the machinery that called it.
-  private static final List<String> MACHINERY =
+  private static final List<String> FRAMEWORK =
       List.of(
-          "jdk.internal.reflect.",
-          "java.lang.reflect.",
           "org.junit.platform.",
-          "org.junit.jupiter.engine.");
+          "org.junit.jupiter.engine.",
+          "org.junit.vintage.",
+          "org.junit.runners.",
+          "org.junit.internal.runners.");
+  private static final List<String> REFLECTION =
+      List.of("jdk.internal.reflect.", "java.lang.reflect.");
+
+  private static final int MAX_CAUSES = 3;
 
   private final Path sink;
   private final PrintStream stdout;
@@ -146,6 +155,7 @@ final class ResultsListener implements TestExecutionListener {
             id.getDisplayName(),
             null,
             null,
+            List.of(),
             List.of()));
   }
 
@@ -207,13 +217,14 @@ final class ResultsListener implements TestExecutionListener {
         methodName,
         parameterTypes,
         statusOf(result.getStatus()),
-        throwable == null ? "" : String.valueOf(throwable),
+        throwable == null ? "" : describe(throwable),
         failureLine(throwable, className),
         durationMs,
         id.getDisplayName(),
         comparison == null ? null : text(comparison.getExpected()),
         comparison == null ? null : text(comparison.getActual()),
-        stackTrace(throwable));
+        stackTrace(throwable),
+        causes(throwable));
   }
 
   // Text as it is: JUnit's own representation quotes it. Anything else (an array, an object) as
@@ -245,6 +256,7 @@ final class ResultsListener implements TestExecutionListener {
             id.getDisplayName(),
             null,
             null,
+            List.of(),
             List.of()));
   }
 
@@ -253,28 +265,124 @@ final class ResultsListener implements TestExecutionListener {
     return params == null ? "" : params;
   }
 
+  /**
+   * The exceptions behind the failure: its chain of causes, whose last, the root, is always among
+   * them, then those it suppressed, which is how {@code assertAll} carries its failures.
+   */
+  static List<TestRecord.Cause> causes(final Throwable throwable) {
+    if (throwable == null) {
+      return List.of();
+    }
+
+    final List<Throwable> chain = chain(throwable);
+    final var causes = new ArrayList<TestRecord.Cause>();
+    final int last = chain.size() - 1;
+    for (int i = 1; i <= last; i++) {
+      if (i < MAX_CAUSES || i == last) {
+        final int leftOut = i == last ? Math.max(0, last - MAX_CAUSES) : 0;
+        causes.add(
+            behind(
+                leftOut == 0 ? "caused by" : "caused by, after %d more".formatted(leftOut),
+                chain.get(i),
+                chain.get(i - 1)));
+      }
+    }
+
+    final Throwable[] suppressed = throwable.getSuppressed();
+    for (int i = 0; i < Math.min(suppressed.length, MAX_CAUSES); i++) {
+      causes.add(
+          behind(
+              "suppressed %d of %d".formatted(i + 1, suppressed.length), suppressed[i], throwable));
+    }
+
+    return List.copyOf(causes);
+  }
+
+  // The throwable, then each cause; a chain that loops ends where it does.
+  private static List<Throwable> chain(final Throwable throwable) {
+    final Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+    final var chain = new ArrayList<Throwable>();
+    Throwable next = throwable;
+    while (next != null && seen.add(next)) {
+      chain.add(next);
+      next = causeOf(next);
+    }
+
+    return chain;
+  }
+
+  private static TestRecord.Cause behind(
+      final String relation, final Throwable cause, final Throwable effect) {
+    final List<TestRecord.Frame> frames = stackTrace(cause);
+    return new TestRecord.Cause(
+        relation,
+        describe(cause),
+        frames.subList(0, frames.size() - shared(frames, stackTrace(effect))));
+  }
+
+  // An exception's own methods may throw or answer null; the test's record is written all the same.
+  private static Throwable causeOf(final Throwable throwable) {
+    try {
+      return throwable.getCause();
+    } catch (final RuntimeException | StackOverflowError | LinkageError e) {
+      return null;
+    }
+  }
+
+  private static String describe(final Throwable throwable) {
+    try {
+      return Objects.requireNonNullElseGet(
+          throwable.toString(), () -> throwable.getClass().getName());
+    } catch (final RuntimeException | StackOverflowError | LinkageError e) {
+      return throwable.getClass().getName();
+    }
+  }
+
+  // How many frames two traces end with alike: a printed trace's "... n more".
+  private static int shared(
+      final List<TestRecord.Frame> frames, final List<TestRecord.Frame> others) {
+    int count = 0;
+    while (count < Math.min(frames.size(), others.size())
+        && frames.get(frames.size() - 1 - count).equals(others.get(others.size() - 1 - count))) {
+      count++;
+    }
+
+    return count;
+  }
+
   /** The failure's frames down to where the test framework called into the test's own code. */
   static List<TestRecord.Frame> stackTrace(final Throwable throwable) {
     if (throwable == null) {
       return List.of();
     }
 
-    final var frames = new ArrayList<TestRecord.Frame>();
-    for (final StackTraceElement element : throwable.getStackTrace()) {
-      if (MACHINERY.stream().anyMatch(element.getClassName()::startsWith)) {
-        break;
-      }
-
-      final String fileName = element.getFileName();
-      frames.add(
-          new TestRecord.Frame(
-              element.getClassName(),
-              element.getMethodName(),
-              fileName == null ? "" : fileName,
-              element.getLineNumber()));
+    final List<StackTraceElement> elements = List.of(throwable.getStackTrace());
+    int end = 0;
+    while (end < elements.size() && !startsWithAny(elements.get(end), FRAMEWORK)) {
+      end++;
     }
 
-    return List.copyOf(frames);
+    // The reflection the framework called the test through. The code under test may use reflection
+    // itself, so only what is right above the framework goes.
+    while (end < elements.size() && end > 0 && startsWithAny(elements.get(end - 1), REFLECTION)) {
+      end--;
+    }
+
+    return elements.subList(0, end).stream().map(ResultsListener::frame).toList();
+  }
+
+  private static boolean startsWithAny(
+      final StackTraceElement element, final List<String> prefixes) {
+    return prefixes.stream().anyMatch(element.getClassName()::startsWith);
+  }
+
+  private static TestRecord.Frame frame(final StackTraceElement element) {
+    final String fileName = element.getFileName();
+    return new TestRecord.Frame(
+        element.getClassName(),
+        element.getMethodName(),
+        fileName == null ? "" : fileName,
+        element.getLineNumber());
   }
 
   private static String statusOf(final TestExecutionResult.Status status) {
@@ -318,17 +426,39 @@ final class ResultsListener implements TestExecutionListener {
     appendString(sb, "displayName", record.displayName());
     appendOptionalString(sb, "expected", record.expected());
     appendOptionalString(sb, "actual", record.actual());
-    sb.append(",\"stackTrace\":[");
-    for (int i = 0; i < record.stackTrace().size(); i++) {
+    sb.append(',');
+    appendFrames(sb, record.stackTrace());
+    sb.append(",\"causes\":[");
+    for (int i = 0; i < record.causes().size(); i++) {
       if (i > 0) {
         sb.append(',');
       }
 
-      appendFrame(sb, record.stackTrace().get(i));
+      final TestRecord.Cause cause = record.causes().get(i);
+      sb.append('{');
+      appendString(sb, "relation", cause.relation());
+      sb.append(',');
+      appendString(sb, "message", cause.message());
+      sb.append(',');
+      appendFrames(sb, cause.stackTrace());
+      sb.append('}');
     }
 
     sb.append("]}");
     return sb.toString();
+  }
+
+  private static void appendFrames(final StringBuilder sb, final List<TestRecord.Frame> frames) {
+    sb.append("\"stackTrace\":[");
+    for (int i = 0; i < frames.size(); i++) {
+      if (i > 0) {
+        sb.append(',');
+      }
+
+      appendFrame(sb, frames.get(i));
+    }
+
+    sb.append(']');
   }
 
   private static void appendFrame(final StringBuilder sb, final TestRecord.Frame frame) {

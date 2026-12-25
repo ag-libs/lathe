@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * One test outcome read back from the replay results sink: a method's, or a class's when the class
- * itself failed ({@code methodName} empty). The fields up to {@code stackTrace} mirror the NDJSON
+ * itself failed ({@code methodName} empty). The fields up to {@code causes} mirror the NDJSON
  * records written by {@code lathe-test-runner}'s {@code ResultsListener} ({@code failureLine} and
  * {@code durationMs} are {@code -1} when unknown, {@code failureMessage} is empty for non-failures,
  * {@code expected} and {@code actual} are null unless the failure carries both values). {@code
@@ -26,6 +26,7 @@ public record TestResult(
     String expected,
     String actual,
     List<StackFrame> stackTrace,
+    List<FailureCause> causes,
     String positionId) {
 
   public TestResult {
@@ -40,6 +41,7 @@ public record TestResult(
         .notNull(stackTrace, "stackTrace")
         .validate();
     stackTrace = List.copyOf(stackTrace);
+    causes = causes == null ? List.of() : List.copyOf(causes);
     if (positionId == null || positionId.isBlank()) {
       positionId =
           methodName.isEmpty()

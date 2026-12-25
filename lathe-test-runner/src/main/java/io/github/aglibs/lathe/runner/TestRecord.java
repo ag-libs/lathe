@@ -26,7 +26,8 @@ record TestRecord(
     String displayName,
     String expected,
     String actual,
-    List<Frame> stackTrace) {
+    List<Frame> stackTrace,
+    List<Cause> causes) {
 
   TestRecord {
     Objects.requireNonNull(className, "className");
@@ -40,6 +41,20 @@ record TestRecord(
     }
 
     stackTrace = List.copyOf(stackTrace);
+    causes = List.copyOf(causes);
+  }
+
+  /**
+   * An exception behind the failure: how it relates to it ("caused by"), its text, and its frames
+   * the one it led to lacks.
+   */
+  record Cause(String relation, String message, List<Frame> stackTrace) {
+
+    Cause {
+      Objects.requireNonNull(relation, "relation");
+      Objects.requireNonNull(message, "message");
+      stackTrace = List.copyOf(stackTrace);
+    }
   }
 
   /** One stack frame of a failure; {@code fileName} is empty when the class file names none. */

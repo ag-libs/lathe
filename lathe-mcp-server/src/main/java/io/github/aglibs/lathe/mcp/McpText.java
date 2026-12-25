@@ -9,6 +9,7 @@ import io.github.aglibs.lathe.server.engine.LatheCallHierarchy;
 import io.github.aglibs.lathe.server.engine.LatheChangeImpact;
 import io.github.aglibs.lathe.server.engine.LatheDefinition;
 import io.github.aglibs.lathe.server.engine.LatheDiagnostic;
+import io.github.aglibs.lathe.server.engine.LatheFailureTrace;
 import io.github.aglibs.lathe.server.engine.LatheFileEdit;
 import io.github.aglibs.lathe.server.engine.LatheFormat;
 import io.github.aglibs.lathe.server.engine.LatheImplementations;
@@ -815,7 +816,25 @@ final class McpText {
   }
 
   static String testFailureLines(final LatheTestFailure f) {
-    return "%n  %s:%d — %s%s".formatted(f.test(), f.line(), f.summary(), outputLines(f.output()));
+    return "%n  %s:%d — %s%s%s%s"
+        .formatted(
+            f.test(),
+            f.line(),
+            f.summary(),
+            frameLines(f.frames()),
+            f.causes().stream().map(McpText::causeLines).collect(Collectors.joining()),
+            outputLines(f.output()));
+  }
+
+  private static String causeLines(final LatheFailureTrace cause) {
+    return "%n    %s: %s%s"
+        .formatted(cause.relation(), cause.summary(), frameLines(cause.frames()));
+  }
+
+  private static String frameLines(final List<LatheFailureTrace.Frame> frames) {
+    return frames.stream()
+        .map(frame -> "%n    at %s:%d %s".formatted(frame.path(), frame.line(), frame.method()))
+        .collect(Collectors.joining());
   }
 
   static String outputLines(final List<String> output) {

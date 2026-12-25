@@ -98,6 +98,7 @@ final class RunCoordinator {
   private final WorkspaceState state;
   private final ReactorTypeIndex reactorIndex;
   private final ChangeVerifier verifier;
+  private final CallerRebuild callerRebuild;
   // The write pass catching up before a launch's compile check, as before verify_change's.
   private final Supplier<CompletableFuture<ReconcileOutcome>> reconcile;
   // In-flight replays keyed by run token, from the moment a launch leaves the loop, so a cancel
@@ -115,12 +116,14 @@ final class RunCoordinator {
       final WorkspaceState state,
       final ReactorTypeIndex reactorIndex,
       final ChangeVerifier verifier,
+      final CallerRebuild callerRebuild,
       final Supplier<CompletableFuture<ReconcileOutcome>> reconcile) {
     this.client = client;
     this.eventLoop = eventLoop;
     this.state = state;
     this.reactorIndex = reactorIndex;
     this.verifier = verifier;
+    this.callerRebuild = callerRebuild;
     this.reconcile = reconcile;
   }
 
@@ -233,12 +236,18 @@ final class RunCoordinator {
   // would replay the last good classes, not the code on disk. After the write pass has caught up,
   // as for verify_change, so a source saved just before the run is checked against its own write;
   // a deferral (a build running) checks the classes as they are. A check that fails, even before
-  // it compiles, lets the run go ahead, as before it.
+  // it compiles, lets the run go ahead, as before it. Then the callers of what changed are
+  // compiled.
   private CompletableFuture<Optional<String>> failingUnder(final LaunchTarget target) {
     final Path moduleDir = SourceLayout.moduleLatheDir(state.root(), target.module());
     return CompletableFuture.completedFuture(moduleDir)
         .thenCompose(dir -> reconcile.get())
         .thenCompose(outcome -> verifier.failingForRun(moduleDir))
+        .thenCompose(
+            failing ->
+                failing.isPresent()
+                    ? CompletableFuture.completedFuture(failing)
+                    : callerRebuild.beforeRun(moduleDir))
         .exceptionally(
             error -> {
               LOG.log(

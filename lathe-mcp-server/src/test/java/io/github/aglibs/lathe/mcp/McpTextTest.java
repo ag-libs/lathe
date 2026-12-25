@@ -14,6 +14,7 @@ import io.github.aglibs.lathe.server.engine.LatheChangeImpact;
 import io.github.aglibs.lathe.server.engine.LatheChangeImpact.Family;
 import io.github.aglibs.lathe.server.engine.LatheDefinition;
 import io.github.aglibs.lathe.server.engine.LatheDiagnostic;
+import io.github.aglibs.lathe.server.engine.LatheFailureTrace;
 import io.github.aglibs.lathe.server.engine.LatheFileEdit;
 import io.github.aglibs.lathe.server.engine.LatheFormat;
 import io.github.aglibs.lathe.server.engine.LatheImplementations;
@@ -1196,6 +1197,15 @@ class McpTextTest {
                                 "ShopTest.sell",
                                 "expected 2 but was 1",
                                 14,
+                                List.of(
+                                    new LatheFailureTrace.Frame("app/src/Till.java", 7, "close")),
+                                List.of(
+                                    new LatheFailureTrace(
+                                        "caused by",
+                                        "java.io.IOException: shut",
+                                        List.of(
+                                            new LatheFailureTrace.Frame(
+                                                "app/src/Door.java", 3, "open")))),
                                 List.of("at ShopTest.sell")))),
                     McpText.NO_NOTES)))
         .isEqualTo(
@@ -1203,6 +1213,9 @@ class McpTextTest {
                 "FAIL — 1 passed, 1 failed, 1 skipped",
                 "Ran: com.example.ShopTest",
                 "  ShopTest.sell:14 — expected 2 but was 1",
+                "    at app/src/Till.java:7 close",
+                "    caused by: java.io.IOException: shut",
+                "    at app/src/Door.java:3 open",
                 "    | at ShopTest.sell",
                 "Note: classes from the last build"));
     assertThat(
@@ -1292,7 +1305,12 @@ class McpTextTest {
             .mapToObj(
                 i ->
                     new LatheTestFailure(
-                        "com.example.T#t%d".formatted(i), "boom", 7, List.of("printed")))
+                        "com.example.T#t%d".formatted(i),
+                        "boom",
+                        7,
+                        List.of(),
+                        List.of(),
+                        List.of("printed")))
             .toList(),
         exitCode,
         List.of(),

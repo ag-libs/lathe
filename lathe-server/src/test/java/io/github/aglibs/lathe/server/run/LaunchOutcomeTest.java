@@ -21,7 +21,19 @@ final class LaunchOutcomeTest {
   void completed_withTestResults_carriesAndCopiesThem() {
     final var result =
         new TestResult(
-            "pkg.FooTest", "bar", "", "failed", "boom", 7, -1, "bar()", null, null, List.of(), "");
+            "pkg.FooTest",
+            "bar",
+            "",
+            "failed",
+            "boom",
+            7,
+            -1,
+            "bar()",
+            null,
+            null,
+            List.of(),
+            List.of(),
+            "");
 
     final LaunchOutcome outcome =
         LaunchOutcome.completed(

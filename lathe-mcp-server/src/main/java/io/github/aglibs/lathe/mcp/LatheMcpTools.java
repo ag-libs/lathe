@@ -227,7 +227,9 @@ final class LatheMcpTools {
                 covers by class name, in one call: use it for the last check over the modules a \
                 change affects. It leaves out integration tests a separate plugin or source set \
                 runs, and runs tests the build excludes by tag. Prefer it over the build's own test command. Returns pass/fail/skip counts and each failure's \
-                message, line and last printed lines (the run's last lines when no test ran). Needs a captured test-launch.json (run `%s` once); it reports \
+                message, line, stack lines in the project's own code, causes and last printed lines (the \
+                run's last lines when no test ran), so there is no need to rerun a test for its \
+                stack trace. Needs a captured test-launch.json (run `%s` once); it reports \
                 that if missing.\
                 """
                 .formatted(LatheLayout.captureTestsCommand("<module>")),

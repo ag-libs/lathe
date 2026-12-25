@@ -1,12 +1,15 @@
 package io.github.aglibs.lathe.server.engine;
 
 import io.github.aglibs.lathe.server.run.LaunchOutcome;
+import io.github.aglibs.lathe.server.run.StackFrame;
 import io.github.aglibs.lathe.server.run.TestResult;
 import io.github.aglibs.lathe.server.run.TranscriptLine;
 import io.github.aglibs.validcheck.ValidCheck;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -36,6 +39,9 @@ public record LatheTestRun(
   private static final String SKIPPED = "skipped";
   // Enough to show an exception or the state a test printed, not a whole log.
   private static final int OUTPUT_LINES = 40;
+  // Where the exception came from and who called it; the rest is in the sources.
+  private static final int PROJECT_FRAMES = 4;
+  private static final int CAUSE_LENGTH = 500;
 
   public LatheTestRun {
     ValidCheck.check()
@@ -52,13 +58,17 @@ public record LatheTestRun(
     notes = List.copyOf(notes);
   }
 
-  // ran: the selected classes, methods or package, so a result names what it covers.
-  public static LatheTestRun from(final LaunchOutcome outcome, final List<String> ran) {
+  // ran: the selected classes, methods or package, so a result names what it covers. sourceOf: the
+  // workspace path of a frame's source, empty for code that is not the project's.
+  public static LatheTestRun from(
+      final LaunchOutcome outcome,
+      final List<String> ran,
+      final Function<StackFrame, Optional<String>> sourceOf) {
     final List<TestResult> results = outcome.testResults();
     final List<LatheTestFailure> failures =
         results.stream()
             .filter(r -> FAILED.equals(r.status()))
-            .map(r -> toFailure(r, outcome.output()))
+            .map(r -> toFailure(r, outcome.output(), sourceOf))
             .toList();
     return new LatheTestRun(
         outcome.launched(),
@@ -102,11 +112,66 @@ public record LatheTestRun(
   }
 
   // A class's own failure (its @BeforeAll broke) has no method, so it is named by the class alone.
-  private static LatheTestFailure toFailure(final TestResult r, final List<TranscriptLine> output) {
+  private static LatheTestFailure toFailure(
+      final TestResult r,
+      final List<TranscriptLine> output,
+      final Function<StackFrame, Optional<String>> sourceOf) {
     final String name =
         r.methodName().isEmpty() ? r.className() : "%s#%s".formatted(r.className(), r.methodName());
     return new LatheTestFailure(
-        name, r.failureMessage(), r.failureLine(), lastLines(output, line -> printedBy(line, r)));
+        name,
+        r.failureMessage(),
+        r.failureLine(),
+        projectFrames(
+            downToTheTest(r.stackTrace(), r).stream()
+                .filter(frame -> !isFailureLine(frame, r))
+                .toList(),
+            sourceOf),
+        r.causes().stream()
+            .map(
+                cause ->
+                    new LatheFailureTrace(
+                        cause.relation(),
+                        shortened(cause.message()),
+                        projectFrames(downToTheTest(cause.stackTrace(), r), sourceOf)))
+            .toList(),
+        lastLines(output, line -> printedBy(line, r)));
+  }
+
+  // Without what called the test: a project's own JUnit extension may, and it is no part of the
+  // failure. All of them when none is the test class's, as on another thread.
+  private static List<StackFrame> downToTheTest(final List<StackFrame> frames, final TestResult r) {
+    int end = frames.size();
+    while (end > 0 && !frames.get(end - 1).className().equals(r.className())) {
+      end--;
+    }
+
+    return end == 0 ? frames : frames.subList(0, end);
+  }
+
+  // The frame the failure is already named by, all that a plain assertion has.
+  private static boolean isFailureLine(final StackFrame frame, final TestResult r) {
+    return frame.line() == r.failureLine() && frame.className().equals(r.className());
+  }
+
+  private static List<LatheFailureTrace.Frame> projectFrames(
+      final List<StackFrame> frames, final Function<StackFrame, Optional<String>> sourceOf) {
+    return frames.stream()
+        .filter(frame -> frame.line() > 0)
+        .flatMap(
+            frame ->
+                sourceOf.apply(frame).stream()
+                    .map(
+                        path ->
+                            new LatheFailureTrace.Frame(path, frame.line(), frame.methodName())))
+        .limit(PROJECT_FRAMES)
+        .toList();
+  }
+
+  private static String shortened(final String message) {
+    return message.length() <= CAUSE_LENGTH
+        ? message
+        : "%s…".formatted(message.substring(0, CAUSE_LENGTH));
   }
 
   // A class's own failure (@BeforeAll, a static initializer) prints outside any one test, untagged.

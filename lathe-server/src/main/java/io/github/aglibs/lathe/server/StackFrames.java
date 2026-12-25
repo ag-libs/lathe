@@ -2,8 +2,10 @@ package io.github.aglibs.lathe.server;
 
 import io.github.aglibs.lathe.analysis.TypeSourceLocator;
 import io.github.aglibs.lathe.core.LatheUri;
+import io.github.aglibs.lathe.server.run.StackFrame;
 import io.github.aglibs.validcheck.ValidCheck;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -102,6 +104,21 @@ final class StackFrames {
     }
 
     return List.copyOf(resolved);
+  }
+
+  // The source of a failure's frame, which comes as fields, not text, and names its file. Another
+  // language's engine puts names there that are no path.
+  static Optional<Path> source(final StackFrame frame, final List<Path> sourceRoots) {
+    if (frame.line() <= 0 || frame.fileName().isEmpty()) {
+      return Optional.empty();
+    }
+
+    try {
+      return namedFile(
+          new Frame(frame.className(), frame.fileName(), frame.line(), 0, 1), sourceRoots);
+    } catch (final InvalidPathException e) {
+      return Optional.empty();
+    }
   }
 
   // The fallback is skipped when the frame names its class's own file: the first lookup was it.
