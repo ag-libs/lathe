@@ -21,7 +21,19 @@ final class LaunchOutcomeTest {
   void completed_withTestResults_carriesAndCopiesThem() {
     final var result =
         new TestResult(
-            "pkg.FooTest", "bar", "", "failed", "boom", 7, -1, "bar()", null, null, List.of(), "");
+            "pkg.FooTest",
+            "bar",
+            "",
+            "failed",
+            "boom",
+            7,
+            -1,
+            "bar()",
+            null,
+            null,
+            List.of(),
+            List.of(),
+            "");
 
     final LaunchOutcome outcome =
         LaunchOutcome.completed(
@@ -35,7 +47,8 @@ final class LaunchOutcomeTest {
 
   @Test
   void constructor_nullTestResults_isRejected() {
-    assertThatThrownBy(() -> new LaunchOutcome(true, List.of(), 0, List.of(), null, List.of()))
+    assertThatThrownBy(
+            () -> new LaunchOutcome(true, List.of(), 0, List.of(), null, List.of(), true))
         .isInstanceOf(ValidationException.class);
   }
 }

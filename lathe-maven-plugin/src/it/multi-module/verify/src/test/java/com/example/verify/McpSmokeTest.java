@@ -155,6 +155,29 @@ class McpSmokeTest {
   }
 
   @Test
+  void runTest_failureWithACause_namesItsLineInTheProjectsSource() throws Exception {
+    final String source = "shapes/src/test/java/com/example/shapes/WrappedFailureTests.java";
+
+    assertThat(
+            mcp.callTool("run_test", "{\"file\":\"%s\"}".formatted(Os.json(ROOT.resolve(source)))))
+        .contains("IllegalArgumentException: cannot open")
+        .contains("caused by: java.lang.IllegalStateException: no such file")
+        .contains("at %s:22 read".formatted(source));
+  }
+
+  @Test
+  void runTest_modules_runsEachModulesTestsInOneCall() throws Exception {
+    final String response =
+        mcp.callTool("run_test", "{\"modules\":[\"jpms\",\"shapes\"]}");
+
+    assertThat(response)
+        .contains("2 module(s): ")
+        .containsPattern("jpms  PASS: [1-9]\\d* passed, 0 failed")
+        .contains("  shapes  ")
+        .doesNotContain("\"isError\":true");
+  }
+
+  @Test
   void runTest_methodWithoutScope_runsOnlyThatMethod() throws Exception {
     final Path helloTest = ROOT.resolve("jpms/src/test/java/com/example/jpms/HelloTest.java");
 

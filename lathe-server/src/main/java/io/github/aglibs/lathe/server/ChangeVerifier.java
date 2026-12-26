@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -333,8 +334,7 @@ final class ChangeVerifier {
   // as reading the mirrored classes takes a second on a large reactor; only the modules scanned
   // accepts have their classes read. A module or package declaration has none: no file names it,
   // and its reach is its module's.
-  private Map<Path, List<Path>> referrersOf(
-      final List<Path> changed, final Predicate<Path> scanned) {
+  Map<Path, List<Path>> referrersOf(final List<Path> changed, final Predicate<Path> scanned) {
     final List<Path> files =
         changed.stream().distinct().filter(file -> !isDeclaration(file)).toList();
     final Map<Path, Set<Path>> byBytecode = bytecodeReferrers(files, scanned);
@@ -379,7 +379,7 @@ final class ChangeVerifier {
         .toList();
   }
 
-  private Set<Path> reach(final Path file) {
+  Set<Path> reach(final Path file) {
     return moduleDirOf(file).map(state.moduleGraph()::downstreamModuleDirs).orElse(Set.of());
   }
 
@@ -725,11 +725,52 @@ final class ChangeVerifier {
         .findFirst();
   }
 
-  // A module and every module it depends on: the code a run of it runs.
-  private Set<Path> moduleReach(final Path moduleDir) {
+  // The first error of the callers a run compiled again: one of its own before one that follows
+  // from another file's.
+  Optional<String> failingCaller() {
+    return writePass.callerFailures().entrySet().stream()
+        .filter(entry -> Files.exists(entry.getKey()))
+        .min(
+            Comparator.comparing(
+                    (Map.Entry<Path, WritePass.FailedWrite> entry) ->
+                        entry.getValue().causes().isEmpty())
+                .thenComparing(Map.Entry::getKey))
+        .map(this::failedLine);
+  }
+
+  // A module and every module its code runs with.
+  Set<Path> moduleReach(final Path moduleDir) {
     return Stream.concat(
-            Stream.of(moduleDir), state.moduleGraph().upstreamModuleDirs(moduleDir).stream())
+            Stream.of(moduleDir), runTrees(moduleDir).stream().map(ModuleSourceConfig::moduleDir))
         .collect(Collectors.toUnmodifiableSet());
+  }
+
+  // A module's source trees and every tree their code runs with, directly or not: a Gradle module
+  // does not have all of them on the class path it compiles with. The tests of a module it depends
+  // on are left out, and so is what only they use.
+  Set<ModuleSourceConfig> runTrees(final Path moduleDir) {
+    final Map<Path, ModuleSourceConfig> byClasses =
+        state.registry().allConfigs().stream()
+            .collect(
+                Collectors.toUnmodifiableMap(
+                    ModuleSourceConfig::latheClassesDir, tree -> tree, (first, same) -> first));
+    final var reached = new HashSet<ModuleSourceConfig>();
+    final var queue =
+        new ArrayDeque<>(
+            state.registry().allConfigs().stream()
+                .filter(tree -> tree.moduleDir().equals(moduleDir))
+                .toList());
+    while (!queue.isEmpty()) {
+      final ModuleSourceConfig tree = queue.poll();
+      if (reached.add(tree)) {
+        tree.compiledAgainst().stream()
+            .map(byClasses::get)
+            .filter(seen -> seen != null && !reached.contains(seen))
+            .forEach(queue::add);
+      }
+    }
+
+    return Set.copyOf(reached);
   }
 
   // Before a run launches: the first error in code it runs, in its module or one it depends on. A

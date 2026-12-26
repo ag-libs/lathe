@@ -98,6 +98,7 @@ Reload the workspace to pick up a newly added configuration.
 
 A file that fails compilation keeps its last successful classes.
 Runs of its module and dependent modules are blocked until the error is fixed.
+Before a run, Lathe also recompiles the unchanged callers of what you changed, so they use a new signature or constant as they would after a build.
 Editors and agents sharing a workspace take turns updating the same compiled files.
 
 The sync script uses the build tool and JDK from the first build.

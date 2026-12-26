@@ -208,22 +208,28 @@ final class LatheMcpTools {
             mapper,
             "run_test",
             """
-                {"type":"object","required":["file"],
+                {"type":"object",
                  "properties":{
-                   "file":{"type":"string","description":"Absolute path to a test .java file."},
+                   "file":{"type":"string","description":"Absolute path to a test .java file. This or 'modules' is required."},
+                   "modules":{"type":"array","items":{"type":"string"},
+                     "description":"Instead of 'file': module directories, as workspace_summary lists them; runs all tests of each."},
                    "scope":{"type":"string","enum":["class","method","package"],
                      "description":"What to run (default class, or method when 'method' is given)."},
                    "method":{"type":"string",
-                     "description":"Test method name; runs that method (scope=method)."}}}\
-                """,
+                     "description":"Test method name; runs that method (scope=method)."},
+                   %s}}"""
+                .formatted(ROOT_PROPERTY),
             RUNS_CODE,
             """
                 Replay a test against the compiled classpath — no full build. Runs every test \
                 method of a name in the file (each class's, each overload), the whole test class, \
-                or its package; \
-                prefer it over the build's own test command \
-                for a single target after an edit. Returns pass/fail/skip counts and each failure's \
-                message, line and last printed lines (the run's last lines when no test ran). Needs a captured test-launch.json (run `%s` once); it reports \
+                or its package; with 'modules', every test of each module that the build's test run \
+                covers by class name, in one call: use it for the last check over the modules a \
+                change affects. It leaves out integration tests a separate plugin or source set \
+                runs, and runs tests the build excludes by tag. Prefer it over the build's own test command. Returns pass/fail/skip counts and each failure's \
+                message, line, stack lines in the project's own code, causes and last printed lines (the \
+                run's last lines when no test ran), so there is no need to rerun a test for its \
+                stack trace. Needs a captured test-launch.json (run `%s` once); it reports \
                 that if missing.\
                 """
                 .formatted(LatheLayout.captureTestsCommand("<module>")),
@@ -550,8 +556,16 @@ final class LatheMcpTools {
   // is routed by its path, so the tool can tell the agent how to pass it.
   static List<Path> routingPaths(final CallToolRequest request) {
     final String file = stringArg(request, "file");
-    if (file != null) {
+    // A client may send "" for what it leaves unset, which names no path beside 'modules'.
+    final List<String> modules = moduleListArg(request);
+    if (file != null && !(file.isBlank() && !modules.isEmpty())) {
       return List.of(routingPath(file));
+    }
+
+    final List<Path> moduleDirs =
+        modules.stream().map(Path::of).filter(Path::isAbsolute).map(Path::normalize).toList();
+    if (!moduleDirs.isEmpty()) {
+      return moduleDirs;
     }
 
     final List<String> files = fileListStrings(request);
@@ -679,6 +693,28 @@ final class LatheMcpTools {
 
   private static CallToolResult handleRunTest(
       final LatheEngine engine, final CallToolRequest request, final String tool) {
+    final List<String> modules = moduleListArg(request);
+    if (!modules.isEmpty()) {
+      final List<String> others =
+          Stream.of("file", "scope", "method")
+              .filter(
+                  name -> {
+                    final String value = stringArg(request, name);
+                    return value != null && !value.isBlank();
+                  })
+              .toList();
+      return others.isEmpty()
+          ? guarded(
+              tool, modules, () -> render(engine.runModules(modules), McpText::moduleTestsResult))
+          : McpText.error(
+              "run_test 'modules' runs all tests of each module: leave out %s"
+                  .formatted(String.join(", ", others)));
+    }
+
+    if (stringArg(request, "file") == null) {
+      return McpText.error("run_test requires a 'file' or a 'modules' argument");
+    }
+
     // A client may fill an unset optional string with "": that names no method.
     final String methodArg = stringArg(request, "method");
     final String method = methodArg == null || methodArg.isBlank() ? null : methodArg;
@@ -1125,5 +1161,13 @@ final class LatheMcpTools {
     }
 
     return files.stream().map(String::valueOf).toList();
+  }
+
+  // Optional "modules" array; an agent that passes one module's name as a string means it too.
+  private static List<String> moduleListArg(final CallToolRequest request) {
+    final Object value = args(request).get("modules");
+    final List<?> modules =
+        value instanceof final List<?> list ? list : value == null ? List.of() : List.of(value);
+    return modules.stream().map(String::valueOf).filter(module -> !module.isBlank()).toList();
   }
 }

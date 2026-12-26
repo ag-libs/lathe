@@ -35,6 +35,24 @@ final class WorkspaceQueries {
     return CompletableFuture.supplyAsync(() -> StackFrames.resolve(lines, sourceRoots));
   }
 
+  // The project's own source directories, without what Lathe keeps under .lathe/: those the file's
+  // tree sees first, as two modules may each have a class of one name.
+  List<Path> projectSourceDirs(final Path file) {
+    final Path latheDir = state.root().resolve(LatheLayout.LATHE_DIR);
+    return state.registry().sourceRootsFor(file).stream()
+        .filter(dir -> dir.startsWith(state.root()) && !dir.startsWith(latheDir))
+        .toList();
+  }
+
+  // As a test of the module sees them.
+  List<Path> projectSourceDirs(final String moduleRel) {
+    return projectSourceDirs(
+        state.layout().testRoots(moduleRel).stream()
+            .findFirst()
+            .orElse(state.root())
+            .resolve("package-info.java"));
+  }
+
   // Writes the new type's file and reports it to the write pass, as an editor save does, so the
   // pass compiles it and the type never reads as unbuilt. The answer does not wait for that pass:
   // it may queue behind a running one or another server's write lock, and the editor opens the

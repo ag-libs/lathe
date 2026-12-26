@@ -9,6 +9,7 @@ import io.github.aglibs.lathe.server.engine.LatheCallHierarchy;
 import io.github.aglibs.lathe.server.engine.LatheChangeImpact;
 import io.github.aglibs.lathe.server.engine.LatheDefinition;
 import io.github.aglibs.lathe.server.engine.LatheDiagnostic;
+import io.github.aglibs.lathe.server.engine.LatheFailureTrace;
 import io.github.aglibs.lathe.server.engine.LatheFileEdit;
 import io.github.aglibs.lathe.server.engine.LatheFormat;
 import io.github.aglibs.lathe.server.engine.LatheImplementations;
@@ -16,6 +17,7 @@ import io.github.aglibs.lathe.server.engine.LatheImports;
 import io.github.aglibs.lathe.server.engine.LatheLocation;
 import io.github.aglibs.lathe.server.engine.LatheModuleDiagnostics;
 import io.github.aglibs.lathe.server.engine.LatheModuleSummary;
+import io.github.aglibs.lathe.server.engine.LatheModuleTests;
 import io.github.aglibs.lathe.server.engine.LatheNotes;
 import io.github.aglibs.lathe.server.engine.LatheOutlineItem;
 import io.github.aglibs.lathe.server.engine.LatheOutside;
@@ -51,6 +53,9 @@ import java.util.stream.Stream;
 final class McpText {
 
   private static final int LISTED_MODULES = 10;
+  // Failures over several modules: the first with what they printed, more by name.
+  private static final int FAILURES_WITH_OUTPUT = 10;
+  private static final int FAILURES_NAMED = 40;
   // The last line of an answer: the checkout it is about, which its relative paths are in.
   static final String CHECKOUT_LABEL = "Checkout:";
   // A sync command as the server prints it, relative to its checkout; not the end of a longer path.
@@ -721,7 +726,7 @@ final class McpText {
     final String header =
         "%s — %d passed, %d failed, %d skipped%nRan: %s"
             .formatted(
-                run.failed() == 0 ? "PASS" : "FAIL",
+                run.failed() > 0 ? "FAIL" : run.ended() ? "PASS" : endedEarly(run),
                 run.passed(),
                 run.failed(),
                 run.skipped(),
@@ -729,8 +734,86 @@ final class McpText {
     return result(
         header
             + run.failures().stream().map(McpText::testFailureLines).collect(Collectors.joining())
+            + (run.failed() == 0 && !run.ended() ? outputLines(run.output()) : "")
             + runNotes(run),
         notes);
+  }
+
+  private static String endedEarly(final LatheTestRun run) {
+    return "STOPPED EARLY (exit %d)".formatted(run.exitCode());
+  }
+
+  // The verdict over every module first, then a line for each, then the failures. PASS only when
+  // every module's tests ran, all of them.
+  static CallToolResult moduleTestsResult(
+      final List<LatheModuleTests> modules, final LatheNotes notes) {
+    final long incomplete = modules.stream().filter(module -> !module.complete()).count();
+    final int failed = modules.stream().mapToInt(module -> module.run().failed()).sum();
+    final String verdict =
+        failed > 0
+            ? "FAIL"
+            : incomplete > 0
+                ? "INCOMPLETE"
+                : modules.stream().allMatch(module -> module.run().total() == 0)
+                    ? "NO TESTS"
+                    : "PASS";
+    final String header =
+        "%s — %d module(s): %d passed, %d failed, %d skipped%s"
+            .formatted(
+                verdict,
+                modules.size(),
+                modules.stream().mapToInt(module -> module.run().passed()).sum(),
+                failed,
+                modules.stream().mapToInt(module -> module.run().skipped()).sum(),
+                incomplete > 0 ? "; not every test ran in %d module(s)".formatted(incomplete) : "");
+    final List<LatheTestFailure> failures =
+        modules.stream().flatMap(module -> module.run().failures().stream()).toList();
+    return result(
+        header
+            + modules.stream().map(McpText::moduleTestsLine).collect(Collectors.joining())
+            + failures.stream()
+                .limit(FAILURES_WITH_OUTPUT)
+                .map(McpText::testFailureLines)
+                .collect(Collectors.joining())
+            + failures.stream()
+                .skip(FAILURES_WITH_OUTPUT)
+                .limit(FAILURES_NAMED)
+                .map(failure -> "%n  %s:%d".formatted(failure.test(), failure.line()))
+                .collect(Collectors.joining())
+            + (failures.size() > FAILURES_WITH_OUTPUT + FAILURES_NAMED
+                ? "%n  and %d more"
+                    .formatted(failures.size() - FAILURES_WITH_OUTPUT - FAILURES_NAMED)
+                : ""),
+        notes);
+  }
+
+  static String moduleTestsLine(final LatheModuleTests module) {
+    final LatheTestRun run = module.run();
+    final String counts =
+        "%d passed, %d failed, %d skipped".formatted(run.passed(), run.failed(), run.skipped());
+    final String outcome;
+    if (!module.hasTests()) {
+      outcome = "no tests";
+    } else if (!run.launched()) {
+      outcome = "NOT RUN: %s".formatted(String.join("; ", run.blockedReasons()));
+    } else if (!module.ranToTheEnd()) {
+      outcome =
+          "STOPPED EARLY (exit %d): %s%s"
+              .formatted(run.exitCode(), counts, outputLines(run.output()));
+    } else if (run.total() == 0) {
+      outcome = "no test found";
+    } else {
+      outcome = "%s: %s".formatted(run.failed() == 0 ? "PASS" : "FAIL", counts);
+    }
+
+    final String notCovered =
+        module.notCovered().isEmpty()
+            ? ""
+            : "%n    not covered, run with the build: %s"
+                .formatted(String.join("; ", module.notCovered()));
+    return "%n  %s  %s%s%s"
+        .formatted(
+            LatheLayout.displayedModule(module.module()), outcome, notCovered, runNotes(run));
   }
 
   private static String runNotes(final LatheTestRun run) {
@@ -738,7 +821,25 @@ final class McpText {
   }
 
   static String testFailureLines(final LatheTestFailure f) {
-    return "%n  %s:%d — %s%s".formatted(f.test(), f.line(), f.summary(), outputLines(f.output()));
+    return "%n  %s:%d — %s%s%s%s"
+        .formatted(
+            f.test(),
+            f.line(),
+            f.summary(),
+            frameLines(f.frames()),
+            f.causes().stream().map(McpText::causeLines).collect(Collectors.joining()),
+            outputLines(f.output()));
+  }
+
+  private static String causeLines(final LatheFailureTrace cause) {
+    return "%n    %s: %s%s"
+        .formatted(cause.relation(), cause.summary(), frameLines(cause.frames()));
+  }
+
+  private static String frameLines(final List<LatheFailureTrace.Frame> frames) {
+    return frames.stream()
+        .map(frame -> "%n    at %s:%d %s".formatted(frame.path(), frame.line(), frame.method()))
+        .collect(Collectors.joining());
   }
 
   static String outputLines(final List<String> output) {

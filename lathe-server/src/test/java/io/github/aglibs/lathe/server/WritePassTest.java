@@ -274,6 +274,40 @@ class WritePassTest extends ServiceTestBase {
     }
   }
 
+  // A caller compiled again after a change it does not compile with did not change itself: the next
+  // pass forgets its failure, but the run that asked must still learn of it.
+  @Test
+  void writeCallers_unchangedCallerFails_keptUntilItCompiles() throws Exception {
+    final var sources = new LinkedHashMap<String, String>();
+    sources.put("p/Api.java", "package p; class Api { static void a() {} }");
+    sources.put("p/Use.java", "package p; class Use { void u() { Api.a(); } }");
+    final List<Path> files =
+        TestCompiler.writeMirroredModule(tmp, "module", sources, List.of(), 1_000L);
+    host.initialize(tmp);
+    TestCompiler.writeAt(files.get(0), "package p; class Api { static void b() {} }", 10_000L);
+    writeReported(Set.of(files.get(0))).get(10, TimeUnit.SECONDS);
+
+    writeCallers(Set.of(files.get(1)));
+    reconcileNow(true).get(10, TimeUnit.SECONDS);
+
+    assertThat(callerFailures()).containsExactly(files.get(1));
+
+    TestCompiler.writeAt(files.get(0), sources.get("p/Api.java"), 20_000L);
+    writeCallers(Set.of(files.get(1)));
+
+    assertThat(callerFailures()).isEmpty();
+  }
+
+  private void writeCallers(final Set<Path> callers) throws Exception {
+    host.onLoopFuture(session -> session.writePass().writeCallers(callers))
+        .get(10, TimeUnit.SECONDS);
+  }
+
+  private Set<Path> callerFailures() throws Exception {
+    return host.onLoop(session -> session.writePass().callerFailures().keySet())
+        .get(10, TimeUnit.SECONDS);
+  }
+
   @Test
   void writeReported_whileABuildHoldsTheLock_writesReportedFilesEvenAtTheirStamp_externalWaits()
       throws Exception {

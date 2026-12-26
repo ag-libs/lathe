@@ -78,8 +78,8 @@ public final class LatheMcpServer {
       - Before any build, call verify_change (no arguments): it recompiles the changed files and \
       their callers across modules in seconds, and names any sync a dependent module needs. Prefer \
       it to a mvn or gradle compile.
-      - To check tests, use run_test on a class, method or package. Prefer it to the build's test \
-      command.
+      - To check tests, use run_test on a class, method, package or whole modules. Prefer it to \
+      the build's test command.
 
       Choose by task:
       - Renaming or removing a symbol: ALWAYS use rename_symbol. It rewrites the declaration, its \

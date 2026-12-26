@@ -35,6 +35,9 @@ public final class LatheFlags {
   // leading control character keeps a test's own output from ever matching.
   public static final String TEST_STARTED_MARKER = "\u0001lathe:test-started\t";
   public static final String TEST_FINISHED_MARKER = "\u0001lathe:test-finished\t";
+  // The results sink's last line, once every test has run: without it the JVM ended early, whatever
+  // its exit code (code under test may call System.exit(0)).
+  public static final String RUN_FINISHED_RECORD = "{\"runFinished\":true}";
   // How often the server scans for files changed outside the editor, in ms (default 2000).
   public static final String SCAN_INTERVAL_MS = "lathe.scanIntervalMs";
   // Overrides the user cache root, ~/.cache/lathe by default.

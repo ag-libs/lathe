@@ -13,7 +13,7 @@ Prefer it over text search where the compiler knows better; plain `grep` is fine
 - **Before changing a method's signature or behaviour**: `analyze_change`, for its overrides, users and relevant tests.
 - **Overloaded or polymorphic names**: `find_references`, `find_implementations` and `call_hierarchy`,
   where grep would mix up same-named methods.
-- **One test**: `run_test` replays a test class or method without a reactor build.
+- **Tests**: `run_test` replays a test class or method, or all tests of the `modules` you name, without a reactor build.
 
 ### How to call them
 

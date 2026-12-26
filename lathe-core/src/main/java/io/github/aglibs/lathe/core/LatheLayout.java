@@ -109,6 +109,7 @@ public final class LatheLayout {
   public static final String PARAMS_FILE_PREFIX = "lsp-params-";
   public static final String STAMPS_FILE_PREFIX = "lsp-stamps-";
   private static final String JSON_SUFFIX = ".json";
+  private static final String CALLERS_FILE_PREFIX = "lsp-callers-";
   public static final String DEPENDENCY_SOURCE_FILENAME = ".lathe-source.json";
   public static final String JAR_MAVEN_METADATA_DIR = "META-INF/maven";
   public static final String TYPE_INDEX_FILENAME = "index.json";
@@ -372,6 +373,11 @@ public final class LatheLayout {
 
   public static Path cacheLockFile(final Path cacheEntry) {
     return cacheEntry.resolveSibling(cacheEntry.getFileName() + CACHE_LOCK_SUFFIX);
+  }
+
+  // The server's record of what a tree's unchanged callers were compiled against.
+  public static String callersFileName(final String sourceTree) {
+    return CALLERS_FILE_PREFIX + sourceTree + JSON_SUFFIX;
   }
 
   public static String paramsFileName(final String sourceTree) {

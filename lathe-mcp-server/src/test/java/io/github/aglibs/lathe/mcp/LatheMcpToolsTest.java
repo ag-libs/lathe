@@ -79,7 +79,7 @@ class LatheMcpToolsTest {
     assertThat(tool("rename_symbol").tool().inputSchema().toString())
         .contains("file", "line", "column", "newName");
     assertThat(tool("run_test").tool().inputSchema().toString())
-        .contains("file", "scope", "method");
+        .contains("file", "scope", "method", "modules");
     assertThat(tool("call_hierarchy").tool().inputSchema().toString())
         .contains("file", "line", "column", "direction");
     assertThat(tool("describe_symbol").tool().inputSchema().toString())
@@ -311,6 +311,34 @@ class LatheMcpToolsTest {
     assertThat(call("run_test", Map.of("file", file, "scope", "nope")).isError()).isTrue();
     assertThat(call("run_test", Map.of("file", file, "scope", "method")).isError())
         .isTrue(); // method scope without a method
+  }
+
+  @Test
+  void runTest_modulesWithAFileOrAnUnknownModule_refusedBeforeAnyRun() {
+    assertThat(text(call("run_test", Map.of("modules", List.of("a"), "file", "T.java"))))
+        .isEqualTo("run_test 'modules' runs all tests of each module: leave out file");
+    assertThat(text(call("run_test", Map.of("modules", List.of()))))
+        .isEqualTo("run_test requires a 'file' or a 'modules' argument");
+    assertThat(text(call("run_test", Map.of("modules", List.of("nowhere", "else/")))))
+        .startsWith("no module nowhere, else: ");
+  }
+
+  @Test
+  void routingPaths_modules_absoluteOnesRouteAndABlankFileDoesNot() {
+    final Path other = tmp.resolve("other");
+
+    assertThat(
+            LatheMcpTools.routingPaths(
+                request(Map.of("modules", List.of("core", other.resolve("core").toString())))))
+        .containsExactly(other.resolve("core"));
+    assertThat(
+            LatheMcpTools.routingPaths(
+                request(Map.of("file", "", "modules", List.of("core"), "root", other.toString()))))
+        .containsExactly(other);
+  }
+
+  private static CallToolRequest request(final Map<String, Object> arguments) {
+    return CallToolRequest.builder("run_test").arguments(arguments).build();
   }
 
   @Test

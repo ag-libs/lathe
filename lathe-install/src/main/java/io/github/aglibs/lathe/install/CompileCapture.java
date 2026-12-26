@@ -100,6 +100,8 @@ public final class CompileCapture {
       final List<Path> resourceDirs,
       final Map<Path, Long> mtimesBeforeCompile)
       throws IOException {
+    // Every class is the build's now, compiled against the sources as they are.
+    Files.deleteIfExists(moduleDir.resolve(LatheLayout.callersFileName(config.sourceTree())));
     final Path classesMirror = moduleDir.resolve(config.sourceTree());
     FileUtil.replaceDir(Path.of(config.outputDir()), classesMirror);
     for (final Path resources : resourceDirs) {

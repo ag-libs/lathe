@@ -153,7 +153,13 @@ final class WorkspaceSession {
     this.verifier = new ChangeVerifier(state, router, writePass, features);
     this.runs =
         new RunCoordinator(
-            client, eventLoop, state, reactorIndex, verifier, this::reconcileForVerify);
+            client,
+            eventLoop,
+            state,
+            reactorIndex,
+            verifier,
+            new CallerRebuild(eventLoop, state, reactorIndex, writePass, verifier),
+            this::reconcileForVerify);
     this.renames = new RenameService(eventLoop, state, reactorIndex, router, search, docs);
   }
 

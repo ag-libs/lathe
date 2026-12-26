@@ -2,6 +2,7 @@ package io.github.aglibs.lathe.server.run;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.aglibs.lathe.core.LatheFlags;
 import io.github.aglibs.lathe.server.TestProcess;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -169,6 +170,27 @@ final class LaunchSessionTest {
     final var session = launchSession(start("exit", "0"), sink);
 
     assertThat(session.onExit().get(TIMEOUT_SECONDS, TimeUnit.SECONDS).testResults()).hasSize(1);
+  }
+
+  // Code under test may end the JVM with System.exit(0): the exit code alone does not say that
+  // every test ran.
+  @Test
+  void onExit_sinkWithAndWithoutItsLastRecord_saysWhetherTheRunFinished(@TempDir final Path dir)
+      throws IOException, ExecutionException, InterruptedException, TimeoutException {
+    final Path cut = dir.resolve("cut.ndjson");
+    Files.writeString(cut, PASSES, StandardCharsets.UTF_8);
+    final Path whole = dir.resolve("whole.ndjson");
+    Files.writeString(
+        whole, PASSES + LatheFlags.RUN_FINISHED_RECORD + "\n", StandardCharsets.UTF_8);
+
+    final LaunchOutcome stopped =
+        launchSession(start("exit", "0"), cut).onExit().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    final LaunchOutcome finished =
+        launchSession(start("exit", "0"), whole).onExit().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+    assertThat(stopped.finished()).isFalse();
+    assertThat(finished.finished()).isTrue();
+    assertThat(finished.testResults()).hasSize(1);
   }
 
   @Test
