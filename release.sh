@@ -93,12 +93,14 @@ python3 -I dev/central_usage.py || [ "$dry_run" -eq 1 ] \
 # address leaves unrelated dependencies' <version> tags untouched.
 # Every tracked text doc is a candidate, so a new guide or client README with a snippet is bumped
 # without editing this list. Dated records (design docs, gaps, dev notes) mention past versions on
-# purpose and are left alone, as are the docs that use a version only as an example (the release
-# process, the roadmap, the design doc), which would otherwise trip the leftover check below.
+# purpose and are left alone, as are the agent results, which name the versions they measured, and
+# the docs that use a version only as an example (the release process, the roadmap, the design doc).
+# All of them would otherwise trip the leftover check below.
 public_docs=(
   -- '*.md' '*.txt'
   ':!docs/done/' ':!docs/planned/' ':!docs/potential/' ':!docs/gaps/' ':!dev/'
   ':!RELEASING.md' ':!docs/roadmap.md' ':!docs/lathe-design.md' ':!docs/design-index.md'
+  ':!docs/guide/agent-results.md'
 )
 mapfile -t docs < <(git ls-files "${public_docs[@]}")
 for f in "${docs[@]}"; do
