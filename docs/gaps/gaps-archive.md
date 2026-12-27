@@ -12599,6 +12599,39 @@ Regression:
 
 # Workspace lifecycle (resolved)
 
+## WS-61 — The first Maven build leaves out of the mirror the files a build adds after compiling — done
+
+**Status: done** (2026-12-27; triaged 2026-12-27: it meets every new user of such a project right after the documented first build, until a sync)
+
+**Kind: bug**
+
+**Value: high — Size: S**
+
+**Affects: the editors and MCP, on Maven projects whose build writes files into its output after compiling.**
+
+Found by the prerelease check on Helidon (2026-12-27, `main` at `d3de3ebd5`, Helidon at `27a692eb0d`); `0.4.2` does the same.
+
+### Observed behaviour
+
+After the first build of a fresh checkout, 140 files of Helidon's `target/classes` were missing from `.lathe/`, nearly all of them `META-INF/services` entries.
+So an edited blueprint never regenerated its builder, and tests that load a service failed in Lathe alone, such as `JdbcClientBuilderTest`.
+One sync added the files.
+
+### Cause
+
+[WS-15](#ws-15--annotation-processors-built-in-the-reactor-never-run-in-process--done) copies such files when the session ends, but only in a build that holds the reactor lock.
+A first build holds none, as `.lathe/` does not exist when it starts.
+
+### Resolution
+
+The session end takes the lock when the build held none and `.lathe/` exists by then, and copies the files in either case.
+
+### Regression targets
+
+- `LatheLifecycleParticipantTest.afterSessionEnd_firstBuildOfAFreshCheckout_lateOutputCopiedAndLockReleased`
+
+---
+
 ## WS-59 — On Maven, only Neovim sets a project up without changing it — done
 
 **Status: done** (2026-12-08; accepted 2026-12-08: the release that evaluates Lathe through MCP assumes a project set up by hand, so every editor and agent user needs a way that changes nothing in the project; filed 2026-12-08)
