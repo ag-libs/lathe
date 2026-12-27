@@ -7,6 +7,7 @@ In short:
 - **The same correctness.** Every task was judged by the compiler or by the project's own tests, never by Lathe, and both setups got the same results.
 - **Refactoring across a large codebase: minutes instead of tens of minutes.** Renaming one overload among several, or adding a method to every implementation of an interface, took the agent a fifth of the time or less with Lathe, at about 10% lower cost.
 - **Everyday small fixes: about the same.** On five real one-module bug fixes, the agent with Lathe cost 1% more and took about as long.
+- **Tests without a build.** The agent runs all tests of one or more modules in one call, 1.5 to 1.9 times as fast as Maven on three projects that were already compiled.
 
 So you can install Lathe and leave it on: it pays off on cross-module changes and does not get in the way of small ones.
 
@@ -18,7 +19,7 @@ So you can install Lathe and leave it on: it pays off on cross-module changes an
 - **Projects:** [Gson](https://github.com/google/gson), [Dropwizard](https://github.com/dropwizard/dropwizard), [Spring PetClinic](https://github.com/spring-projects/spring-petclinic) and [Helidon](https://github.com/helidon-io/helidon), set up with Lathe as this guide describes: synced, with test launches captured by the first build.
 - **Correct** means the change compiles and touches exactly the call sites javac names (for a rename), or passes the tests the project's own pull request added (for a real fix).
 - **Repeats:** every task ran 4 or 5 times in each setup; the numbers are medians, and a ratio is Lathe's median divided by grep's.
-- **Lathe:** development builds after `0.4.99`, with the fixes the runs found; those fixes ship in the next release.
+- **Lathe:** development builds from before `0.4.2`, with the fixes the runs found; the runs were not repeated on later versions.
 
 ## Refactoring across a codebase
 
@@ -35,7 +36,7 @@ Across the refactoring tasks of each round (the geometric mean of the per-task r
 
 Without Lathe, the agent finds the call sites grep cannot tell apart by building the project again and again; on Gson one `mvn verify` took 5 to 10 minutes (plain serial Maven: a faster build narrows the gap, it does not close it).
 With Lathe, it finds them and checks its edit with `verify_change` and `run_test`, in seconds.
-It takes more turns for that (about 1.5 times as many), but short ones, so the cost does not grow.
+It makes more calls for that: Claude Code counts about 1.5 times as many turns, though only 1.1 to 1.3 times as many requests to the model, and they are short ones, so the cost does not grow.
 
 ## Everyday small fixes
 
@@ -55,8 +56,32 @@ All 40 runs were correct.
 These fixes take the agent 5 to 17 turns and about two minutes or less either way.
 With Lathe it adds a few turns (it loads Lathe's tools and checks its edit), but `run_test` replaces a slower Maven test run, so cost stays where it was; time moves either way by a few seconds, within the noise.
 
+## Running tests
+
+`run_test` runs a method, a class, a package, or all tests of the modules the agent names.
+It starts the tests with the settings your build recorded, on the classes Lathe compiled, so there is no build to wait for.
+When a test fails, the result gives the causes of the failure and the lines in your project's code it came from.
+
+These are the times for all tests of a project, without an agent:
+
+| Project | Tests | Maven | Lathe, first run | Lathe, next run |
+| --- | --- | --- | --- | --- |
+| Gson | 4,998 | 10.5 s | 6.7 s | 3.9 s |
+| [EqualsVerifier](https://github.com/jqno/equalsverifier) | 1,456 | 23.5 s | 15.5 s | 13.7 s |
+| Dropwizard | 2,101 | 307 s | 161 s | 157 s |
+
+The first run includes starting Lathe; the next one is in the same session.
+Maven is a serial `mvn -o test` on Maven 3.10.3 after a full build, with the build cache off; in Dropwizard it compiled a few modules again on every run.
+The numbers are medians of four runs, two for Dropwizard, on one laptop, with a build of the code after `0.4.2`.
+In Gson and EqualsVerifier, Lathe and Maven gave the same results.
+In Dropwizard, four tests failed only in Lathe, because they need environment variables the build sets (see below), and two modules differed in how many tests counted as skipped.
+
 ## Where Lathe does not help
 
+- **Tests that need more of the build's setup.** Lathe does not yet pass on environment variables set in the build file, and runs a module's test classes in one JVM even where the build starts one for each class.
+  A package or module run also includes tests the build leaves out by tag.
+  So a few tests that pass in the build, or that it skips, can fail in Lathe: run those with the build.
+  [What Lathe records, and its limits](test-capture.md#requirements-and-current-limits)
 - **A question one grep answers.** For a distinctive name in a small project, both setups give the same answer, and the agent with Lathe paid up to 1.4 times as much for it on Spring PetClinic.
 - **A workspace out of sync.** In a checkout whose build files changed since the last sync, Lathe asks for a sync before it checks an edit; in a module whose tests the build never ran, `run_test` asks for a capture first.
   Each costs the agent a detour of a few turns.

@@ -6,8 +6,9 @@
 Lathe is a Java language server that learns your project from its build.
 It runs `javac` as you edit using compiler settings from Maven, Gradle, or the OpenJDK `make` build.
 When one module generates a class and another imports it, you can follow that import straight to the generated Java source.
+Coding agents such as Claude Code get the same answers through Lathe's MCP server.
 
-[Set up a project](#set-up-a-project) · [Editors](#editors) · [Compared with JDT LS](#compared-with-jdt-ls) · [AI agents](#ai-agents)
+[Set up a project](#set-up-a-project) · [Editors](#editors) · [AI agents](#ai-agents) · [Compared with JDT LS](#compared-with-jdt-ls)
 
 ![Java completion, diagnostics, running, debugging and testing with Lathe in Neovim](docs/demo-06ba7580.gif)
 
@@ -25,7 +26,7 @@ Your usual builds then keep that workspace current, and Lathe writes a `.gitigno
 You can instead try Lathe without changing the build: on Maven, run `mvn -N io.github.ag-libs:lathe-maven-plugin:personal` and then the first build it prints ([details](docs/guide/maven.md#set-up-without-changing-the-project)); on Gradle, pass a [personal init script](docs/guide/gradle.md#setup); in Neovim, open a Java file and run `:LatheInit`, which does either for you.
 It sets up only the checkout you run it in, and only its sync script (`.lathe/lathe-sync.sh`, or `:LatheSync` in Neovim) refreshes it; a plain `mvn` or `gradle` run does not.
 
-The first build compiles every module and records how your tests launch without running them, so the editor can run and debug them later.
+The first build compiles every module and records how your tests launch without running them, so your editor or coding agent can run them later.
 
 <details>
 <summary>Maven</summary>
@@ -189,6 +190,27 @@ Lathe's run, test, and debug controls are currently available in Neovim.
 
 [VS Code and Cursor guide](docs/guide/editors/vscode.md)
 
+## AI agents
+
+Lathe's MCP server gives your coding agent the Java compiler's answers, so it can change code across modules and check it in seconds instead of rebuilding.
+With grep alone, an agent can't tell one overload from another or see a call through an interface, so it finds out by building the project, again and again.
+With Lathe, it gets the exact callers and implementations, checks an edit against every caller, and runs the tests of one or more modules without a build.
+After changing a method signature, ask your agent “Which callers in other modules still need updating?”
+
+The [first build](#set-up-a-project) installs the MCP launcher.
+Register it once: it serves all your projects and their worktrees, each on the JDK its build uses.
+For Claude Code on Linux or macOS (for Windows and other agents, see [Connect your agent](docs/guide/ai-agents.md)):
+
+```sh
+claude mcp add --scope user --transport stdio lathe -- ~/.cache/lathe/latest/lathe-mcp-launcher.sh
+```
+
+In [our benchmarks](docs/guide/agent-results.md) on Gson, Dropwizard and Helidon, Claude Code with Lathe stayed as correct as with grep alone.
+It finished cross-module refactors in a fifth of the time or less, at slightly lower cost, and cost about the same on small fixes, so you can leave Lathe on.
+All tests of three open-source projects ran 1.5 to 1.9 times as fast as with Maven on compiled code.
+
+[Connect your agent](docs/guide/ai-agents.md) · [Benchmark results, and where Lathe does not help](docs/guide/agent-results.md)
+
 ## Compared with JDT LS
 
 Measured against Eclipse JDT LS 1.63.0 (`jdtls`), the Java language server most editors use, at the same 2 GB heap, on Helidon unless noted:
@@ -210,19 +232,6 @@ Measured against Eclipse JDT LS 1.63.0 (`jdtls`), the Java language server most 
 ³ The sync you confirm, which runs your build.
 
 [How it was measured](docs/guide/jdtls-comparison.md) · [Feature by feature](docs/guide/jdtls-features.md)
-
-## AI agents
-
-With grep and the build alone, a coding agent guesses at Java: text search can't tell one overload from another or see a call through an interface, so the agent finds out by building the project, again and again.
-Lathe's MCP server gives it the compiler's answers instead: the exact callers and implementations across modules, and an edit checked against every caller in seconds, with the same settings as your build.
-After changing a method signature, ask your agent “Which callers in other modules still need updating?”
-The first build installs the MCP launcher.
-Register it once with your agent: it serves all your projects and their worktrees, each on the JDK its build uses.
-
-In our benchmarks on Gson, Dropwizard and Helidon, Claude Code with Lathe stayed as correct as with grep alone.
-It finished cross-module refactors in a fifth of the time or less, at slightly lower cost, and cost about the same on small fixes, so you can leave Lathe on.
-
-[Connect your agent](docs/guide/ai-agents.md) · [Benchmark results](docs/guide/agent-results.md)
 
 ## Documentation
 
