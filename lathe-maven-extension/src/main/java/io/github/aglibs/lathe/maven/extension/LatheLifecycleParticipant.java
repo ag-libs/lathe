@@ -106,11 +106,17 @@ public final class LatheLifecycleParticipant extends AbstractMavenLifecycleParti
   public void afterSessionEnd(final MavenSession session) {
     try {
       if (buildLock != null) {
-        mirrorLateOutputs(buildLock.latheDir().getParent());
         recordBuilt(buildLock.latheDir().getParent(), succeeded(session));
       }
 
       if (workspaceRoot != null) {
+        // A first build holds no lock, as .lathe/ did not exist when it started: taken for these
+        // writes, since a server may have opened the workspace the sync wrote.
+        if (buildLock == null) {
+          startReactorLock(workspaceRoot.resolve(LatheLayout.LATHE_DIR));
+        }
+
+        mirrorLateOutputs(workspaceRoot);
         refreshBuildFiles(workspaceRoot, session.getProjects(), pomsAtStart);
       }
     } finally {

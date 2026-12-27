@@ -183,6 +183,7 @@ class LatheLifecycleParticipantTest {
     final Path unreadable = Files.createDirectories(root.resolve("apt/target/classes/sub"));
     writeManifest(
         root, List.of(), new OutputData("apt/target/classes", "apt", LatheLayout.CLASSES_DIR));
+    participant.readReactor(root, List.of());
     participant.startReactorLock(latheDir);
     final var session =
         new MavenSession(
@@ -301,6 +302,29 @@ class LatheLifecycleParticipantTest {
     assertThat(manifest(root).buildFiles())
         .containsExactly(new BuildFileData("core/pom.xml", FileUtil.fingerprint(corePom)));
     assertThat(lockFile(root.resolve(LatheLayout.LATHE_DIR))).doesNotExist();
+  }
+
+  // It completes the mirror too: the first build is often the only one before the editor or the
+  // agent starts, and Helidon's generators stay off without the services file it adds.
+  @Test
+  void afterSessionEnd_firstBuildOfAFreshCheckout_lateOutputCopiedAndLockReleased(
+      @TempDir final Path root) throws Exception {
+    final Path service = Path.of("META-INF/services/javax.annotation.processing.Processor");
+    final Path latheDir = root.resolve(LatheLayout.LATHE_DIR);
+    final var participant = new LatheLifecycleParticipant();
+    participant.readReactor(root, List.of());
+    participant.startReactorLock(latheDir);
+    final Path mirror = Files.createDirectories(latheDir.resolve("apt/classes"));
+    final Path built = root.resolve("apt/target/classes").resolve(service);
+    Files.createDirectories(built.getParent());
+    Files.writeString(built, "com.example.AptProcessor");
+    writeManifest(
+        root, List.of(), new OutputData("apt/target/classes", "apt", LatheLayout.CLASSES_DIR));
+
+    participant.afterSessionEnd(session(List.of()));
+
+    assertThat(mirror.resolve(service)).hasContent("com.example.AptProcessor");
+    assertThat(lockFile(latheDir)).doesNotExist();
   }
 
   // As Maven reads a reactor project: its file, and the model it held then.
