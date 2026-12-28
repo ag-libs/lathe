@@ -638,8 +638,13 @@ public final class LatheEngine {
     return (session, cancel, progress) ->
         session
             .reconcileForVerify()
-            .thenCompose(outcome -> session.diagnosticsFuture(uri, content, VERSION))
-            .thenCompose(diagnostics -> work.start(session, uri, diagnostics, cancel, progress));
+            .thenCompose(
+                outcome ->
+                    session.queryFuture(
+                        uri,
+                        content,
+                        VERSION,
+                        diagnostics -> work.start(session, uri, diagnostics, cancel, progress)));
   }
 
   // A read tool's answer and the notes on the files it is about, in one request: the notes are
@@ -1632,19 +1637,26 @@ public final class LatheEngine {
       final int depth) {
     ValidCheck.check().assertTrue(depth >= 1 && depth <= MAX_CALL_DEPTH, "depth").validate();
     final boolean incoming = direction == CallDirection.INCOMING;
-    return noted(
-            List.of(file),
-            positionWork(
-                file,
-                line,
-                column,
-                (session, uri, pos, cancel, progress) ->
-                    session.search().prepareCallHierarchyFuture(uri, pos)))
-        .map(
-            items ->
-                items.isEmpty()
-                    ? new LatheCallHierarchy(incoming, depth, 0, false, List.of())
-                    : callTree(items.get(0), incoming, scope, maxResults, depth));
+    final String fileUri = LatheUri.fromPath(file);
+    // Each level is a request of its own on the file's document.
+    host.execute(session -> session.queryStarted(fileUri));
+    try {
+      return noted(
+              List.of(file),
+              positionWork(
+                  file,
+                  line,
+                  column,
+                  (session, uri, pos, cancel, progress) ->
+                      session.search().prepareCallHierarchyFuture(uri, pos)))
+          .map(
+              items ->
+                  items.isEmpty()
+                      ? new LatheCallHierarchy(incoming, depth, 0, false, List.of())
+                      : callTree(items.get(0), incoming, scope, maxResults, depth));
+    } finally {
+      host.execute(session -> session.queryEnded(fileUri));
+    }
   }
 
   // Breadth-first, so a cap keeps a whole level before any of the next. Each method is expanded

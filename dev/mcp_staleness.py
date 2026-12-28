@@ -284,6 +284,10 @@ def s_add_use_delete(pr: Probe):
     pr.record(not pr.mirror_class(mod, pkg, "LatheProbeType").exists(),
               "A11b mirror dropped LatheProbeType.class after the file rename")
 
+    ml, mc = locate(moved, "latheProbeValue2")
+    pr.check("A11c a search reaching a file moved since it was asked about answers (MC-124)", "find_references",
+             {"file": str(moved), "line": ml, "column": mc}, lambda t: "NoSuchFile" not in t)
+
     moved.unlink()
     pr.check("A12 search_symbols after delete finds nothing", "search_symbols",
              {"query": "LatheProbeMoved"}, gone("LatheProbeMoved"), settle=True)

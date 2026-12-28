@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,7 +38,13 @@ final class DiskEdits {
       final Set<Path> changed) {
     IOUtil.unchecked(() -> LatheLock.acquire(LatheLayout.reactorLockFile(latheDir)));
     try {
-      textEdits.forEach(DiskEdits::applyFileEdits);
+      // All read before the first write, so a file that cannot be read leaves every file as it was.
+      final Map<Path, String> updated = new LinkedHashMap<>();
+      textEdits.forEach(
+          (uri, edits) -> updated.put(LatheUri.toPath(uri), edited(LatheUri.toPath(uri), edits)));
+      updated.forEach(
+          (path, content) ->
+              IOUtil.unchecked(() -> Files.writeString(path, content, StandardCharsets.UTF_8)));
       moves.forEach(
           (oldUri, newUri) ->
               IOUtil.unchecked(() -> Files.move(LatheUri.toPath(oldUri), LatheUri.toPath(newUri))));
@@ -54,8 +61,7 @@ final class DiskEdits {
     }
   }
 
-  private static void applyFileEdits(final String uri, final List<TextEdit> edits) {
-    final var path = LatheUri.toPath(uri);
+  private static String edited(final Path path, final List<TextEdit> edits) {
     final String content = IOUtil.unchecked(() -> Files.readString(path, StandardCharsets.UTF_8));
     final var diskEdits = new ArrayList<TextEdit>();
     for (final TextEdit edit : edits) {
@@ -75,7 +81,6 @@ final class DiskEdits {
       diskEdits.add(new TextEdit(edit.getRange(), replacement));
     }
 
-    final String updated = Positions.applyEdits(content, List.copyOf(diskEdits));
-    IOUtil.unchecked(() -> Files.writeString(path, updated, StandardCharsets.UTF_8));
+    return Positions.applyEdits(content, List.copyOf(diskEdits));
   }
 }

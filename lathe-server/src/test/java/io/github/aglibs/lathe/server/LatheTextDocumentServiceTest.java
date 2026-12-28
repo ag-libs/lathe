@@ -422,6 +422,61 @@ class LatheTextDocumentServiceTest extends ServiceTestBase {
     assertThat(engineDiagnostics(uri, fixed).get(TIMEOUT_S, TimeUnit.SECONDS)).isEmpty();
   }
 
+  // A parallel call's scan must not take the document from under a query, which would then answer
+  // as if the file had no such name; the scan after the last query closes it.
+  @Test
+  void queryFuture_fileDeletedMeanwhile_keepsTheDocumentUntilTheLastQueryEnds() throws Exception {
+    final Path user = depWithUsers(1).users().get(0);
+    final String uri = user.toUri().toString();
+    final String content = Files.readString(user);
+    host.setDocumentsFollowDisk(true);
+    host.initialize(tmp);
+    awaitStartup();
+    final var firstWork = new CompletableFuture<String>();
+    final var secondWork = new CompletableFuture<String>();
+    final var first =
+        host.onLoopFuture(session -> session.queryFuture(uri, content, 1, found -> firstWork));
+    final var second =
+        host.onLoopFuture(session -> session.queryFuture(uri, content, 1, found -> secondWork));
+    engineDiagnostics(uri, content).get(TIMEOUT_S, TimeUnit.SECONDS);
+    Files.delete(user);
+
+    assertThat(openAfterAScan()).as("both run").isEqualTo(1);
+    firstWork.complete("first");
+    assertThat(first.get(TIMEOUT_S, TimeUnit.SECONDS)).isEqualTo("first");
+    assertThat(openAfterAScan()).as("the second still runs").isEqualTo(1);
+    secondWork.completeExceptionally(new IllegalStateException("second"));
+    assertThatThrownBy(() -> second.get(TIMEOUT_S, TimeUnit.SECONDS)).hasRootCauseMessage("second");
+    assertThat(openAfterAScan()).as("none runs").isZero();
+  }
+
+  // A call hierarchy asks once per level; between two of its requests none runs.
+  @Test
+  void queryStarted_fileDeletedBetweenRequests_keepsTheDocumentUntilQueryEnded() throws Exception {
+    final Path user = depWithUsers(1).users().get(0);
+    final String uri = user.toUri().toString();
+    final String content = Files.readString(user);
+    host.setDocumentsFollowDisk(true);
+    host.initialize(tmp);
+    awaitStartup();
+    host.execute(session -> session.queryStarted(uri));
+    host.onLoopFuture(
+            session ->
+                session.queryFuture(
+                    uri, content, 1, found -> CompletableFuture.completedFuture("prepared")))
+        .get(TIMEOUT_S, TimeUnit.SECONDS);
+    Files.delete(user);
+
+    assertThat(openAfterAScan()).as("between requests").isEqualTo(1);
+    host.execute(session -> session.queryEnded(uri));
+    assertThat(openAfterAScan()).as("the query ended").isZero();
+  }
+
+  private int openAfterAScan() throws Exception {
+    reconcileForVerify().get(TIMEOUT_S, TimeUnit.SECONDS);
+    return host.onLoop(WorkspaceSession::engineCompileCount).get(TIMEOUT_S, TimeUnit.SECONDS);
+  }
+
   private CompletableFuture<List<Diagnostic>> engineDiagnostics(
       final String uri, final String content) {
     return host.onLoopFuture(session -> session.diagnosticsFuture(uri, content, 1));
