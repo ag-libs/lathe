@@ -220,6 +220,33 @@ class ReferenceCandidatePlannerTest {
   }
 
   @Test
+  void planCandidates_typeNamedByItsFullNameOnly_returnsFile() throws IOException {
+    final Path annotated =
+        write("Annotated.java", "package app; class Annotated { @com.example.Id int id; }");
+    final Path nested =
+        write("NestedUse.java", "package app; class NestedUse { com.example.Outer.Id id; }");
+    write("OtherId.java", "package app; import org.example.Id; class OtherId { Id id; }");
+
+    assertThat(plan(type("com.example.Id", "Id"))).contains(uri(annotated));
+    assertThat(plan(type("com.example.Outer$Id", "Id"))).contains(uri(nested));
+    assertThat(plan(type("com.example.Id", "Id"))).doesNotContain(uri(src.resolve("OtherId.java")));
+  }
+
+  @Test
+  void planCandidates_nestedTypeInheritedThroughASubtype_returnsFile() throws IOException {
+    final Path user =
+        write("User.java", "package app; import lib.Mid; class User extends Mid { Inner i; }");
+    write("Other.java", "package app; import lib2.Else; class Other extends Else { Inner i; }");
+    final var types =
+        reactorIndex(
+            entry("com.example.Base"),
+            entry("lib.Mid", "com.example.Base"),
+            entry("app.User", "lib.Mid"));
+
+    assertThat(plan(types, type("com.example.Base$Inner", "Inner"))).containsExactly(uri(user));
+  }
+
+  @Test
   void planCandidates_noImport_excludesFile() throws IOException {
     write(
         "C.java",

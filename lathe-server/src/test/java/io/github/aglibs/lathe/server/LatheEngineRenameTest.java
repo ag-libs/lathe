@@ -1217,6 +1217,35 @@ class LatheEngineRenameTest extends LatheEngineTestBase {
   }
 
   @Test
+  void rename_typeNamedWithoutAnImport_renamesEveryUse() throws Exception {
+    final String baseSource =
+        "package com.example;\npublic class Base { public static class Inner {} }\n";
+    final Path base = TestCompiler.writeModuleSource(tmp, "com/example/Base.java", baseSource);
+    final Path mid =
+        TestCompiler.writeModuleSource(
+            tmp,
+            "com/example/Mid.java",
+            "package com.example;\npublic class Mid extends Base {}\n");
+    final Path fullName =
+        TestCompiler.writeModuleSource(
+            tmp,
+            "com/other/FullName.java",
+            "package com.other;\nclass FullName { com.example.Base.Inner a; }\n");
+    final Path inherits =
+        TestCompiler.writeModuleSource(
+            tmp,
+            "com/other/Inherits.java",
+            "package com.other;\nimport com.example.Mid;\nclass Inherits extends Mid { Inner b; }\n");
+    compileIntoMirror(base, mid, fullName, inherits);
+    engine = new LatheEngine(tmp);
+
+    renameAt(base, baseSource, "Inner", "Nested");
+
+    assertThat(Files.readString(fullName)).contains("com.example.Base.Nested a");
+    assertThat(Files.readString(inherits)).contains("Nested b");
+  }
+
+  @Test
   void rename_nestedType_renamesTheDeclarationAndEveryUse() throws Exception {
     final NestedFixture fx = nestedFixture();
     engine = new LatheEngine(tmp);

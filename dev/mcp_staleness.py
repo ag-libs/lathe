@@ -243,6 +243,9 @@ def s_add_use_delete(pr: Probe):
     dl, dc = locate(up, "latheProbeValue")
     pr.check("A4 find_references on new method finds the downstream use", "find_references",
              {"file": str(up), "line": dl, "column": dc}, lambda t: down.name in t)
+    tl, tc = locate(up, "LatheProbeType {")
+    pr.check("A4b find_references on the type finds a use by its full name only (FR-042)", "find_references",
+             {"file": str(up), "line": tl, "column": tc}, lambda t: down.name in t)
     pr.check("A5 call_hierarchy incoming finds the downstream caller", "call_hierarchy",
              {"file": str(up), "line": dl, "column": dc, "direction": "incoming"}, lambda t: "latheProbeUse" in t)
 
