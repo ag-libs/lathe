@@ -1300,6 +1300,28 @@ class LatheEngineRenameTest extends LatheEngineTestBase {
     assertThat(tmp.resolve(".lathe/lathe.lock")).doesNotExist();
   }
 
+  // The first rename moves the caller's file, which the engine had opened for it.
+  @Test
+  void rename_methodCalledFromATypeRenamedBefore_editsTheMovedFile() throws Exception {
+    final String calleeSource =
+        "package com.example;\npublic class Callee {\n  public void greet() {}\n}\n";
+    final Path callee =
+        TestCompiler.writeModuleSource(tmp, "com/example/Callee.java", calleeSource);
+    final String callerSource =
+        "package com.example;\npublic class Caller { void run(Callee c) { c.greet(); } }\n";
+    final Path caller =
+        TestCompiler.writeModuleSource(tmp, "com/example/Caller.java", callerSource);
+    compileIntoMirror(callee, caller);
+    engine = new LatheEngine(tmp);
+
+    renameAt(caller, callerSource, "Caller", "Invoker");
+    renameAt(callee, calleeSource, "greet", "welcome");
+
+    assertThat(caller).doesNotExist();
+    assertThat(Files.readString(caller.resolveSibling("Invoker.java"))).contains("c.welcome()");
+    assertThat(Files.readString(callee)).contains("void welcome()");
+  }
+
   @Test
   void rename_moreFilesThanTheBulkThreshold_compilesEveryFileIntoTheMirror() throws Exception {
     final var sources = new LinkedHashMap<String, String>();

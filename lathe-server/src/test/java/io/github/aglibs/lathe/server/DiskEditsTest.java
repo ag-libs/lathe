@@ -1,12 +1,14 @@
 package io.github.aglibs.lathe.server;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.aglibs.lathe.core.LatheLayout;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -65,6 +67,21 @@ class DiskEditsTest {
     final var edit = new TextEdit(new Range(new Position(1, 0), new Position(1, 3)), "newName");
 
     assertThat(apply("first\r\nold\nlast", List.of(edit))).isEqualTo("first\r\nnewName\nlast");
+  }
+
+  @Test
+  void apply_oneFileMissing_editsNoFile() throws Exception {
+    final var edit = new TextEdit(new Range(new Position(0, 0), new Position(0, 3)), "new");
+    final var edits = new LinkedHashMap<String, List<TextEdit>>();
+    final Path present = Files.writeString(tmp.resolve("Present.java"), "old");
+    edits.put(present.toUri().toString(), List.of(edit));
+    edits.put(tmp.resolve("Gone.java").toUri().toString(), List.of(edit));
+    final Path lathe = Files.createDirectories(tmp.resolve(LatheLayout.LATHE_DIR));
+
+    assertThatThrownBy(
+            () -> new DiskEdits(lathe, written -> {}).apply(edits, Map.of(), Set.of(present)))
+        .hasMessageContaining("Gone.java");
+    assertThat(present).hasContent("old");
   }
 
   private String apply(final String content, final List<TextEdit> edits) throws IOException {

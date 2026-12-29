@@ -352,6 +352,20 @@ class LatheEngineNavigationTest extends LatheEngineTestBase {
                     && r.location().snippet().contains("greet"));
   }
 
+  @Test
+  void references_fileQueriedBeforeWasDeleted_listsNoUseInIt() throws Exception {
+    final GreetFixture fx = crossPackageGreetFixture();
+    engine = new LatheEngine(tmp);
+    engine.diagnostics(fx.caller()).value();
+    Files.delete(fx.caller());
+
+    final var pos = positionOf(fx.calleeSource(), "greet");
+    final LatheReferences references =
+        engine.references(fx.callee(), pos.getLine(), pos.getCharacter(), 50, ANY_ACCESS).value();
+
+    assertThat(references.references()).isEmpty();
+  }
+
   // FR-038: references to an override are the calls that can reach it, through its class, a
   // subclass or a supertype it overrides; not every call of the method it overrides, as the
   // calls on an unrelated class that overrides it too can never reach it.

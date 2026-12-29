@@ -27,6 +27,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -112,6 +113,8 @@ final class WorkspaceSession {
   // Per file, the engine's last compile: an unchanged file asked again, or by calls running in
   // parallel, shares it instead of compiling once per tool call.
   private final Map<String, EngineCompile> engineCompiles = new HashMap<>();
+  // Per file, how many of the engine's queries run on its document now.
+  private final Map<String, Integer> queriesRunning = new HashMap<>();
 
   WorkspaceSession(
       final LatheLanguageClient client,
@@ -143,6 +146,7 @@ final class WorkspaceSession {
                 reread -> {
                   if (documentsFollowDisk) {
                     reread.forEach(this::reloadFromDisk);
+                    closeDocumentsGoneFromDisk();
                   }
                 },
                 this::refreshOpenFiles,
@@ -444,6 +448,31 @@ final class WorkspaceSession {
     return result;
   }
 
+  // The engine's work on a file, given its diagnostics. The document stays open until it ends.
+  <T> CompletableFuture<T> queryFuture(
+      final String uri,
+      final String content,
+      final int version,
+      final Function<List<Diagnostic>, CompletableFuture<T>> work) {
+    final CompletableFuture<List<Diagnostic>> diagnostics =
+        diagnosticsFuture(uri, content, version);
+    queryStarted(uri);
+    return diagnostics
+        .thenCompose(work)
+        .whenComplete((result, failure) -> eventLoop.execute(() -> queryEnded(uri)));
+  }
+
+  // Around a query of several requests, each needing the file's document.
+  void queryStarted(final String uri) {
+    eventLoop.checkOnLoop();
+    queriesRunning.merge(uri, 1, Integer::sum);
+  }
+
+  void queryEnded(final String uri) {
+    eventLoop.checkOnLoop();
+    queriesRunning.computeIfPresent(uri, (key, count) -> count > 1 ? count - 1 : null);
+  }
+
   int engineCompileCount() {
     eventLoop.checkOnLoop();
     return engineCompiles.size();
@@ -565,6 +594,17 @@ final class WorkspaceSession {
                 engineCompiles.remove(uri);
               });
     }
+  }
+
+  // No editor closes the engine's documents: one whose file was moved or deleted would stay in
+  // every search, naming a file that is gone. One a query still runs on stays until a later pass:
+  // without it the query would answer as if the file had no such name.
+  private void closeDocumentsGoneFromDisk() {
+    docs.uris().stream()
+        .filter(LatheUri::isFileUri)
+        .filter(uri -> !queriesRunning.containsKey(uri))
+        .filter(uri -> Files.notExists(LatheUri.toPath(uri)))
+        .forEach(this::onClose);
   }
 
   // A rename member's formatted text is what its commit compiles.

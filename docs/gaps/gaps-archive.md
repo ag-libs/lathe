@@ -17061,6 +17061,45 @@ nothing (WARN) when the list is empty.
 
 # MCP / Agent Facade (resolved)
 
+## MC-124 — A file the session asked about and that was then moved or deleted fails every later search — done
+
+**Status: done** (2026-12-27; triaged 2026-12-27: `rename_symbol` on a public type is enough, and the searches fail until the session restarts)
+
+**Kind: bug**
+
+**Value: high — Size: S**
+
+**Affects: MCP `find_references`, `call_hierarchy` and `rename_symbol`, among others.**
+
+Found by an exploratory round before a release (2026-12-27, `main` at `315fea94e`) on Petclinic and EqualsVerifier; `0.4.2` does the same.
+
+### Observed behaviour
+
+Rename the class `PetTypeFormatter`, then ask for the references of `findPetTypes`, which it calls: `NoSuchFileException: …/PetTypeFormatter.java`.
+A second `rename_symbol` there fails the same way after writing some of its files, so the code no longer compiles.
+A file moved or deleted by hand after any question about it does the same.
+
+### Cause
+
+The engine opens a document for each file it is asked about, and no editor closes it.
+A search reads every open document of a module, so one whose file is gone stayed in all of them.
+`DiskEdits` wrote each file as it read it, so a file it could not read left the ones before it edited.
+
+### Resolution
+
+Each pass over the sources closes the engine's documents whose file is gone, unless a query still runs on one.
+`DiskEdits` reads every file before it writes the first.
+
+### Regression targets
+
+- `LatheEngineRenameTest.rename_methodCalledFromATypeRenamedBefore_editsTheMovedFile`
+- `LatheEngineNavigationTest.references_fileQueriedBeforeWasDeleted_listsNoUseInIt`
+- `LatheTextDocumentServiceTest.queryFuture_fileDeletedMeanwhile_keepsTheDocumentUntilTheLastQueryEnds`
+- `LatheTextDocumentServiceTest.queryStarted_fileDeletedBetweenRequests_keepsTheDocumentUntilQueryEnded`
+- `DiskEditsTest.apply_oneFileMissing_editsNoFile`
+
+---
+
 ## MC-87 — One MCP server answers for one worktree only — done
 
 **Status: done** (2026-12-08; accepted 2026-12-05: the first part of the next release's theme, Lathe working for agents with nothing set up by hand; deferred 2026-11-15)
