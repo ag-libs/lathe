@@ -185,14 +185,55 @@ final class ReferenceCandidatePlanner {
 
     final List<Path> packageRoots = config.searchRoots();
     final Path moduleInfo = Path.of(LatheLayout.MODULE_INFO_JAVA);
+    final Set<String> unimported =
+        Stream.concat(
+                spellingEverySegment(targetPkg, simpleCandidates),
+                inheritingTheNestedType(qualName, simpleCandidates))
+            .collect(Collectors.toUnmodifiableSet());
     return Stream.concat(
-            importTokens.flatMap(token -> index.candidateUris(token).stream()),
+            Stream.concat(
+                importTokens.flatMap(token -> index.candidateUris(token).stream()),
+                unimported.stream()),
             simpleCandidates.stream()
                 .filter(
                     uri ->
                         LatheUri.toPath(uri).getFileName().equals(moduleInfo)
                             || isInPackage(LatheUri.toPath(uri), packageRoots, packageRel)))
         .collect(Collectors.toUnmodifiableSet());
+  }
+
+  // A file may write the full name in place of an import (`@com.example.Id`). The index holds
+  // single identifiers, so these are the files spelling every part of the package, in any order.
+  private Stream<String> spellingEverySegment(
+      final String packageName, final Set<String> simpleCandidates) {
+    if (packageName.isEmpty()) {
+      return Stream.empty();
+    }
+
+    final List<Set<String>> segments =
+        Stream.of(packageName.split("\\.")).map(index::candidateUris).toList();
+    return simpleCandidates.stream()
+        .filter(uri -> segments.stream().allMatch(uris -> uris.contains(uri)));
+  }
+
+  // A subtype inherits the types nested in its supertypes: its own file and its users name the
+  // nested type through the subtype, importing neither it nor the type that declares it.
+  private Stream<String> inheritingTheNestedType(
+      final String binaryName, final Set<String> simpleCandidates) {
+    final Stream.Builder<String> enclosing = Stream.builder();
+    for (int cut = binaryName.lastIndexOf('$');
+        cut > 0;
+        cut = binaryName.lastIndexOf('$', cut - 1)) {
+      enclosing.add(binaryName.substring(0, cut));
+    }
+
+    return enclosing
+        .build()
+        .flatMap(this::subtypeBinaryNames)
+        .map(ReferenceCandidatePlanner::simpleNameOf)
+        .distinct()
+        .flatMap(name -> index.candidateUris(name).stream())
+        .filter(simpleCandidates::contains);
   }
 
   private Stream<String> subtypeBinaryNames(final String binaryName) {

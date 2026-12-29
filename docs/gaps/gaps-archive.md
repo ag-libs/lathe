@@ -7,6 +7,41 @@ Resolved (`done` / `non-goal`) gap entries, moved out of the active [gaps.md](ga
 
 # Navigation, references, code actions (resolved)
 
+## FR-042 — References to a type miss the files that name it without importing it — done
+
+**Status: done** (2026-12-27; triaged 2026-12-27: the answer claims to be complete, and a rename breaks the files left out)
+
+**Kind: bug**
+
+**Value: high — Size: S**
+
+**Affects: find references and rename of a type, in the editor and MCP.**
+
+Found by an exploratory round before a release (2026-12-27, `main` at `315fea94e`) on EqualsVerifier; `0.4.2` does the same.
+
+### Observed behaviour
+
+EqualsVerifier's `NonfinalReflectionTest` writes `@nl.jqno.equalsverifier_testhelpers.annotations.javax.persistence.Id` in full.
+`find_references` on `Id` leaves that use out, and `rename_symbol` leaves it as it is, so the test no longer compiles; `verify_change` reports it.
+When every use is written in full, the answer is that no Java code uses the type.
+A nested type used through a subtype of the type that declares it (`class User extends Mid { Inner i; }`, `Mid extends Base`) is missed too.
+
+### Cause
+
+`ReferenceCandidatePlanner` searched only the files in the type's package and those importing it or a type around it.
+
+### Resolution
+
+The files spelling the type's name and every part of its package are searched too, and for a nested type those that also name a subtype of an enclosing type.
+
+### Regression targets
+
+- `LatheEngineRenameTest.rename_typeNamedWithoutAnImport_renamesEveryUse`
+- `ReferenceCandidatePlannerTest.planCandidates_typeNamedByItsFullNameOnly_returnsFile`
+- `ReferenceCandidatePlannerTest.planCandidates_nestedTypeInheritedThroughASubtype_returnsFile`
+
+---
+
 ## EG-132 — Hover on a name declared inside a lambda argument shows the callee's parameter — done
 
 **Status: done** (2026-11-29; triaged 2026-11-29: a wrong hover in every lambda passed to a call, hit daily in stream and builder code)
