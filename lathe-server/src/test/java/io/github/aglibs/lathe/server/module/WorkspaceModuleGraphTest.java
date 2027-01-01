@@ -2,6 +2,7 @@ package io.github.aglibs.lathe.server.module;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.aglibs.lathe.core.LatheFlags;
 import io.github.aglibs.lathe.core.launch.ReactorRewrite;
 import io.github.aglibs.lathe.server.TestCompiler;
 import java.nio.file.Path;
@@ -19,6 +20,15 @@ class WorkspaceModuleGraphTest {
 
   private static ModuleSourceConfig config(
       final String moduleRel, final String sourceTree, final List<Path> classpath) {
+    return config(moduleRel, sourceTree, classpath, List.of(), null);
+  }
+
+  private static ModuleSourceConfig config(
+      final String moduleRel,
+      final String sourceTree,
+      final List<Path> classpath,
+      final List<Path> processorPath,
+      final String proc) {
     return new ModuleSourceConfig(
         LATHE_DIR.resolve(moduleRel),
         sourceTree,
@@ -27,12 +37,12 @@ class WorkspaceModuleGraphTest {
         List.of(WORKSPACE.resolve(moduleRel).resolve("src/main/java")),
         classpath,
         List.of(),
-        List.of(),
+        processorPath,
         TestCompiler.RELEASE,
         "UTF-8",
         false,
         false,
-        null,
+        proc,
         List.of(),
         null,
         false,
@@ -245,6 +255,44 @@ class WorkspaceModuleGraphTest {
         .containsExactly(List.of(coreMain), List.of(coreDemo));
     assertThat(WorkspaceModuleGraph.levels(List.of(coreMain, coreDemo)))
         .containsExactly(List.of(coreMain), List.of(coreDemo));
+  }
+
+  // core is a processor built on api, and app only runs it: written beside either, app would load a
+  // processor whose classes do not match each other.
+  @Test
+  void levels_processorBuiltInTheReactor_writesItBeforeTheTreesThatRunIt() {
+    final var apiMain = config("api", "classes", List.of());
+    final var coreMain = config("core", "classes", List.of(reactorTarget("api")));
+    final var appMain =
+        config(
+            "app",
+            "classes",
+            List.of(),
+            List.of(reactorTarget("core"), reactorTarget("api")),
+            null);
+
+    assertThat(WorkspaceModuleGraph.levels(List.of(appMain, coreMain, apiMain)))
+        .containsExactly(List.of(apiMain), List.of(coreMain), List.of(appMain));
+  }
+
+  // A parent POM gives every module the processor path, the modules the processor is built on too.
+  @Test
+  void levels_processingTurnedOff_ignoresTheProcessorPath() {
+    final var apiMain =
+        config("api", "classes", List.of(), List.of(reactorTarget("core")), LatheFlags.PROC_NONE);
+    final var coreMain = config("core", "classes", List.of(reactorTarget("api")));
+
+    assertThat(WorkspaceModuleGraph.levels(List.of(apiMain, coreMain)))
+        .containsExactly(List.of(apiMain), List.of(coreMain));
+  }
+
+  @Test
+  void referenceSearchScope_moduleThatOnlyRunsTheProcessor_notIncluded() {
+    final var coreMain = config("core", "classes", List.of());
+    final var appMain = config("app", "classes", List.of(), List.of(reactorTarget("core")), null);
+    final var graph = WorkspaceModuleGraph.build(List.of(coreMain, appMain));
+
+    assertThat(graph.referenceSearchScope(coreMain)).containsExactly(coreMain);
   }
 
   @Test

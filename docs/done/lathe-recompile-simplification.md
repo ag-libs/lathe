@@ -107,7 +107,7 @@ Found by checking the design against the code; each is a test in the migration s
 11. **A failed file is retried whenever its tree writes again.** If a pass writes any ready file of a tree, the tree's failed-unchanged files join that batch.
     Two files that need each other's new code but became ready in different passes (a slow `:wa`) would otherwise each fail alone and stay stuck until edited; together in one javac task they compile.
     This replaces today's "clear every failure after any successful write", which retries unrelated trees and does nothing when the only new write fails too.
-12. **One level at a time, the reactor lock checked per level.** The trees to write are grouped into dependency levels (`WorkspaceModuleGraph.levels`): a tree lands one level after the latest tree on its class or module path.
+12. **One level at a time, the reactor lock checked per level.** The trees to write are grouped into dependency levels (`WorkspaceModuleGraph.levels`): a tree lands one level after the latest tree on its class, module or processor path.
     The trees of a level are written together, and the next level starts once all of them finish, so every write resolves against freshly written upstream classes.
     The futures are joined on the session thread, so no state is shared with the workers.
     Writing one tree at a time doubled the tail of a 108-file rename (14.6 s against 6.8 s), because a tree batch costs about a second even for one file.
