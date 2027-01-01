@@ -72,6 +72,14 @@ CONFIGS = {
 # verify_change's two answers: a clean check, and one that found errors ("N error(s)...").
 VERIFY_CLEAN = "No errors — "
 VERIFY_ERRORS = re.compile(r"\d+ error\(s\)")
+# What a call answers when the JDK worker it ran on exited (LatheMcpRouter).
+WORKER_EXIT = re.compile(r"Lathe's worker on .* stopped while answering ")
+
+
+def answered(text):
+    """A hang, a protocol error or a worker that exited answers nothing, so it must not pass a check
+    that only asks for something to be absent."""
+    return not text.startswith("EXC ") and WORKER_EXIT.match(text) is None
 
 
 def text_of(result):
@@ -168,8 +176,7 @@ class Probe:
     def check(self, label, tool, args, ok, client=None, show=False, settle=False):
         t, ms = self.call(tool, args, client)
         self.last_ms = ms
-        # A hang or a protocol error answers nothing, so it must not pass a "no error" check.
-        passed = not t.startswith("EXC ") and bool(ok(t))
+        passed = answered(t) and bool(ok(t))
         head = " | ".join(x.strip() for x in t.strip().splitlines()[:2])[:150]
         note = ""
         if not passed and settle:
@@ -178,7 +185,7 @@ class Probe:
                 time.sleep(wait)
                 waited += wait
                 again = self.call(tool, args, client)[0]
-                if not again.startswith("EXC ") and ok(again):
+                if answered(again) and ok(again):
                     note = "  [LAG: correct after %ds]" % waited
                     break
             else:
