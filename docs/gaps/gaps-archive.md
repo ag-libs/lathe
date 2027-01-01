@@ -12634,6 +12634,44 @@ Regression:
 
 # Workspace lifecycle (resolved)
 
+## WS-62 — A write runs a processor the reactor builds while its modules are half rewritten — done
+
+**Status: done** (2027-01-01; triaged 2027-01-01: a branch switch ends the server's worker on every call until the sources or a build bring the processor together again)
+
+**Kind: bug**
+
+**Value: medium — Size: S**
+
+**Affects: the editors and MCP, on projects that build their own annotation processor.**
+
+Found by the prerelease check on Helidon (2027-01-01, `main` at `5527805fb`, Helidon at `27a692eb0d`) with `dev/mcp_staleness.py`'s `branch` scenario; `0.4.2` does the same.
+
+### Observed behaviour
+
+With Helidon's Java sources switched to 150 commits back and no build run, every MCP call failed: `NoSuchMethodError: TypeHierarchy.methodSignature`, thrown in Helidon's processor, ended the worker ([MC-121](gaps.md#mc-121--a-processors-or-plugins-linkage-error-exits-the-server)), and so did the next worker.
+`codegen/codegen` had been rewritten without the method, and `service/codegen`, which calls it, had not.
+Two of nine runs failed first with `ClassFormatError: Truncated class file`, most likely a processor's class read while it was being written.
+
+### Cause
+
+`WorkspaceModuleGraph.levels` ordered the trees of a write by their class and module paths only.
+127 of Helidon's modules have those processor modules on their processor path alone, so they were written beside the processor or before it.
+
+### Resolution
+
+A tree's level also follows the trees on its processor path, unless its build turns annotation processing off.
+The graph's own edges stay as they were, as they also decide where references are searched, and running a processor is no reference to its code.
+
+A processor that does not compile, or whose sources change after the trees that run it are written, can still fail: MC-121 stays open for that.
+
+### Regression targets
+
+- `WorkspaceModuleGraphTest.levels_processorBuiltInTheReactor_writesItBeforeTheTreesThatRunIt`
+- `WorkspaceModuleGraphTest.levels_processingTurnedOff_ignoresTheProcessorPath`
+- `WorkspaceModuleGraphTest.referenceSearchScope_moduleThatOnlyRunsTheProcessor_notIncluded`
+
+---
+
 ## WS-61 — The first Maven build leaves out of the mirror the files a build adds after compiling — done
 
 **Status: done** (2026-12-27; triaged 2026-12-27: it meets every new user of such a project right after the documented first build, until a sync)

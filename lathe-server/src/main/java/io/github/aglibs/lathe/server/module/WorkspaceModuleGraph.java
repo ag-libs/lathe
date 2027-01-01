@@ -1,5 +1,6 @@
 package io.github.aglibs.lathe.server.module;
 
+import io.github.aglibs.lathe.core.LatheFlags;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Comparator;
@@ -122,15 +123,22 @@ public final class WorkspaceModuleGraph {
         .toList();
   }
 
-  // Groups trees into levels: a tree lands one level after the latest tree on its class or module
-  // path (a test tree's path holds its own main tree), so the trees of one level are independent of
-  // each other and can be written together. Whatever order they come in: two trees of one Gradle
-  // project that are not tests (main and a source set compiled against it) come in either order.
-  // Within a level, the order given.
+  // Groups trees into levels: a tree lands one level after the latest tree on its class, module or
+  // processor path (a test tree's path holds its own main tree), so the trees of one level are
+  // independent of each other and can be written together. The processor path counts here alone, as
+  // a write runs the processors the reactor builds, but running one is no reference to its code.
+  // Whatever order they come in: two trees of one Gradle project that are not tests (main and a
+  // source set compiled against it) come in either order. Within a level, the order given.
   public static List<List<ModuleSourceConfig>> levels(final List<ModuleSourceConfig> trees) {
     final var seen = new HashMap<ModuleSourceConfig, List<ModuleSourceConfig>>();
     for (final var tree : trees) {
-      final Set<Path> path = tree.compiledAgainst();
+      final Stream<Path> processors =
+          LatheFlags.PROC_NONE.equals(tree.proc())
+              ? Stream.empty()
+              : tree.remappedProcessorPath().stream();
+      final Set<Path> path =
+          Stream.concat(tree.compiledAgainst().stream(), processors)
+              .collect(Collectors.toUnmodifiableSet());
       seen.put(
           tree,
           trees.stream()
