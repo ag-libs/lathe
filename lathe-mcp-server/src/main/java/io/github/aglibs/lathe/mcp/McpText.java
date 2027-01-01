@@ -916,7 +916,7 @@ final class McpText {
     final int total = verify.perModule().stream().mapToInt(m -> m.diagnostics().size()).sum();
     final long errors = errorCount(verify);
     return usesResult(
-        "%s%s%s%s%s"
+        "%s%s%s%s%s%s"
             .formatted(
                 verifyHeadline(
                     errors,
@@ -924,6 +924,7 @@ final class McpText {
                     notes.notChecked().size(),
                     verify.uncheckedCallers().size()),
                 verifyDiagnosticLines(verify.perModule()),
+                generatedFilesNote(verify),
                 failedWritesNote(verify),
                 uncheckedCallersNote(verify),
                 crossModuleNote(verify, errors)),
@@ -955,9 +956,28 @@ final class McpText {
   }
 
   static long errorCount(final LatheVerifyChange verify) {
+    return errors(verify).count();
+  }
+
+  private static Stream<LatheDiagnostic> errors(final LatheVerifyChange verify) {
     return verify.perModule().stream()
         .flatMap(module -> module.diagnostics().stream())
-        .filter(located -> located.severity() == LatheDiagnostic.Severity.ERROR)
+        .filter(located -> located.severity() == LatheDiagnostic.Severity.ERROR);
+  }
+
+  // The sources under .lathe/ are what annotation processors generated. One whose source was
+  // deleted stays there until a build (WS-64), and its errors are not the agent's to fix.
+  static String generatedFilesNote(final LatheVerifyChange verify) {
+    final long inGenerated = generatedErrorCount(verify);
+    return inGenerated == 0
+        ? ""
+        : "%n%n%d error(s) are in generated files, which may be left over from a deleted or changed source; do not edit them, run `%s` to regenerate them."
+            .formatted(inGenerated, LatheLayout.SYNC_SCRIPT_COMMAND);
+  }
+
+  private static long generatedErrorCount(final LatheVerifyChange verify) {
+    return errors(verify)
+        .filter(error -> Path.of(error.path()).startsWith(LatheLayout.LATHE_DIR))
         .count();
   }
 
@@ -988,6 +1008,11 @@ final class McpText {
     }
 
     final List<String> modules = displayedModules(verify.affectedModules());
+    if (errors > 0 && errors == generatedErrorCount(verify)) {
+      return "%n%n%d module(s) depend on your change (%s); regenerate the generated files, then re-check."
+          .formatted(modules.size(), listed(modules));
+    }
+
     final String advice =
         errors > 0
             ? "fix the errors and re-check, or build them with"
