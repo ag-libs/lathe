@@ -1335,6 +1335,47 @@ None yet.
 
 ---
 
+## WS-64 — A deleted source leaves the files generated from it in the mirror
+
+**Status: documented** (2027-01-01)
+
+**Kind: bug**
+
+**Value: medium — Size: M**
+
+**Affects: the editors and MCP, in modules whose annotation processors generate code, from a deletion to the next build.**
+
+Found by the prerelease check on Helidon (2027-01-01, `main` at `ba34a37a5`, Helidon at `27a692eb0d`); `0.4.2` does the same.
+
+### Observed behaviour
+
+Deleting a class annotated with Helidon's `@Service.Singleton` removes its classes from `.lathe/`, but leaves its generated `…__ServiceDescriptor.java` and that file's classes.
+It shows only once a later change makes Lathe check the file.
+After Helidon's Java sources went 150 commits back and to HEAD again, a method added to `GenericType` made `verify_change` report 4 errors in `HelidonTracingBasedOpenTelemetryServiceFactory__ServiceDescriptor.java`, whose class HEAD does not have.
+The check before a run compiles the generated files in its reach too, so one left over can block it (read in `ChangeVerifier.failingForRun`, not reproduced).
+A Maven sync clears the files.
+
+`verify_change` says when errors are in generated files and which sync regenerates them; the files themselves stay.
+
+### Cause
+
+`ClassOutputs.deleteOrphanedClassOutputs` removes the classes of a deleted source only.
+Nothing records which source a generated file came from, and its name does not tell: a processor names its files as it likes, and may write one from many sources.
+
+### Fix direction
+
+Do as a build does: after a deletion in a tree with generated sources, write the whole tree again, and once all of it compiles, remove the generated files and their classes that the write did not produce.
+While something fails to compile, remove nothing.
+The cost is a full compile of that tree per deletion: on Helidon's switch back to HEAD, 4 trees of 23 to 58 sources.
+
+An annotation removed from a class that stays probably leaves the same file (not tried); catching that would take a full compile on far more edits.
+
+### Regression targets
+
+None yet.
+
+---
+
 ## WS-55 — Which folders a third-party language plugin compiles is not read from its configuration
 
 **Status: deferred** (2026-11-28: a feature, deferred under the feature freeze)

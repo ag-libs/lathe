@@ -20,6 +20,7 @@ import io.github.aglibs.lathe.server.engine.LatheFormat;
 import io.github.aglibs.lathe.server.engine.LatheImplementations;
 import io.github.aglibs.lathe.server.engine.LatheImports;
 import io.github.aglibs.lathe.server.engine.LatheLocation;
+import io.github.aglibs.lathe.server.engine.LatheModuleDiagnostics;
 import io.github.aglibs.lathe.server.engine.LatheModuleSummary;
 import io.github.aglibs.lathe.server.engine.LatheModuleTests;
 import io.github.aglibs.lathe.server.engine.LatheNotes;
@@ -577,6 +578,91 @@ class McpTextTest {
             McpText.failedWritesNote(
                 new LatheVerifyChange(null, List.of(), List.of(), null, List.of(), List.of())))
         .isEmpty();
+  }
+
+  // A generated file left by a deleted source fails until a build: the answer says what clears it,
+  // as an edit there would be lost.
+  @Test
+  void generatedFilesNote_errorInAGeneratedFile_countsItAndNamesTheSync() {
+    final var verify =
+        verifyOf(
+            new LatheDiagnostic(
+                ".lathe/app/generated-sources/com/x/Foo__Descriptor.java",
+                35,
+                89,
+                LatheDiagnostic.Severity.ERROR,
+                "cannot find symbol"),
+            new LatheDiagnostic(
+                "app/src/main/java/com/x/Bar.java",
+                3,
+                4,
+                LatheDiagnostic.Severity.ERROR,
+                "cannot find symbol"));
+
+    assertThat(text(McpText.verifyChangeResult(verify, McpText.NO_NOTES)))
+        .startsWith("2 error(s).")
+        .contains(
+            "1 error(s) are in generated files, which may be left over from a deleted or changed source; do not edit them, run `%s` to regenerate them."
+                .formatted(LatheLayout.SYNC_SCRIPT_COMMAND));
+  }
+
+  @Test
+  void generatedFilesNote_onlyAWarningThereOrErrorsElsewhere_isEmpty() {
+    assertThat(
+            McpText.generatedFilesNote(
+                verifyOf(
+                    new LatheDiagnostic(
+                        ".lathe/app/generated-sources/com/x/Foo__Descriptor.java",
+                        1,
+                        1,
+                        LatheDiagnostic.Severity.WARNING,
+                        "deprecated"),
+                    new LatheDiagnostic(
+                        "app/src/main/java/com/x/Bar.java",
+                        3,
+                        4,
+                        LatheDiagnostic.Severity.ERROR,
+                        "cannot find symbol"))))
+        .isEmpty();
+  }
+
+  // Errors only in generated files are not the agent's to fix, and a sync of the dependents alone
+  // may miss the module holding them: the one command named is the full sync.
+  @Test
+  void verifyChangeResult_dependentsAndOnlyGeneratedErrors_namesOnlyTheFullSync() {
+    final var generated =
+        new LatheDiagnostic(
+            ".lathe/app/generated-sources/com/x/Foo__Descriptor.java",
+            35,
+            89,
+            LatheDiagnostic.Severity.ERROR,
+            "cannot find symbol");
+    final var own =
+        new LatheDiagnostic(
+            "app/src/main/java/com/x/Bar.java",
+            3,
+            4,
+            LatheDiagnostic.Severity.ERROR,
+            "cannot find symbol");
+
+    assertThat(text(McpText.verifyChangeResult(verifyOf(generated), McpText.NO_NOTES)))
+        .contains("run `%s` to regenerate them".formatted(LatheLayout.SYNC_SCRIPT_COMMAND))
+        .contains(
+            "1 module(s) depend on your change (app); regenerate the generated files, then re-check.")
+        .doesNotContain("fix the errors")
+        .doesNotContain("sync app");
+    assertThat(text(McpText.verifyChangeResult(verifyOf(generated, own), McpText.NO_NOTES)))
+        .contains("fix the errors and re-check, or build them with");
+  }
+
+  private static LatheVerifyChange verifyOf(final LatheDiagnostic... diagnostics) {
+    return new LatheVerifyChange(
+        null,
+        List.of(new LatheModuleDiagnostics("app", List.of(diagnostics))),
+        List.of("app"),
+        "sync app",
+        List.of(),
+        List.of());
   }
 
   @Test
