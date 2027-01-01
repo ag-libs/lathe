@@ -1364,6 +1364,59 @@ None yet.
 
 ---
 
+## WS-63 — A valid file that failed in a write is not tried again, and its "Not compiled" note stays
+
+**Status: documented** (2027-01-01)
+
+**Kind: bug**
+
+**Value: medium — Size: S**
+
+**Affects: the editors and MCP, after a branch switch or another change of many files at once.**
+
+Found by the prerelease check on EqualsVerifier (2027-01-01, `main` at `5527805fb`, EqualsVerifier at `ab54bfce`) with `dev/mcp_staleness.py`'s `branch` scenario, in every run; `0.4.2` does the same.
+
+### Observed behaviour
+
+The Java sources are switched to 150 commits back and then to HEAD again, with no build run.
+`verify_change` reports no errors, but `get_diagnostics` on four unrelated, clean files each adds the same note:
+
+```
+Not compiled: equalsverifier-core/src/test/java/nl/jqno/equalsverifier/internal/valueproviders/SubjectCreatorTest.java:212: cannot find symbol — fix the code; cross-module answers use their last good classes.
+```
+
+The file is valid: the build compiles it at HEAD.
+It is not in the older commit, so it failed on the way back, not before.
+The note sends a user or an agent to fix code that is not broken.
+
+Reproduce, on a synced clone:
+
+```bash
+LATHE_PROBE_OLD_REF=HEAD~150 python3 -I dev/mcp_staleness.py ~/git/equalsverifier equalsverifier branch
+```
+
+The scenario's fifth failure, `E2 … Values`, is the probe's own mistake: it takes the JDK's nested `Values` classes for the deleted type.
+
+### Cause
+
+Partly known.
+The log shows a batch of 27 test files, then one of 26: `WritePass` wrote the batch again without the file that failed.
+`retryFailuresDownstream` leaves out the files that failed in that same write (`failedFirst`), so that broken code is not compiled again on every pass.
+Nothing tries the file again until it is edited or a later write in its module or upstream brings new classes.
+
+Not known: why a valid file failed in the first batch.
+
+### Fix direction
+
+Reproduce the first failure in a test before choosing the fix.
+If the rest of the batch brings what the file was missing, try it once more after the rest is written, and only once, so a file that is really broken is not compiled on every pass.
+
+### Regression targets
+
+None yet.
+
+---
+
 # Test Execution Gaps (TE)
 
 Capture/replay gaps involving the Maven test fork, the recorded launch template, and the standalone
